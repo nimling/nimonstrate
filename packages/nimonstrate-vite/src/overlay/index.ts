@@ -1,6 +1,7 @@
 import { type Box, HOST_ATTR, INTERACTIVE_ROLES, box, collapse, inViewport, name, queryAll, queryOne, role, roots, text, uniqueSelector, visible } from './dom'
 import { styles } from './styles'
 import { type Clause, type Expect, parseTags } from './tags'
+import { type Chart, chartPage } from './chart'
 
 export interface Options {
   cursorSize: number
@@ -560,6 +561,10 @@ function rects(selectors: string[]): Box[] {
   return out
 }
 
+function chart(): Chart {
+  return chartPage(clickables())
+}
+
 const api = {
   version: __VERSION__,
   configure,
@@ -579,6 +584,7 @@ const api = {
   rects,
   hide,
   raise,
+  chart,
 }
 
 export type Api = typeof api

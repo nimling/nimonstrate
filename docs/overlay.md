@@ -26,6 +26,7 @@ a11y() -> {role, name, box, named}[]   every interactive element, named false wh
 rects(selectors: string[]) -> box[]     the boxes of every element matching any selector, used for redaction
 hide(hidden: boolean)           hides the overlay layer for a clean screenshot without losing state
 raise()                         re-opens the popover host so it sits above a dialog opened since
+chart() -> chart                the page as data: title, lang, meta description, headings, landmark regions with their headings, controls and forms, links with internal flag, images, measured design (theme, fonts, sizes, text and background colours, accents, radii, shadows, viewport, page size, top level layout) and counts
 ```
 
 ## Target grammar

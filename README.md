@@ -18,6 +18,7 @@ Working name `nimonstrate`, repo `nimling/nimonstrate`. This folder is the plan;
 10. A skill that reads a PR's intent, opens it in the browser and tries the feature or fix by point and click and keyboard input, recorded.
 11. Given a pull request, a commit or a range, identify the surface it changes, whether it is a feature or a fix, the routes that show it and the navigation path that reaches them.
 12. Processes written in natural language, listed, run as tests and recorded to mp4 or gif, with the same cli and the same test writing support a Playwright project has.
+13. A chart of a page or a site: traverse it and write the functionality, the features and the design as text, from the DOM and the computed styles, with a model written description on request.
 
 ## Decisions
 

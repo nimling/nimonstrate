@@ -24,6 +24,7 @@ nimonstrate
   scenario new <name> [--start] | list [--unresolved] | resolve <name>
            | run <name...> [--strict --mp4 --gif --no-record] | check [name...]     scenario.md
   record start [--name] | stop [--mp4 --gif] | status | list | export <id> --format mp4|gif [--no-zoom]
+  chart [route|url] [--crawl --depth --max --out] [--describe]    the page as text: regions, forms, controls, links, design
   pr prepare <n|sha|from..to>                                    context.md, surface.md and proposed scenarios under .nimonstrate/pr/<key>/
   config get [KEY|part] | put KEY=value... [--project] (alias set) | path
   plugin install [--project]   skill get|install [--project]   mcp   completion   version   help

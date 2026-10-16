@@ -120,6 +120,14 @@ scenario check [name]...                 every target in every block still resol
 
 A scenario is `.nimonstrate/scenarios/<name>.md`: a title, `Start:`, `Services:`, and numbered prose steps, each with a fenced block of cli commands that carry it out. The prose is the caption; the block is what `run` replays with no model. A step with no block is unresolved: `resolve` prints it with a snapshot, the agent writes the commands into the file, `run` replays them. `--strict` refuses an unresolved step, the CI mode.
 
+## Charting a page
+
+```
+chart [route|url] [--crawl --depth 2 --max 30 --out <dir>] [--describe]
+```
+
+`chart` walks the DOM and writes the page as text: every landmark region with its headings, forms, fields and controls, the outline, the internal and external links, and the measured design, theme, fonts, type sizes, colours, accents, radii, shadows and top level layout. One page prints to stdout; `--crawl` follows internal links breadth first and writes one markdown file per page plus `index.md` under `.nimonstrate/chart/`. The text is what an agent reads to describe features and design, or to find where a change is reached. `--describe` adds Features and Design prose written by `NIMONSTRATE_AI_MODEL` from the chart and a clean screenshot.
+
 ## Model driven
 
 ```
