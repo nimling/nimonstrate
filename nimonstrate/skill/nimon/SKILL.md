@@ -38,12 +38,16 @@ ref=12                        a ref from the last look
 ## Session
 
 ```
-open [route|url] [--profile --headless --viewport WxH --scale]   launch or attach, then go to the route
-status | close
+open [route|url] [--profile --headless --viewport WxH --scale]   launch nimon's own browser, or reuse it, then go to the route
+attach <url> [--relaunch]                browse to a tab the person already has open, whatever browser holds it
+browsers                                 every running browser, its DevTools port and profile
+status | close                           close ends the session; an attached tab stays open
 service up|down|status|logs [name]      .nimon/services.json: {name, command, cwd, env, ready, timeout}
 ```
 
-A route resolves against `NIMON_BASE_URL`. `ready` is an http url answering below 500 or `log:<regex>`. A ready service is reused. `--session` or `NIMON_SESSION` names a second session; each needs its own `--profile`.
+A route resolves against `NIMON_BASE_URL`. `ready` is an http url answering below 500 or `log:<regex>`. A ready service is reused. `--session` or `NIMON_SESSION` names a second session; each launched one needs its own `--profile`.
+
+When the person names a url they already have open, `attach` it rather than `open` it: the page, its login and its state are theirs. `attach` reads every browser process; a Chromium browser with a DevTools port, started with `--remote-debugging-port` or by `nimon open`, is asked for its tabs and the one showing the url becomes the session. A browser without a port is found through its tabs on macOS and named with what to do; `--relaunch` quits it and starts it again with a port on the same profile, tabs restored. Safari and Firefox speak no DevTools protocol and are only named.
 
 ## Commands
 

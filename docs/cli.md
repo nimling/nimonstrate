@@ -5,6 +5,8 @@
 ```
 nimon
   open [route|url] [--session --profile --headless --viewport WxH --scale]   launch or attach browser and daemon
+  attach <url> [--relaunch]                                      drive a tab the person already has open, in whatever browser holds it
+  browsers                                                       every running browser, its DevTools port and profile
   close | status | doctor                                        doctor: browser path, ffmpeg, claude, gh
   service up|down|status|logs [name]
   go <route|url>                                                 route resolved against NIMON_BASE_URL

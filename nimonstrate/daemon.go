@@ -27,6 +27,9 @@ type serveOptions struct {
 	Width    int     `json:"width"`
 	Height   int     `json:"height"`
 	Scale    float64 `json:"scale"`
+	Attach   string  `json:"attach,omitempty"`
+	Target   string  `json:"target,omitempty"`
+	Browser  string  `json:"browser,omitempty"`
 }
 
 var serveCmd = &cobra.Command{
@@ -62,7 +65,7 @@ func serveSession(ctx context.Context, options serveOptions) error {
 	if err != nil {
 		return err
 	}
-	session, err := newSession(ctx, options.Session, options.Profile, options.Headless, options.Width, options.Height, options.Scale)
+	session, err := newSession(ctx, options)
 	if err != nil {
 		return err
 	}
@@ -213,6 +216,8 @@ func spawnDaemon(ctx context.Context, options serveOptions) error {
 
 type statusReply struct {
 	Session   string  `json:"session"`
+	Browser   string  `json:"browser,omitempty"`
+	Attached  bool    `json:"attached,omitempty"`
 	PID       int     `json:"pid"`
 	URL       string  `json:"url"`
 	Title     string  `json:"title"`
@@ -230,6 +235,8 @@ func opStatus(s *Session, payload json.RawMessage) (any, error) {
 	defer s.mu.Unlock()
 	reply := statusReply{
 		Session:  s.name,
+		Browser:  s.browser,
+		Attached: s.launch == nil,
 		PID:      os.Getpid(),
 		URL:      url,
 		Title:    title,

@@ -12,6 +12,7 @@ import (
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/cdproto/runtime"
+	"github.com/chromedp/cdproto/target"
 	"github.com/chromedp/chromedp"
 )
 
@@ -33,6 +34,7 @@ type logLine struct {
 
 type Session struct {
 	name     string
+	browser  string
 	launch   *launch
 	ctx      context.Context
 	cancel   context.CancelFunc
@@ -56,22 +58,37 @@ type Session struct {
 	loaded   chan struct{}
 }
 
-func newSession(parent context.Context, name string, profile string, headless bool, width int, height int, scale float64) (*Session, error) {
-	launched, err := launchBrowser(parent, profile, headless, width, height)
-	if err != nil {
-		return nil, err
+func newSession(parent context.Context, options serveOptions) (*Session, error) {
+	var launched *launch
+	wsURL := options.Attach
+	if wsURL == "" {
+		started, err := launchBrowser(parent, options.Profile, options.Headless, options.Width, options.Height)
+		if err != nil {
+			return nil, err
+		}
+		launched = started
+		wsURL = started.wsURL
 	}
-	allocCtx, allocCancel := chromedp.NewRemoteAllocator(parent, launched.wsURL, chromedp.NoModifyURL)
-	ctx, cancel := chromedp.NewContext(allocCtx)
+	allocCtx, allocCancel := chromedp.NewRemoteAllocator(parent, wsURL, chromedp.NoModifyURL)
+	var contextOptions []chromedp.ContextOption
+	if options.Target != "" {
+		contextOptions = append(contextOptions, chromedp.WithTargetID(target.ID(options.Target)))
+	}
+	ctx, cancel := chromedp.NewContext(allocCtx, contextOptions...)
+	stop := func() { cancel(); allocCancel() }
+	if launched == nil {
+		stop = func() { allocCancel(); cancel() }
+	}
 	session := &Session{
-		name:     name,
+		name:     options.Session,
+		browser:  options.Browser,
 		launch:   launched,
 		ctx:      ctx,
-		cancel:   func() { cancel(); allocCancel() },
-		width:    width,
-		height:   height,
-		scale:    scale,
-		headless: headless,
+		cancel:   stop,
+		width:    options.Width,
+		height:   options.Height,
+		scale:    options.Scale,
+		headless: options.Headless,
 		loaded:   make(chan struct{}, 1),
 	}
 	if err := chromedp.Run(ctx); err != nil {
@@ -79,14 +96,23 @@ func newSession(parent context.Context, name string, profile string, headless bo
 		return nil, &codedError{code: exitFailure, message: "could not attach to the browser", cause: err}
 	}
 	session.listen()
-	if err := chromedp.Run(ctx,
-		emulation.SetDeviceMetricsOverride(int64(width), int64(height), scale, false),
+	if launched == nil {
+		var metrics []float64
+		if err := chromedp.Run(ctx, chromedp.Evaluate("[innerWidth, innerHeight, devicePixelRatio]", &metrics)); err == nil && len(metrics) == 3 {
+			session.width, session.height, session.scale = int(metrics[0]), int(metrics[1]), metrics[2]
+		}
+	}
+	var prepare []chromedp.Action
+	if launched != nil {
+		prepare = append(prepare, emulation.SetDeviceMetricsOverride(int64(options.Width), int64(options.Height), options.Scale, false))
+	}
+	if err := chromedp.Run(ctx, append(prepare,
 		chromedp.ActionFunc(func(ctx context.Context) error {
 			_, err := page.AddScriptToEvaluateOnNewDocument(overlayBootstrap()).WithWorldName(worldName).Do(ctx)
 			return err
 		}),
 		page.SetLifecycleEventsEnabled(true),
-	); err != nil {
+	)...); err != nil {
 		session.cancel()
 		return nil, &codedError{code: exitFailure, message: "could not prepare the page", cause: err}
 	}
@@ -302,9 +328,14 @@ func (s *Session) close() {
 	if s.recorder != nil {
 		_ = s.recordStop()
 	}
+	if s.launch == nil {
+		_, _ = s.overlay("show", false)
+		s.cancel()
+		return
+	}
 	_ = chromedp.Cancel(s.ctx)
 	s.cancel()
-	if s.launch != nil && s.launch.cmd != nil && s.launch.cmd.Process != nil {
+	if s.launch.cmd != nil && s.launch.cmd.Process != nil {
 		_ = s.launch.cmd.Process.Kill()
 	}
 }
@@ -315,8 +346,8 @@ func (s *Session) gone() bool {
 		return true
 	default:
 	}
-	if s.launch == nil || s.launch.cmd == nil || s.launch.cmd.ProcessState != nil {
-		return true
+	if s.launch == nil {
+		return false
 	}
-	return false
+	return s.launch.cmd == nil || s.launch.cmd.ProcessState != nil
 }
