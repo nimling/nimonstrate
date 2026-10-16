@@ -14,10 +14,14 @@ import (
 )
 
 func browserExecutable() (string, error) {
-	path := Setting("NIMON_BROWSER")
+	path, _, _ := chosenBrowser()
 	if path == "" {
-		return "", refused("NIMON_BROWSER is empty, set it to a .app or an executable")
+		return "", refused("no Chromium browser found; set NIMON_BROWSER to a .app or an executable")
 	}
+	return resolveExecutable(path)
+}
+
+func resolveExecutable(path string) (string, error) {
 	if strings.HasSuffix(path, ".app") {
 		name := strings.TrimSuffix(filepath.Base(path), ".app")
 		path = filepath.Join(path, "Contents", "MacOS", name)
@@ -71,6 +75,7 @@ type launch struct {
 	cmd     *exec.Cmd
 	profile string
 	wsURL   string
+	name    string
 }
 
 func launchBrowser(ctx context.Context, profile string, headless bool, width int, height int) (*launch, error) {
@@ -78,6 +83,34 @@ func launchBrowser(ctx context.Context, profile string, headless bool, width int
 	if err != nil {
 		return nil, err
 	}
+	candidates := []string{executable}
+	if Setting("NIMON_BROWSER") == "" {
+		for _, candidate := range installedChromiums() {
+			if candidate != executable {
+				candidates = append(candidates, candidate)
+			}
+		}
+	}
+	var failures []string
+	for _, candidate := range candidates {
+		resolved, err := resolveExecutable(candidate)
+		if err != nil {
+			failures = append(failures, err.Error())
+			continue
+		}
+		started, err := launchExecutable(ctx, resolved, profile, headless, width, height)
+		if err == nil {
+			return started, nil
+		}
+		failures = append(failures, filepath.Base(candidate)+": "+err.Error())
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	return nil, refused("no browser came up: " + strings.Join(failures, "; "))
+}
+
+func launchExecutable(ctx context.Context, executable string, profile string, headless bool, width int, height int) (*launch, error) {
 	dir, err := profileDir(profile)
 	if err != nil {
 		return nil, err
@@ -114,17 +147,21 @@ func launchBrowser(ctx context.Context, profile string, headless bool, width int
 		return nil, &codedError{code: exitFailure, message: "could not start " + executable, cause: err}
 	}
 
-	wsURL, err := waitDevTools(ctx, dir, cmd)
+	wsURL, err := waitDevTools(ctx, dir, cmd, 12*time.Second)
 	if err != nil {
 		_ = cmd.Process.Kill()
 		return nil, err
 	}
-	return &launch{cmd: cmd, profile: dir, wsURL: wsURL}, nil
+	name := filepath.Base(executable)
+	if kind := kindOf(executable); kind != nil {
+		name = kind.Name
+	}
+	return &launch{cmd: cmd, profile: dir, wsURL: wsURL, name: name}, nil
 }
 
-func waitDevTools(ctx context.Context, dir string, cmd *exec.Cmd) (string, error) {
+func waitDevTools(ctx context.Context, dir string, cmd *exec.Cmd, patience time.Duration) (string, error) {
 	path := filepath.Join(dir, "DevToolsActivePort")
-	deadline := time.Now().Add(30 * time.Second)
+	deadline := time.Now().Add(patience)
 	exited := make(chan error, 1)
 	go func() { exited <- cmd.Wait() }()
 	for time.Now().Before(deadline) {
@@ -133,7 +170,7 @@ func waitDevTools(ctx context.Context, dir string, cmd *exec.Cmd) (string, error
 			if err == nil {
 				err = errors.New("exited")
 			}
-			return "", refused("the browser " + err.Error() + " before it opened its DevTools port; a browser already running on the same profile is the usual cause, close it or pick another --profile")
+			return "", refused("the browser " + err.Error() + " before it opened its DevTools port; it hands a second launch to its running instance, or another browser holds the profile")
 		case <-ctx.Done():
 			return "", ctx.Err()
 		case <-time.After(100 * time.Millisecond):
@@ -149,5 +186,8 @@ func waitDevTools(ctx context.Context, dir string, cmd *exec.Cmd) (string, error
 		port := strings.TrimSpace(lines[0])
 		return fmt.Sprintf("ws://127.0.0.1:%s%s", port, strings.TrimSpace(lines[1])), nil
 	}
-	return "", refused("the browser did not open its DevTools port within 30s")
+	if cmd.Process != nil {
+		_ = cmd.Process.Kill()
+	}
+	return "", refused("the browser did not open its DevTools port within " + patience.String())
 }

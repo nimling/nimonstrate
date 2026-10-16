@@ -69,8 +69,9 @@ func checkBrowser() checkRow {
 		row.Detail = err.Error()
 		return row
 	}
+	_, name, why := chosenBrowser()
 	row.State = stateOK
-	row.Detail = path
+	row.Detail = name + ", " + why + ": " + path
 	row.Fix = ""
 	return row
 }

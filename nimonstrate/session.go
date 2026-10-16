@@ -80,9 +80,13 @@ func newSession(parent context.Context, options serveOptions) (*Session, error) 
 	if launched == nil {
 		stop = func() { allocCancel(); cancel() }
 	}
+	browserName := options.Browser
+	if launched != nil {
+		browserName = launched.name
+	}
 	session := &Session{
 		name:     options.Session,
-		browser:  options.Browser,
+		browser:  browserName,
 		launch:   launched,
 		ctx:      ctx,
 		cancel:   stop,

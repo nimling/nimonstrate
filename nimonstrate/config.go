@@ -15,7 +15,6 @@ const (
 	projectDirName    = ".nimon"
 	configFileName    = "config.env"
 	keyPrefix         = "NIMON_"
-	defaultBrowser    = "/Applications/Brave Browser.app"
 	defaultProfile    = "default"
 	defaultViewport   = "1440x900"
 	defaultScale      = "2"
@@ -40,7 +39,7 @@ type setting struct {
 
 var settings = []setting{
 	{Key: "NIMON_SESSION", Usage: "the session name, one browser per session, default one per repository"},
-	{Key: "NIMON_BROWSER", Default: defaultBrowser, Usage: "the browser to launch, a .app or an executable"},
+	{Key: "NIMON_BROWSER", Usage: "the browser to launch, a .app or an executable; empty is the machine's default browser, or the first Chromium one when that speaks no DevTools protocol"},
 	{Key: "NIMON_PROFILE", Default: defaultProfile, Usage: "the browser profile under ~/.nimon/profiles"},
 	{Key: "NIMON_HEADLESS", Default: "false", Usage: "run the browser without a window"},
 	{Key: "NIMON_VIEWPORT", Default: defaultViewport, Usage: "the viewport as WxH"},

@@ -53,7 +53,7 @@ var browserKinds = []browserKind{
 	{Name: "Chrome", Markers: []string{"Google Chrome", "google-chrome", "/chrome"}, App: "Google Chrome", DataDir: map[string]string{"darwin": "Library/Application Support/Google/Chrome", "linux": ".config/google-chrome"}},
 	{Name: "Chromium", Markers: []string{"Chromium", "chromium"}, App: "Chromium", DataDir: map[string]string{"darwin": "Library/Application Support/Chromium", "linux": ".config/chromium"}},
 	{Name: "Edge", Markers: []string{"Microsoft Edge", "msedge"}, App: "Microsoft Edge", DataDir: map[string]string{"darwin": "Library/Application Support/Microsoft Edge", "linux": ".config/microsoft-edge"}},
-	{Name: "Arc", Markers: []string{"Arc.app/Contents/MacOS/Arc"}, App: "Arc", DataDir: map[string]string{"darwin": "Library/Application Support/Arc/User Data"}},
+	{Name: "Arc", Markers: []string{"Arc.app/Contents/MacOS/Arc", "/Arc.app"}, App: "Arc", DataDir: map[string]string{"darwin": "Library/Application Support/Arc/User Data"}},
 	{Name: "Vivaldi", Markers: []string{"Vivaldi"}, App: "Vivaldi", DataDir: map[string]string{"darwin": "Library/Application Support/Vivaldi", "linux": ".config/vivaldi"}},
 	{Name: "Safari", Markers: []string{"Safari.app/Contents/MacOS/Safari"}, App: "Safari"},
 	{Name: "Firefox", Markers: []string{"Firefox"}, App: "Firefox"},
@@ -301,7 +301,7 @@ func relaunch(ctx context.Context, name string, processes []browserProcess, want
 		return nil, &codedError{code: exitFailure, message: "could not relaunch " + name, cause: err}
 	}
 	go func() { _ = cmd.Wait() }()
-	if _, err := waitDevTools(ctx, target.DataDir, cmd); err != nil {
+	if _, err := waitDevTools(ctx, target.DataDir, cmd, 30*time.Second); err != nil {
 		return nil, refused(name + " came back without a DevTools port, which Chrome refuses on its default profile since version 136; open the url in a profile started with --remote-debugging-port, or let nimon open launch its own")
 	}
 	deadline = time.Now().Add(15 * time.Second)
