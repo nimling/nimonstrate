@@ -1,0 +1,9 @@
+<!doctype html><html><head><title>Smoke</title><style>body{font-family:sans-serif;padding:40px}button{padding:10px 20px}#out{margin-top:20px;font-size:24px}</style></head>
+<body>
+<h1>Coupon</h1>
+<label for="code">Coupon</label> <input id="code" data-nim="checkout/coupon#1 type:'SUMMER25'" data-nim-label="Enter a coupon" data-nim-name="checkout.coupon">
+<button id="apply" data-nim="checkout/coupon#2 click -> text:'Discount applied'" onclick="document.getElementById('out').textContent = document.getElementById('code').value === 'SUMMER25' ? 'Discount applied' : 'Unknown coupon'">Apply</button>
+<div id="out" data-nim="checkout/coupon#3 zoom" data-nim-redact></div>
+<select id="size"><option value="s">Small</option><option value="l">Large</option></select>
+<p style="margin-top:600px">bottom text</p>
+</body></html>

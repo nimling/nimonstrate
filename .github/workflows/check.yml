@@ -1,0 +1,53 @@
+name: Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg chromium-browser
+      - uses: extractions/setup-just@v2
+      - run: just check
+      - run: just build
+      - name: Headless smoke
+        env:
+          NIMONSTRATE_BROWSER: chromium-browser
+          NIMONSTRATE_HEADLESS: "true"
+          NIMONSTRATE_NO_COLOR: "true"
+          NIMONSTRATE_NO_BANNER: "true"
+          NIMONSTRATE_RECORD_DIR: /tmp/recordings
+        run: |
+          ./bin/nimonstrate doctor
+          ./bin/nimonstrate open "file://$PWD/test/smoke.html"
+          ./bin/nimonstrate snapshot --a11y
+          ./bin/nimonstrate record start --name smoke
+          ./bin/nimonstrate type 'label="Coupon"' SUMMER25
+          ./bin/nimonstrate click 'role=button[name="Apply"]'
+          ./bin/nimonstrate expect 'css=#out' 'text:Discount applied'
+          ./bin/nimonstrate zoom 'css=#out'
+          ./bin/nimonstrate wait --idle
+          ./bin/nimonstrate record stop --mp4 --gif
+          ./bin/nimonstrate tests run checkout/coupon
+          ./bin/nimonstrate close
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-recording
+          path: /tmp/recordings
+          if-no-files-found: ignore
