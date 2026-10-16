@@ -61,4 +61,4 @@ Order: tags, role and name, text and label, css, set of marks ref, raw coordinat
 1. `snapshot --marks` draws numbered boxes over every clickable from the overlay's index, saves a PNG, and returns `[{ref, role, name, box}]`.
 2. The calling agent reads the image and runs `click ref=12`; with nothing indexed (canvas, odd widgets) it runs `click @x,y` from the screenshot.
 3. `--a11y` is the cheaper text only mode.
-4. No embedded model in v1: the agent driving the CLI is the AI. A later `nimonstrate auto "<goal>"` may run Claude computer use for unattended or CI runs with `ANTHROPIC_API_KEY` from env.
+4. No embedded model: the agent driving the cli is the AI. `nimonstrate auto "<goal>"` runs the `claude` cli in print mode with this skill, so the login is Claude Code's own and no api key exists in the tool.

@@ -126,7 +126,7 @@ A scenario is `.nimonstrate/scenarios/<name>.md`: a title, `Start:`, `Services:`
 chart [route|url] [--crawl --depth 2 --max 30 --out <dir>] [--describe]
 ```
 
-`chart` walks the DOM and writes the page as text: every landmark region with its headings, forms, fields and controls, the outline, the internal and external links, and the measured design, theme, fonts, type sizes, colours, accents, radii, shadows and top level layout. One page prints to stdout; `--crawl` follows internal links breadth first and writes one markdown file per page plus `index.md` under `.nimonstrate/chart/`. The text is what an agent reads to describe features and design, or to find where a change is reached. `--describe` adds Features and Design prose written by `NIMONSTRATE_AI_MODEL` from the chart and a clean screenshot.
+`chart` walks the DOM and writes the page as text: every landmark region with its headings, forms, fields and controls, the outline, the internal and external links, and the measured design, theme, fonts, type sizes, colours, accents, radii, shadows and top level layout. One page prints to stdout; `--crawl` follows internal links breadth first and writes one markdown file per page plus `index.md` under `.nimonstrate/chart/`. The text is what an agent reads to describe features and design, or to find where a change is reached. `--describe` adds Features and Design prose written by the `claude` cli from the chart and a clean screenshot.
 
 ## Model driven
 
@@ -134,12 +134,12 @@ chart [route|url] [--crawl --depth 2 --max 30 --out <dir>] [--describe]
 auto "<goal>" [--max-steps 25] [--model] [--record]
 ```
 
-`auto` sends the goal, a marked screenshot and the element list to `NIMONSTRATE_AI_MODEL` and runs the commands it chooses until it answers DONE or BLOCKED. Credentials are the Anthropic SDK's: `ANTHROPIC_API_KEY` or `ant auth login`. Every step costs tokens; prefer a scenario when the steps are known.
+`auto` hands the goal to the `claude` cli in print mode, allowed to run `nimonstrate` commands and to read screenshots, and it drives the open session with this skill until it answers DONE or BLOCKED. The `claude` cli is a dependency: it carries the login, no api key is needed. Every step costs tokens; prefer a scenario when the steps are known.
 
 ## Tooling
 
 ```
-nimonstrate doctor                 browser, ffmpeg, claude, gh and the config files
+nimonstrate doctor                 browser, ffmpeg and claude, which are required, gh and the config files
 nimonstrate skill get|install      this skill and nimonstrate-pr
 nimonstrate plugin install         the claude plugin: both skills and the mcp server
 nimonstrate mcp                    every command as a tool on stdio

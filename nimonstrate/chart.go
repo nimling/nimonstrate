@@ -1,7 +1,6 @@
 package nimonstrate
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"net/url"
 	"os"
@@ -9,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/spf13/cobra"
 )
 
@@ -360,7 +358,7 @@ func crawl(cmd *cobra.Command, first chartOutput) ([]chartOutput, error) {
 	return out, nil
 }
 
-const describeSystem = `You read a structural chart of one web page, produced by walking its DOM, plus a screenshot. Write two short sections in markdown for a product and design reader.
+const describePrompt = `Read the screenshot at %s with the Read tool, then read the structural chart of the same page below, produced by walking its DOM. Write two short sections in markdown for a product and design reader, and nothing else.
 
 ## Features
 What a person can do on this page, as numbered points, each one a capability in plain words, from the regions, forms, controls and links. Name the controls as they are labelled. No speculation beyond what the chart and screenshot show.
@@ -368,41 +366,22 @@ What a person can do on this page, as numbered points, each one a capability in 
 ## Design
 How the page looks and is laid out, as numbered points: layout and hierarchy, typography, colour and theme, spacing and components, and anything inconsistent or unclear a designer would want to fix. Cite the measured values from the chart where they matter.
 
-Be concrete and terse. No preamble.`
+Be concrete and terse. No preamble.
+
+%s`
 
 func describeChart(cmd *cobra.Command, c chart, markdown string) (string, error) {
 	var reply map[string]string
 	if err := call("shot", shotRequest{Clean: true}, &reply); err != nil {
 		return "", err
 	}
-	raw, err := os.ReadFile(reply["path"])
+	prompt := strings.Replace(describePrompt, "%s", reply["path"], 1)
+	prompt = strings.Replace(prompt, "%s", markdown, 1)
+	text, err := runClaudePrint(cmd, prompt, []string{"Read"}, false)
 	if err != nil {
 		return "", err
 	}
-	client := anthropic.NewClient()
-	response, err := client.Messages.New(cmd.Context(), anthropic.MessageNewParams{
-		Model:        Setting("NIMONSTRATE_AI_MODEL"),
-		MaxTokens:    4096,
-		System:       []anthropic.TextBlockParam{{Text: describeSystem, CacheControl: anthropic.NewCacheControlEphemeralParam()}},
-		OutputConfig: anthropic.OutputConfigParam{Effort: anthropic.OutputConfigEffortMedium},
-		Messages: []anthropic.MessageParam{anthropic.NewUserMessage(
-			anthropic.NewImageBlockBase64("image/png", base64.StdEncoding.EncodeToString(raw)),
-			anthropic.NewTextBlock(markdown),
-		)},
-	})
-	if err != nil {
-		return "", &codedError{code: exitFailure, message: "the model call failed", cause: err}
-	}
-	if response.StopReason == anthropic.StopReasonRefusal {
-		return "", refused("the model declined: " + response.StopDetails.Explanation)
-	}
-	var out strings.Builder
-	for _, block := range response.Content {
-		if text, ok := block.AsAny().(anthropic.TextBlock); ok {
-			out.WriteString(text.Text)
-		}
-	}
-	return strings.TrimSpace(out.String()) + "\n", nil
+	return strings.TrimSpace(text) + "\n", nil
 }
 
 func init() {

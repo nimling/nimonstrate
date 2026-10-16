@@ -73,7 +73,6 @@ var settings = []setting{
 	{Key: "NIMONSTRATE_SCENARIO_DIR", Default: projectDirName + "/scenarios", Usage: "where scenarios live"},
 	{Key: "NIMONSTRATE_TAG_PREFIX", Default: defaultTagPrefix, Usage: "the test tag attribute prefix"},
 	{Key: "NIMONSTRATE_AI_MODE", Default: defaultAIMode, Usage: "off, marks or coords"},
-	{Key: "NIMONSTRATE_AI_MODEL", Default: "claude-opus-5-5", Usage: "the model auto drives the browser with"},
 	{Key: "NIMONSTRATE_OUTPUT", Flag: "json", Default: outputTable, Usage: "table or json"},
 	{Key: "NIMONSTRATE_NO_COLOR", Flag: "no-color", Default: "false", Usage: "never colour the output"},
 	{Key: "NIMONSTRATE_NO_BANNER", Flag: "no-banner", Default: "false", Usage: "never print the banner"},

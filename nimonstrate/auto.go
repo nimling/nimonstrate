@@ -1,32 +1,22 @@
 package nimonstrate
 
 import (
-	"encoding/base64"
-	"encoding/json"
+	"fmt"
 	"os"
-	"strconv"
+	"os/exec"
+	"path/filepath"
 	"strings"
 
-	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/spf13/cobra"
 )
 
-const autoSystem = `You drive a real browser through the nimonstrate cli to reach a goal a person set. You see the page as a screenshot with numbered marks over every clickable element, plus the list of those elements with their ref numbers, roles and names. Act one command at a time with the nimonstrate tool, read the result and the new screenshot, and continue until the goal is reached or clearly cannot be.
+const autoPrompt = `Drive the browser session that nimonstrate holds open toward this goal, then stop.
 
-Commands, each an args array, the first item is the command name:
-  go <route|url>
-  click <target> | dblclick <target> | rightclick <target> | hover <target>
-  type <target> <text> | type <text> | press <keys such as Enter, Tab, Escape, Meta+K>
-  select <target> <value> | scroll --by <dy> | drag <from> <to>
-  wait <target> | wait --text <text> | wait --url <part> | wait --idle
-  expect <target> <visible|hidden|text:<str>|value:<str>|url:<str>>
-  caption <text>      narrate the step for the recording, do it before each meaningful action
-  focus <target> | zoom <target> | zoom reset
-  inspect console | inspect network
+Goal: %s
 
-A target is ref=<n> from the marks, role=<role>[name="<name>"], text="<text>", label="<label>", css=<selector>, or @x,y. Prefer ref=<n>. Never guess coordinates when a mark exists.
+The session is named %s; every nimonstrate command you run reaches it. Read the manual first with ` + "`nimonstrate help`" + `. Look at the page with ` + "`nimonstrate snapshot --a11y`" + `, and with ` + "`nimonstrate snapshot --marks`" + ` when a target has no name, then Read the png it prints. Caption each step of intent before acting. Prefer ref=<n>, role=, text= and label= targets; never guess coordinates when a mark exists. Stop after at most %d commands.
 
-When the goal is reached, or cannot be reached, stop calling the tool and answer with two lines: a first line that is exactly DONE or BLOCKED, then one sentence on what you saw.`
+Answer with two lines: a first line that is exactly DONE or BLOCKED, then one sentence on what you saw.`
 
 var (
 	autoMaxSteps int
@@ -36,12 +26,51 @@ var (
 
 var autoCmd = &cobra.Command{
 	Use:     "auto <goal>",
-	Short:   "Let a model drive the open session toward a goal from screenshots, NIMONSTRATE_AI_MODEL, needs ANTHROPIC_API_KEY or ant auth login",
+	Short:   "Let the claude cli drive the open session toward a goal with the nimonstrate skill",
 	GroupID: groupBrowser,
 	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return runAuto(cmd, args[0])
 	},
+}
+
+func claudePath() (string, error) {
+	path, err := exec.LookPath("claude")
+	if err != nil {
+		return "", refused("the claude cli is not on the path, auto and chart --describe run through it: https://claude.com/claude-code")
+	}
+	return path, nil
+}
+
+func runClaudePrint(cmd *cobra.Command, prompt string, tools []string, live bool) (string, error) {
+	path, err := claudePath()
+	if err != nil {
+		return "", err
+	}
+	argv := []string{"-p", prompt, "--output-format", "text", "--allowedTools"}
+	argv = append(argv, tools...)
+	if autoModel != "" {
+		argv = append(argv, "--model", autoModel)
+	}
+	run := exec.CommandContext(cmd.Context(), path, argv...)
+	run.Dir = workDir()
+	own, err := resolvedExecutable()
+	if err != nil {
+		return "", err
+	}
+	run.Env = append(os.Environ(), "NIMONSTRATE_NO_BANNER=true", "NIMONSTRATE_NO_COLOR=true", "NIMONSTRATE_SESSION="+sessionName(), "PATH="+filepath.Dir(own)+string(os.PathListSeparator)+os.Getenv("PATH"))
+	run.Stdin = nil
+	var out strings.Builder
+	if live {
+		run.Stdout = cmd.OutOrStdout()
+	} else {
+		run.Stdout = &out
+	}
+	run.Stderr = cmd.ErrOrStderr()
+	if err := run.Run(); err != nil {
+		return out.String(), &codedError{code: exitFailure, message: "claude -p failed", cause: err}
+	}
+	return out.String(), nil
 }
 
 func runAuto(cmd *cobra.Command, goal string) error {
@@ -54,120 +83,23 @@ func runAuto(cmd *cobra.Command, goal string) error {
 			return err
 		}
 	}
-	model := autoModel
-	if model == "" {
-		model = Setting("NIMONSTRATE_AI_MODEL")
-	}
-	client := anthropic.NewClient()
-	tool := anthropic.ToolParam{
-		Name:        "nimonstrate",
-		Description: anthropic.String("Run one nimonstrate cli command against the open browser session. Returns the command output, then a fresh screenshot with numbered marks and the list of marked elements."),
-		InputSchema: anthropic.ToolInputSchemaParam{
-			Properties: map[string]any{
-				"args": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "the command name followed by its arguments, one array item each"},
-			},
-			Required:    []string{"args"},
-			ExtraFields: map[string]any{"additionalProperties": false},
-		},
-		Strict: anthropic.Bool(true),
-	}
-
-	first, err := autoView("Goal: " + goal)
-	if err != nil {
-		return err
-	}
-	messages := []anthropic.MessageParam{anthropic.NewUserMessage(first...)}
-	for step := 1; step <= autoMaxSteps; step++ {
-		response, err := client.Messages.New(cmd.Context(), anthropic.MessageNewParams{
-			Model:        model,
-			MaxTokens:    4096,
-			System:       []anthropic.TextBlockParam{{Text: autoSystem, CacheControl: anthropic.NewCacheControlEphemeralParam()}},
-			Tools:        []anthropic.ToolUnionParam{{OfTool: &tool}},
-			OutputConfig: anthropic.OutputConfigParam{Effort: anthropic.OutputConfigEffortMedium},
-			Messages:     messages,
-		})
-		if err != nil {
-			return &codedError{code: exitFailure, message: "the model call failed", cause: err}
-		}
-		if response.StopReason == anthropic.StopReasonRefusal {
-			return refused("the model declined: " + response.StopDetails.Explanation)
-		}
-		messages = append(messages, response.ToParam())
-
-		var results []anthropic.ContentBlockParamUnion
-		finished := false
-		for _, block := range response.Content {
-			switch variant := block.AsAny().(type) {
-			case anthropic.TextBlock:
-				text := strings.TrimSpace(variant.Text)
-				if text != "" {
-					cmd.Println(dim("model  ") + text)
-				}
-				if response.StopReason == anthropic.StopReasonEndTurn {
-					finished = true
-				}
-			case anthropic.ToolUseBlock:
-				var input struct {
-					Args []string `json:"args"`
-				}
-				if err := json.Unmarshal(variant.Input, &input); err != nil || len(input.Args) == 0 {
-					results = append(results, anthropic.NewToolResultBlock(variant.ID, "the input needs an args array with the command name first", true))
-					continue
-				}
-				cmd.Println(accent("step "+strconv.Itoa(step)) + "  nimonstrate " + strings.Join(input.Args, " "))
-				text, runErr := runOwn(input.Args...)
-				if text != "" {
-					cmd.Println(dim(indent(text)))
-				}
-				results = append(results, anthropic.NewToolResultBlock(variant.ID, text, runErr != nil))
-			}
-		}
-		if finished || len(results) == 0 {
-			break
-		}
-		view, err := autoView("The page after that command.")
-		if err != nil {
-			return err
-		}
-		messages = append(messages, anthropic.NewUserMessage(append(results, view...)...))
-	}
+	prompt := fmt.Sprintf(autoPrompt, goal, sessionName(), autoMaxSteps)
+	_, err := runClaudePrint(cmd, prompt, []string{"Bash(nimonstrate:*)", "Read"}, true)
 	if autoRecord {
-		text, err := runOwn("record", "stop")
-		if err != nil {
-			return err
+		text, stopErr := runOwn("record", "stop")
+		if stopErr != nil && err == nil {
+			err = stopErr
 		}
-		cmd.Println(text)
+		if text != "" {
+			cmd.Println(text)
+		}
 	}
-	return nil
-}
-
-func autoView(lead string) ([]anthropic.ContentBlockParamUnion, error) {
-	var reply snapshotReply
-	if err := call("snapshot", snapshotRequest{Marks: true}, &reply); err != nil {
-		return nil, err
-	}
-	raw, err := os.ReadFile(reply.Path)
-	if err != nil {
-		return nil, err
-	}
-	hits, err := json.Marshal(reply.Hits)
-	if err != nil {
-		return nil, err
-	}
-	return []anthropic.ContentBlockParamUnion{
-		anthropic.NewTextBlock(lead),
-		anthropic.NewImageBlockBase64("image/png", base64.StdEncoding.EncodeToString(raw)),
-		anthropic.NewTextBlock("Marked elements: " + string(hits)),
-	}, nil
-}
-
-func indent(text string) string {
-	return "  " + strings.ReplaceAll(text, "\n", "\n  ")
+	return err
 }
 
 func init() {
-	autoCmd.Flags().IntVar(&autoMaxSteps, "max-steps", 25, "stop after this many commands")
-	autoCmd.Flags().StringVar(&autoModel, "model", "", "the model, NIMONSTRATE_AI_MODEL")
+	autoCmd.Flags().IntVar(&autoMaxSteps, "max-steps", 25, "ask claude to stop after this many commands")
+	autoCmd.Flags().StringVar(&autoModel, "model", "", "the claude model, passed to claude --model")
 	autoCmd.Flags().BoolVar(&autoRecord, "record", false, "record the run and compose it at the end")
 	rootCmd.AddCommand(autoCmd)
 }

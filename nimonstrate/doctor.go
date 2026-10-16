@@ -28,7 +28,7 @@ var doctorCmd = &cobra.Command{
 		rows := []checkRow{
 			checkBrowser(),
 			checkTool("ffmpeg", "encodes mp4 and gif", "brew install ffmpeg", stateBroken),
-			checkTool("claude", "installs the plugin and runs the skills", "https://claude.com/claude-code", stateWarn),
+			checkTool("claude", "drives auto and chart --describe, and installs the plugin", "https://claude.com/claude-code", stateBroken),
 			checkTool("gh", "reads pull requests for pr prepare", "brew install gh", stateWarn),
 			checkGlobalConfig(),
 			checkProjectConfig(),

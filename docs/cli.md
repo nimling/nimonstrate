@@ -19,7 +19,7 @@ nimonstrate
   caption <text> [--for]   overlay keys|cursor|all on|off
   snapshot [--marks] [--a11y] [--clean]                          screenshot path and numbered element map
   shot [file] [--clean]   inspect console|network|a11y
-  auto "<goal>" [--max-steps --model --record]                   a model drives the session from marked screenshots
+  auto "<goal>" [--max-steps --model --record]                   the claude cli drives the session with the nimonstrate skill
   tests list [--route --file] | tests run <id...>                data-nim tags
   scenario new <name> [--start] | list [--unresolved] | resolve <name>
            | run <name...> [--strict --mp4 --gif --no-record] | check [name...]     scenario.md
@@ -95,7 +95,6 @@ Keys:
 | `NIMONSTRATE_GIF_WIDTH` | `960` |
 | `NIMONSTRATE_TAG_PREFIX` | `data-nim` |
 | `NIMONSTRATE_AI_MODE` | `off`, `marks` or `coords`; default `marks` |
-| `NIMONSTRATE_AI_MODEL` | `claude-opus-5-5`, what `auto` drives with |
 | `NIMONSTRATE_OUTPUT` | `table` or `json`; with `NIMONSTRATE_NO_COLOR`, `NIMONSTRATE_NO_BANNER`, `NIMONSTRATE_VERBOSE` |
 
 ## Plugin install
