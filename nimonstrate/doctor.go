@@ -27,9 +27,9 @@ var doctorCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		rows := []checkRow{
 			checkBrowser(),
-			checkTool("ffmpeg", "encodes mp4 and gif", "brew install ffmpeg"),
-			checkTool("claude", "installs the plugin and runs the skills", "https://claude.com/claude-code"),
-			checkTool("gh", "reads pull requests", "brew install gh"),
+			checkTool("ffmpeg", "encodes mp4 and gif", "brew install ffmpeg", stateBroken),
+			checkTool("claude", "installs the plugin and runs the skills", "https://claude.com/claude-code", stateWarn),
+			checkTool("gh", "reads pull requests for pr prepare", "brew install gh", stateWarn),
 			checkGlobalConfig(),
 			checkProjectConfig(),
 		}
@@ -75,11 +75,11 @@ func checkBrowser() checkRow {
 	return row
 }
 
-func checkTool(name string, role string, fix string) checkRow {
+func checkTool(name string, role string, fix string, missing string) checkRow {
 	row := checkRow{Check: name, Fix: fix}
 	path, err := exec.LookPath(name)
 	if err != nil {
-		row.State = stateBroken
+		row.State = missing
 		row.Detail = "not on the path, it " + role
 		return row
 	}
