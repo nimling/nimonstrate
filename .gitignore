@@ -1,0 +1,7 @@
+bin/
+.DS_Store
+.idea
+.vscode
+CLAUDE.local.md
+.claude/settings.local.json
+node_modules
