@@ -1,6 +1,6 @@
 set dotenv-load := true
 
-version := env_var_or_default("NIMONSTRATE_VERSION", `git describe --tags --always --dirty 2>/dev/null || echo dev`)
+version := env_var_or_default("NIMON_VERSION", `git describe --tags --always --dirty 2>/dev/null || echo dev`)
 ldflags := "-X github.com/nimling/nimonstrate/nimonstrate.build=" + version
 
 default:
@@ -13,7 +13,7 @@ overlay:
     cp packages/nimonstrate-vite/dist/overlay.iife.js nimonstrate/overlay/dist/overlay.js
 
 build: overlay
-    go build -ldflags "{{ldflags}}" -o bin/nimonstrate .
+    go build -ldflags "{{ldflags}}" -o bin/nimon .
 
 install:
     sh scripts/install-cli.sh
@@ -37,13 +37,13 @@ tidy:
 check: overlay fmt vet lint test
 
 skill: build
-    ./bin/nimonstrate skill install
+    ./bin/nimon skill install
 
 plugin: build
-    ./bin/nimonstrate plugin install
+    ./bin/nimon plugin install
 
 completion: build
-    ./bin/nimonstrate completion --auto --skill
+    ./bin/nimon completion --auto --skill
 
 version: build
-    ./bin/nimonstrate version
+    ./bin/nimon version

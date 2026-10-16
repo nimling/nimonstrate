@@ -55,7 +55,7 @@ func (s *Session) resolve(target string) (hit, error) {
 		return hit{}, err
 	}
 	if found == nil {
-		return hit{}, &codedError{code: exitRefused, message: "nothing on the page matches " + target + ", run nimonstrate snapshot --a11y to see what is there"}
+		return hit{}, &codedError{code: exitRefused, message: "nothing on the page matches " + target + ", run nimon snapshot --a11y to see what is there"}
 	}
 	return *found, nil
 }

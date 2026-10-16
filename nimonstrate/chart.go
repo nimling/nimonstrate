@@ -218,52 +218,89 @@ func (c chart) markdown() string {
 }
 
 var (
-	chartCrawl    bool
-	chartDepth    int
-	chartMax      int
-	chartOut      string
-	chartDescribe bool
+	chartDepth int
+	chartMax   int
+	chartOut   string
 )
 
 var chartCmd = &cobra.Command{
-	Use:     "chart [route|url]",
-	Short:   "Traverse a page and write its functionality, features and design as text; --crawl follows internal links",
+	Use:     "chart",
+	Short:   "A page or a site as text: regions, forms, controls, links and the measured design",
 	GroupID: groupProject,
-	Args:    cobra.MaximumNArgs(1),
+}
+
+func arrive(args []string) error {
+	var status statusReply
+	if err := call("status", nil, &status); err != nil {
+		if _, err := runOwn("open"); err != nil {
+			return err
+		}
+	}
+	if len(args) == 1 {
+		return call("go", navigateRequest{Target: args[0]}, nil)
+	}
+	return nil
+}
+
+var chartPageCmd = &cobra.Command{
+	Use:   "page [route|url]",
+	Short: "The open page, or the route given, as text",
+	Args:  cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		start := ""
-		if len(args) == 1 {
-			start = args[0]
+		if err := arrive(args); err != nil {
+			return err
 		}
-		var status statusReply
-		if err := call("status", nil, &status); err != nil {
-			if _, err := runOwn("open"); err != nil {
-				return err
-			}
-		}
-		if start != "" {
-			if err := call("go", navigateRequest{Target: start}, nil); err != nil {
-				return err
-			}
-		}
-		first, err := chartNow(cmd)
+		entry, err := chartNow(cmd, false)
 		if err != nil {
 			return err
 		}
-		charts := []chartOutput{first}
-		if chartCrawl {
-			more, err := crawl(cmd, first)
-			if err != nil {
-				return err
-			}
-			charts = append(charts, more...)
+		if jsonFlag {
+			return printValue(cmd.OutOrStdout(), entry)
+		}
+		cmd.Print(entry.Markdown)
+		return nil
+	},
+}
+
+var chartDescribeCmd = &cobra.Command{
+	Use:   "describe [route|url]",
+	Short: "The page as text, then Features and Design prose written by the claude cli from the chart and a screenshot",
+	Args:  cobra.MaximumNArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		if err := arrive(args); err != nil {
+			return err
+		}
+		entry, err := chartNow(cmd, true)
+		if err != nil {
+			return err
 		}
 		if jsonFlag {
-			return printValue(cmd.OutOrStdout(), charts)
+			return printValue(cmd.OutOrStdout(), entry)
 		}
-		if chartOut == "" && !chartCrawl {
-			cmd.Print(charts[0].Markdown)
-			return nil
+		cmd.Print(entry.Markdown)
+		return nil
+	},
+}
+
+var chartSiteCmd = &cobra.Command{
+	Use:   "site [route|url]",
+	Short: "Follow internal links from the page and write one file per page plus index.md under " + projectDirName + "/chart",
+	Args:  cobra.MaximumNArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		if err := arrive(args); err != nil {
+			return err
+		}
+		first, err := chartNow(cmd, false)
+		if err != nil {
+			return err
+		}
+		more, err := crawl(cmd, first)
+		if err != nil {
+			return err
+		}
+		charts := append([]chartOutput{first}, more...)
+		if jsonFlag {
+			return printValue(cmd.OutOrStdout(), charts)
 		}
 		dir := chartOut
 		if dir == "" {
@@ -300,13 +337,13 @@ type chartOutput struct {
 	Markdown string `json:"markdown"`
 }
 
-func chartNow(cmd *cobra.Command) (chartOutput, error) {
+func chartNow(cmd *cobra.Command, describe bool) (chartOutput, error) {
 	var result chart
 	if err := call("chart", nil, &result); err != nil {
 		return chartOutput{}, err
 	}
 	markdown := result.markdown()
-	if chartDescribe {
+	if describe {
 		prose, err := describeChart(cmd, result, markdown)
 		if err != nil {
 			return chartOutput{}, err
@@ -348,7 +385,7 @@ func crawl(cmd *cobra.Command, first chartOutput) ([]chartOutput, error) {
 			cmd.PrintErrln(warn("skip " + next.route + ": " + err.Error()))
 			continue
 		}
-		entry, err := chartNow(cmd)
+		entry, err := chartNow(cmd, false)
 		if err != nil {
 			return nil, err
 		}
@@ -388,10 +425,9 @@ func init() {
 	ops["chart"] = func(s *Session, payload json.RawMessage) (any, error) {
 		return s.chart()
 	}
-	chartCmd.Flags().BoolVar(&chartCrawl, "crawl", false, "follow internal links from the page")
-	chartCmd.Flags().IntVar(&chartDepth, "depth", 2, "how many links deep --crawl goes")
-	chartCmd.Flags().IntVar(&chartMax, "max", 30, "the most pages --crawl visits")
-	chartCmd.Flags().StringVar(&chartOut, "out", "", "write one markdown file per page here, default "+projectDirName+"/chart when crawling")
-	chartCmd.Flags().BoolVar(&chartDescribe, "describe", false, "add Features and Design prose written by NIMONSTRATE_AI_MODEL from the chart and a screenshot")
+	chartSiteCmd.Flags().IntVar(&chartDepth, "depth", 2, "how many links deep the walk goes")
+	chartSiteCmd.Flags().IntVar(&chartMax, "max", 30, "the most pages the walk visits")
+	chartSiteCmd.Flags().StringVar(&chartOut, "out", "", "the folder for the page files, default "+projectDirName+"/chart")
+	chartCmd.AddCommand(chartPageCmd, chartSiteCmd, chartDescribeCmd)
 	rootCmd.AddCommand(chartCmd)
 }

@@ -35,7 +35,7 @@ type serviceRow struct {
 }
 
 func servicesPath() string {
-	path := Setting("NIMONSTRATE_SERVICES")
+	path := Setting("NIMON_SERVICES")
 	if path == "" {
 		path = filepath.Join(projectDirName, servicesFileName)
 	}

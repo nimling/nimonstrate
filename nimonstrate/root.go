@@ -29,7 +29,7 @@ var (
 )
 
 var rootCmd = &cobra.Command{
-	Use:           "nimonstrate",
+	Use:           "nimon",
 	Short:         "Drive a real browser through a feature and record it",
 	Long:          "Drive a real browser on this machine through a feature or a fix with a drawn cursor and keyboard, and record it with click, keystroke and spotlight illustrations and zoom.",
 	SilenceUsage:  true,
@@ -39,10 +39,10 @@ var rootCmd = &cobra.Command{
 		if err := LoadFiles(); err != nil {
 			return err
 		}
-		jsonFlag = Setting("NIMONSTRATE_OUTPUT") == outputJSON
-		noBannerFlag = SettingBool("NIMONSTRATE_NO_BANNER")
-		noColorFlag = SettingBool("NIMONSTRATE_NO_COLOR")
-		verboseFlag = SettingBool("NIMONSTRATE_VERBOSE")
+		jsonFlag = Setting("NIMON_OUTPUT") == outputJSON
+		noBannerFlag = SettingBool("NIMON_NO_BANNER")
+		noColorFlag = SettingBool("NIMON_NO_COLOR")
+		verboseFlag = SettingBool("NIMON_VERBOSE")
 		styled = colorAllowed()
 		traceConfig()
 		if noBannerFlag || jsonFlag {
@@ -78,7 +78,7 @@ func usageTemplate() string {
 ` + bold("Global flags:") + `
 {{.InheritedFlags.FlagUsages | trimTrailingWhitespaces}}{{end}}{{if .HasAvailableSubCommands}}
 
-` + dim(`Run "{{.CommandPath}} [command] -h" for one command, "nimonstrate help" for the manual.`) + `{{end}}
+` + dim(`Run "{{.CommandPath}} [command] -h" for one command, "nimon help" for the manual.`) + `{{end}}
 `
 }
 
@@ -130,10 +130,10 @@ func init() {
 	flags := rootCmd.PersistentFlags()
 	rootFlags = flags
 	flags.StringVar(&envFile, "env", "", "dotenv file to load over every other layer")
-	flags.BoolVar(&jsonFlag, "json", false, "print json instead of a table, NIMONSTRATE_OUTPUT=json")
-	flags.BoolVar(&noBannerFlag, "no-banner", false, "never print the banner, NIMONSTRATE_NO_BANNER")
-	flags.BoolVar(&noColorFlag, "no-color", false, "never colour the output, NIMONSTRATE_NO_COLOR")
-	flags.BoolVar(&verboseFlag, "verbose", false, "print the call chain to stderr, NIMONSTRATE_VERBOSE")
+	flags.BoolVar(&jsonFlag, "json", false, "print json instead of a table, NIMON_OUTPUT=json")
+	flags.BoolVar(&noBannerFlag, "no-banner", false, "never print the banner, NIMON_NO_BANNER")
+	flags.BoolVar(&noColorFlag, "no-color", false, "never colour the output, NIMON_NO_COLOR")
+	flags.BoolVar(&verboseFlag, "verbose", false, "print the call chain to stderr, NIMON_VERBOSE")
 
 	rootCmd.Version = Version()
 	rootCmd.SetVersionTemplate("{{.Name}} {{.Version}}\n")

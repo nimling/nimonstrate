@@ -174,14 +174,14 @@ func (r *recorder) camera(target *box, scale float64, duration time.Duration) {
 }
 
 func (r *recorder) redact(s *Session) {
-	selectors := strings.Split(Setting("NIMONSTRATE_RECORD_REDACT"), ",")
+	selectors := strings.Split(Setting("NIMON_RECORD_REDACT"), ",")
 	var list []string
 	for _, selector := range selectors {
 		if selector = strings.TrimSpace(selector); selector != "" {
 			list = append(list, selector)
 		}
 	}
-	list = append(list, "["+Setting("NIMONSTRATE_TAG_PREFIX")+"-redact]")
+	list = append(list, "["+Setting("NIMON_TAG_PREFIX")+"-redact]")
 	var boxes []box
 	if err := s.overlayInto(&boxes, "rects", list); err != nil {
 		return

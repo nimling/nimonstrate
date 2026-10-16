@@ -14,9 +14,9 @@ import (
 )
 
 func browserExecutable() (string, error) {
-	path := Setting("NIMONSTRATE_BROWSER")
+	path := Setting("NIMON_BROWSER")
 	if path == "" {
-		return "", refused("NIMONSTRATE_BROWSER is empty, set it to a .app or an executable")
+		return "", refused("NIMON_BROWSER is empty, set it to a .app or an executable")
 	}
 	if strings.HasSuffix(path, ".app") {
 		name := strings.TrimSuffix(filepath.Base(path), ".app")
@@ -25,13 +25,13 @@ func browserExecutable() (string, error) {
 	if !strings.Contains(path, string(os.PathSeparator)) {
 		found, err := exec.LookPath(path)
 		if err != nil {
-			return "", refused("no browser called " + path + " on the path, set NIMONSTRATE_BROWSER to a .app or an executable")
+			return "", refused("no browser called " + path + " on the path, set NIMON_BROWSER to a .app or an executable")
 		}
 		path = found
 	}
 	info, err := os.Stat(path)
 	if err != nil {
-		return "", refused("no browser at " + path + ", set NIMONSTRATE_BROWSER to a .app or an executable")
+		return "", refused("no browser at " + path + ", set NIMON_BROWSER to a .app or an executable")
 	}
 	if info.IsDir() || info.Mode()&0o111 == 0 {
 		return "", refused(path + " is not an executable")
@@ -99,7 +99,7 @@ func launchBrowser(ctx context.Context, profile string, headless bool, width int
 	if headless {
 		args = append(args, "--headless=new")
 	}
-	for _, extra := range strings.Fields(Setting("NIMONSTRATE_BROWSER_ARGS")) {
+	for _, extra := range strings.Fields(Setting("NIMON_BROWSER_ARGS")) {
 		args = append(args, extra)
 	}
 	args = append(args, "about:blank")

@@ -37,7 +37,7 @@ func printBanner(out io.Writer) {
 
 	width, readable := terminalWidth()
 	if readable && width < artWidth() {
-		fmt.Fprintln(out, "nimonstrate "+Version())
+		fmt.Fprintln(out, "nimon "+Version())
 		return
 	}
 

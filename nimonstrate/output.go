@@ -216,7 +216,7 @@ func trace(format string, args ...any) {
 	if !verboseFlag {
 		return
 	}
-	fmt.Fprintln(traceOut, dim("nimonstrate  ")+fmt.Sprintf(format, args...))
+	fmt.Fprintln(traceOut, dim("nimon  ")+fmt.Sprintf(format, args...))
 }
 
 func jsonInto(text string, value any) error {

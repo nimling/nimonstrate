@@ -69,7 +69,7 @@ func compose(dir string, options composeOptions) (composeResult, error) {
 	if len(frames) == 0 {
 		return composeResult{}, refused("the recording holds no frames")
 	}
-	fps, _ := strconv.Atoi(Setting("NIMONSTRATE_RECORD_FPS"))
+	fps, _ := strconv.Atoi(Setting("NIMON_RECORD_FPS"))
 	if fps <= 0 {
 		fps = 30
 	}
@@ -263,11 +263,11 @@ func pixelated(source *image.RGBA, boxes []box, factorX float64, factorY float64
 }
 
 func renderGIF(dir string, name string, mp4 string) (string, error) {
-	fps, _ := strconv.Atoi(Setting("NIMONSTRATE_GIF_FPS"))
+	fps, _ := strconv.Atoi(Setting("NIMON_GIF_FPS"))
 	if fps <= 0 {
 		fps = 12
 	}
-	width, _ := strconv.Atoi(Setting("NIMONSTRATE_GIF_WIDTH"))
+	width, _ := strconv.Atoi(Setting("NIMON_GIF_WIDTH"))
 	if width <= 0 {
 		width = 960
 	}

@@ -1,0 +1,121 @@
+---
+name: nimon
+description: Drive a real browser through a feature or a fix with the nimon cli and record it to mp4 or gif. Use when a page has to be seen rather than asserted, when a flow is to be recorded, when a process written in natural language is to be run as a test, when tagged tests in a project's markup are to be run, when a page or a site is to be charted or its features written down, or when a project's nimon settings, services or scenarios are to be read or written.
+---
+
+# nimon
+
+`nimon` opens a real browser on this machine with its own profile, runs the service under test, drives a drawn cursor and keyboard through a feature, and records it with click, keystroke and spotlight illustrations and zoom. The cursor is not the OS mouse. One session per repository holds the browser; every command is a thin client of it, and `run` carries many commands in one call.
+
+## How to call it
+
+1. One intent, one call. Put every command of a step into one `nimon run`, in order, and read the result once. A single `click` or `type` on its own is a wasted round trip.
+
+```
+nimon run 'caption "Apply the coupon"' 'type label="Coupon" SUMMER25' 'click role=button[name="Apply"]' 'expect css=#out text:"Discount applied"' 'look'
+```
+
+2. Look before acting, in text. `look` lists every clickable with its role, name and ref. It costs no image. `look marks` adds a screenshot with the refs drawn, for a target with no name; Read that png only then.
+
+3. Targets, in the order to prefer them:
+
+```
+nim=<handle>                  data-nim-name in the markup, stable across redesigns
+role=button[name="Save"]      role and accessible name; role=button alone takes the first
+label="Email"                 the control a label names
+text="Apply"                  visible text, exact first then substring
+css=#out                      a css selector
+ref=12                        a ref from the last look
+@640,312                      viewport coordinates, the last resort
+```
+
+4. Assert, do not assume. End a step with `expect`, or `wait --text`, and read `inspect console` when something looks off. A failed `run` stops at the failing line and exits with its code.
+
+5. Caption every step of intent before acting. The caption is what a viewer of the recording reads.
+
+6. Never post, publish or push anything. Recordings and reports stay under `.nimon/` until a person moves them.
+
+## Session
+
+```
+open [route|url] [--profile --headless --viewport WxH --scale]   launch or attach, then go to the route
+status | close
+service up|down|status|logs [name]      .nimon/services.json: {name, command, cwd, env, ready, timeout}
+```
+
+A route resolves against `NIMON_BASE_URL`. `ready` is an http url answering below 500 or `log:<regex>`. A ready service is reused. `--session` or `NIMON_SESSION` names a second session; each needs its own `--profile`.
+
+## Commands
+
+```
+go <route|url>
+click <target> [--double] [--right]      move <target|@x,y>      drag <from> <to>      scroll [target] --by <dy>
+type [target] <text>                     press <keys>            Enter, Tab, Escape, Meta+K, Ctrl+Shift+P
+select <target> <value>                  upload <target> <file>...                    dialog [text] [--dismiss]
+wait [target] | --text <t> | --url <part> | --gone <target> | --idle    [--timeout 10s]
+expect <target> visible|hidden|text:<str>|value:<str>|url:<str>|count<op><n>
+look | look marks [--clean]            shot [file]             inspect console|network|a11y
+caption <text> [--for 2s]                focus <target|off>      zoom <target|x,y,w,h|reset>      overlay keys|cursor|all on|off
+run <command>... | -                     the batch; - reads lines from stdin
+```
+
+`type` with a target clicks it first and types one key at a time. `zoom` writes a camera keyframe applied when the video is composed; the live page never moves.
+
+## Recording
+
+```
+record start [--name <name>]
+record stop [--mp4] [--gif] [--no-zoom]      NIMON_RECORD_FORMAT when neither flag is given
+record status | list | export <id> --format mp4,gif
+```
+
+A recording is a folder under `NIMON_RECORD_DIR` with frames, `timeline.json`, `steps.json`, `console.json`, `network.json`, `report.md` and the videos. Elements matching `NIMON_RECORD_REDACT` or carrying `data-nim-redact` are pixelated.
+
+## Scenarios and tagged tests
+
+```
+scenario new <name> [--start <route>] "step one" "step two"
+scenario list [--unresolved] | resolve <name> | run <name>... [--strict --mp4 --gif --no-record] | check [name]...
+tests list [--route <r>] [--check] | tests run <id>...
+```
+
+A scenario is `.nimon/scenarios/<name>.md`: a title, `Start:`, `Services:`, numbered prose steps, each with a fenced block of command lines, the same lines `run` takes. The prose is the caption; `run` replays the block with no model. `resolve` prints the next prose only step with a `look`; write its block into the file. Tagged tests come from `data-nim` attributes the Vite plugin reads.
+
+## Charting and exploring
+
+```
+chart page [route|url]                      the page as text: regions, forms, controls, links, outline, measured design
+chart site [route|url] [--depth --max --out]  every linked page too, one file each plus index.md under .nimon/chart
+chart describe [route|url]                  the page as text, then Features and Design prose by the claude cli
+explore page [route|url] [--out]            one file per feature of the page, named and described by the claude cli
+explore site [route|url] [--depth --max]    the same across every linked page
+explore list [route|url]                    the features as the DOM walk finds them, mechanical, no model
+```
+
+A feature file sits under `.nimon/features/<route>/<feature>.md` with frontmatter `feature`, `kind` (form, action, navigation, content or flow), `route`, `url`, `region` and `where`, a list of targets, then the description. `index.md` lists them all. The DOM walk finds forms, actions, navigation and content; the claude pass renames them, writes what they do and how a person uses them, and adds the flows and states the walk cannot see.
+
+## Model driven
+
+```
+auto "<goal>" [--max-steps 25] [--model] [--record]
+```
+
+`auto` hands the goal to the claude cli in print mode with this skill, allowed to run `nimon` and to Read screenshots. The claude cli is a dependency; it carries the login. Prefer a scenario when the steps are known.
+
+## Configuration
+
+Every setting is `NIMON_<KEY>`: a flag, then the environment, then `--env <file>`, then `<repo>/.nimon/config.env`, then `~/.nimon/config.env`, then the default.
+
+```
+config get [KEY|part] | put KEY=value [--project] | path [--project]
+```
+
+A key ending in `_SECRET`, `_TOKEN`, `_KEY` or `_PASSWORD` is refused in the project file. Parts: `browser`, `base`, `routes`, `services`, `cursor`, `keys`, `typing`, `focus`, `zoom`, `caption`, `record`, `gif`, `scenario`, `tag`, `ai`, `output`.
+
+## Tooling
+
+```
+doctor | skill get|install | plugin install | mcp | completion --auto | version | help
+```
+
+`--json` prints json; `--no-banner`, `--no-color`, `--verbose`. Exit 3 is refused, 2 rejected, 1 failed. Through the mcp every command is a tool; `run` is the one to reach for.

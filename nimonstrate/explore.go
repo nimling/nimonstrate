@@ -1,0 +1,364 @@
+package nimonstrate
+
+import (
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/spf13/cobra"
+)
+
+type feature struct {
+	Feature     string   `json:"feature"`
+	Kind        string   `json:"kind"`
+	Route       string   `json:"route"`
+	URL         string   `json:"url"`
+	Region      string   `json:"region"`
+	Where       []string `json:"where"`
+	Description string   `json:"description"`
+	File        string   `json:"file"`
+}
+
+func quoteTarget(form string, value string) string {
+	return form + "=" + strconv.Quote(value)
+}
+
+func controlTarget(control chartControl) string {
+	if control.Name == "" {
+		return "css=" + control.Tag
+	}
+	return "role=" + control.Role + "[name=" + strconv.Quote(control.Name) + "]"
+}
+
+func regionLabel(region chartRegion) string {
+	if region.Name != "" {
+		return region.Role + " " + strconv.Quote(region.Name)
+	}
+	return region.Role
+}
+
+func featuresOf(c chart) []feature {
+	var out []feature
+	for _, region := range c.Regions {
+		for _, form := range region.Forms {
+			name := form.Name
+			if name == "" && form.Submit != "" {
+				name = form.Submit
+			}
+			if name == "" && len(form.Fields) > 0 {
+				name = form.Fields[0].Label
+			}
+			if name == "" {
+				name = "Form in " + regionLabel(region)
+			}
+			var where []string
+			var fields []string
+			for _, field := range form.Fields {
+				if field.Label != "" {
+					where = append(where, quoteTarget("label", field.Label))
+				}
+				text := field.Label
+				if text == "" {
+					text = "an unlabelled " + field.Type
+				}
+				if field.Required {
+					text += " (required)"
+				}
+				if len(field.Options) > 0 {
+					text += " with the options " + strings.Join(field.Options, ", ")
+				}
+				fields = append(fields, text)
+			}
+			if form.Submit != "" {
+				where = append(where, "role=button[name="+strconv.Quote(form.Submit)+"]")
+			}
+			description := "A form in the " + regionLabel(region) + " region"
+			if len(fields) > 0 {
+				description += " with the fields " + strings.Join(fields, "; ")
+			}
+			if form.Submit != "" {
+				description += ", submitted with " + strconv.Quote(form.Submit)
+			}
+			out = append(out, feature{Feature: name, Kind: "form", Route: c.Route, URL: c.URL, Region: region.Role, Where: where, Description: description + "."})
+		}
+		var buttons []chartControl
+		var links []chartControl
+		for _, control := range region.Controls {
+			switch {
+			case control.Tag == "input" || control.Tag == "select" || control.Tag == "textarea":
+			case control.Role == "link":
+				links = append(links, control)
+			case control.Name != "":
+				buttons = append(buttons, control)
+			}
+		}
+		if len(buttons) > 0 {
+			var where, names []string
+			for _, control := range buttons {
+				where = append(where, controlTarget(control))
+				names = append(names, strconv.Quote(control.Name))
+			}
+			name := "Actions in " + regionLabel(region)
+			if len(buttons) == 1 {
+				name = buttons[0].Name
+			}
+			out = append(out, feature{Feature: name, Kind: "action", Route: c.Route, URL: c.URL, Region: region.Role, Where: where, Description: "The " + regionLabel(region) + " region offers " + strings.Join(names, ", ") + "."})
+		}
+		if len(links) > 0 && (region.Role == "navigation" || len(links) > 2) {
+			var where, names []string
+			for _, control := range links {
+				where = append(where, controlTarget(control))
+				text := strconv.Quote(control.Name)
+				if control.Href != "" {
+					text += " to " + control.Href
+				}
+				names = append(names, text)
+			}
+			out = append(out, feature{Feature: "Navigation in " + regionLabel(region), Kind: "navigation", Route: c.Route, URL: c.URL, Region: region.Role, Where: where, Description: "Links " + strings.Join(names, ", ") + "."})
+		}
+		if region.Role == "main" && len(region.Headings) > 0 && region.Words > 40 {
+			var where []string
+			for _, heading := range region.Headings {
+				where = append(where, quoteTarget("text", heading))
+			}
+			out = append(out, feature{Feature: region.Headings[0], Kind: "content", Route: c.Route, URL: c.URL, Region: region.Role, Where: where, Description: "Content under the headings " + strings.Join(region.Headings, " / ") + ", about " + strconv.Itoa(region.Words) + " words."})
+		}
+	}
+	return out
+}
+
+func (f feature) markdown() string {
+	var out strings.Builder
+	out.WriteString("---\n")
+	out.WriteString("feature: " + yamlString(f.Feature) + "\n")
+	out.WriteString("kind: " + f.Kind + "\n")
+	out.WriteString("route: " + yamlString(f.Route) + "\n")
+	out.WriteString("url: " + yamlString(f.URL) + "\n")
+	out.WriteString("region: " + f.Region + "\n")
+	out.WriteString("where:\n")
+	for _, target := range f.Where {
+		out.WriteString("  - " + yamlString(target) + "\n")
+	}
+	out.WriteString("---\n\n")
+	out.WriteString(f.Description + "\n")
+	return out.String()
+}
+
+func yamlString(value string) string {
+	if value == "" || strings.ContainsAny(value, ":#\"'{}[],&*?|<>=!%@`\n") || strings.HasPrefix(value, "-") || strings.TrimSpace(value) != value {
+		return strconv.Quote(value)
+	}
+	return value
+}
+
+func routeSlug(route string) string {
+	slug := slugify(route)
+	if slug == "recording" {
+		return "home"
+	}
+	return slug
+}
+
+func writeFeatures(dir string, c chart) ([]feature, error) {
+	features := featuresOf(c)
+	pageDir := filepath.Join(dir, routeSlug(c.Route))
+	if err := os.MkdirAll(pageDir, 0o755); err != nil {
+		return nil, err
+	}
+	used := map[string]int{}
+	for index := range features {
+		slug := slugify(features[index].Feature)
+		used[slug]++
+		if used[slug] > 1 {
+			slug += "-" + strconv.Itoa(used[slug])
+		}
+		features[index].File = filepath.Join(pageDir, slug+".md")
+		if err := os.WriteFile(features[index].File, []byte(features[index].markdown()), 0o644); err != nil {
+			return nil, err
+		}
+	}
+	return features, nil
+}
+
+const explorePrompt = `You are documenting the features of one web page for a product reader. The page is open in the browser nimon holds; its structural chart is below, and a screenshot is at %s, which you Read first.
+
+Feature files already exist under %s, one per feature, each a markdown file with yaml frontmatter: feature, kind (form, action, navigation, content or flow), route, url, region, and where, a list of nimon target expressions such as label="Coupon" or role=button[name="Apply"]. They were derived from the DOM, so their names and descriptions are mechanical.
+
+Do this, with the Read, Write and Edit tools only inside that folder:
+1. Open each file. Keep the frontmatter keys. Give the feature a name a person would use, and rewrite the body into two or three sentences on what the feature does and how a person uses it, from what the chart and the screenshot show. Rename the file to match the new name when it changes.
+2. Add a file in the same shape for any feature you see on the page that the chart missed, such as a flow that spans several controls, a state the page shows, or a dialog.
+3. Write nothing speculative; a feature you cannot see on this page does not exist.
+Say nothing when you are done.
+
+%s`
+
+var (
+	exploreDepth int
+	exploreMax   int
+	exploreOut   string
+)
+
+var exploreCmd = &cobra.Command{
+	Use:     "explore",
+	Short:   "Walk a page or a site and write one markdown file per feature, with frontmatter for where it is and what it does",
+	GroupID: groupProject,
+}
+
+var explorePageCmd = &cobra.Command{
+	Use:   "page [route|url]",
+	Short: "The features of one page, named and described by the claude cli, under " + projectDirName + "/features",
+	Args:  cobra.MaximumNArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return explore(cmd, args, false, true)
+	},
+}
+
+var exploreSiteCmd = &cobra.Command{
+	Use:   "site [route|url]",
+	Short: "The features of the page and every page it links to, named and described by the claude cli",
+	Args:  cobra.MaximumNArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return explore(cmd, args, true, true)
+	},
+}
+
+var exploreListCmd = &cobra.Command{
+	Use:   "list [route|url]",
+	Short: "The features of one page as the DOM walk finds them, mechanical names, no model",
+	Args:  cobra.MaximumNArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return explore(cmd, args, false, false)
+	},
+}
+
+func explore(cmd *cobra.Command, args []string, site bool, describe bool) error {
+	if err := arrive(args); err != nil {
+		return err
+	}
+	dir := exploreOut
+	if dir == "" {
+		dir = filepath.Join(workDir(), projectDirName, "features")
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	chartDepth, chartMax = exploreDepth, exploreMax
+	first, err := chartNow(cmd, false)
+	if err != nil {
+		return err
+	}
+	pages := []chartOutput{first}
+	if site {
+		more, err := crawl(cmd, first)
+		if err != nil {
+			return err
+		}
+		pages = append(pages, more...)
+	}
+	var all []feature
+	var index strings.Builder
+	index.WriteString("# Features\n\n")
+	for _, page := range pages {
+		if err := call("go", navigateRequest{Target: page.Chart.URL}, nil); err != nil {
+			return err
+		}
+		features, err := writeFeatures(dir, page.Chart)
+		if err != nil {
+			return err
+		}
+		if describe {
+			if err := describeFeatures(cmd, filepath.Join(dir, routeSlug(page.Chart.Route)), page.Markdown); err != nil {
+				return err
+			}
+			features, err = readFeatures(filepath.Join(dir, routeSlug(page.Chart.Route)), page.Chart)
+			if err != nil {
+				return err
+			}
+		}
+		all = append(all, features...)
+		index.WriteString("## " + page.Chart.Title + " `" + page.Chart.Route + "`\n\n")
+		for number, f := range features {
+			rel, _ := filepath.Rel(dir, f.File)
+			index.WriteString(strconv.Itoa(number+1) + ". [" + f.Feature + "](" + rel + "), " + f.Kind + "\n")
+		}
+		index.WriteString("\n")
+		cmd.Println(filepath.Join(dir, routeSlug(page.Chart.Route)) + ": " + strconv.Itoa(len(features)) + " features")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "index.md"), []byte(index.String()), 0o644); err != nil {
+		return err
+	}
+	if jsonFlag {
+		return printValue(cmd.OutOrStdout(), all)
+	}
+	cmd.Println(filepath.Join(dir, "index.md"))
+	return nil
+}
+
+func describeFeatures(cmd *cobra.Command, pageDir string, markdown string) error {
+	var reply map[string]string
+	if err := call("shot", shotRequest{Clean: true}, &reply); err != nil {
+		return err
+	}
+	prompt := strings.Replace(explorePrompt, "%s", reply["path"], 1)
+	prompt = strings.Replace(prompt, "%s", pageDir, 1)
+	prompt = strings.Replace(prompt, "%s", markdown, 1)
+	_, err := runClaudePrint(cmd, prompt, []string{"Read", "Edit(" + pageDir + "/**)", "Bash(mv " + pageDir + "/*)"}, false)
+	return err
+}
+
+func readFeatures(pageDir string, c chart) ([]feature, error) {
+	entries, err := os.ReadDir(pageDir)
+	if err != nil {
+		return nil, err
+	}
+	var out []feature
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".md") {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(pageDir, entry.Name()))
+		if err != nil {
+			return nil, err
+		}
+		f := feature{File: filepath.Join(pageDir, entry.Name()), Route: c.Route, URL: c.URL}
+		body := string(raw)
+		if strings.HasPrefix(body, "---\n") {
+			if end := strings.Index(body[4:], "\n---"); end >= 0 {
+				for _, line := range strings.Split(body[4:4+end], "\n") {
+					key, value, found := strings.Cut(line, ":")
+					if !found {
+						continue
+					}
+					value = strings.Trim(strings.TrimSpace(value), "\"")
+					switch strings.TrimSpace(key) {
+					case "feature":
+						f.Feature = value
+					case "kind":
+						f.Kind = value
+					case "region":
+						f.Region = value
+					}
+				}
+				f.Description = strings.TrimSpace(body[4+end+4:])
+			}
+		}
+		if f.Feature == "" {
+			f.Feature = strings.TrimSuffix(entry.Name(), ".md")
+		}
+		out = append(out, f)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].File < out[j].File })
+	return out, nil
+}
+
+func init() {
+	exploreSiteCmd.Flags().IntVar(&exploreDepth, "depth", 2, "how many links deep the walk goes")
+	exploreSiteCmd.Flags().IntVar(&exploreMax, "max", 30, "the most pages the walk visits")
+	for _, sub := range []*cobra.Command{explorePageCmd, exploreSiteCmd, exploreListCmd} {
+		sub.Flags().StringVar(&exploreOut, "out", "", "the folder for the feature files, default "+projectDirName+"/features")
+	}
+	exploreCmd.AddCommand(explorePageCmd, exploreSiteCmd, exploreListCmd)
+	rootCmd.AddCommand(exploreCmd)
+}

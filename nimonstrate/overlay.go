@@ -11,22 +11,22 @@ import (
 var overlaySource string
 
 func overlayOptions() map[string]any {
-	size, _ := strconv.Atoi(Setting("NIMONSTRATE_CURSOR_SIZE"))
-	dim, _ := strconv.ParseFloat(Setting("NIMONSTRATE_FOCUS_DIM"), 64)
-	pad, _ := strconv.Atoi(Setting("NIMONSTRATE_FOCUS_PAD"))
-	radius, _ := strconv.Atoi(Setting("NIMONSTRATE_FOCUS_RADIUS"))
+	size, _ := strconv.Atoi(Setting("NIMON_CURSOR_SIZE"))
+	dim, _ := strconv.ParseFloat(Setting("NIMON_FOCUS_DIM"), 64)
+	pad, _ := strconv.Atoi(Setting("NIMON_FOCUS_PAD"))
+	radius, _ := strconv.Atoi(Setting("NIMON_FOCUS_RADIUS"))
 	return map[string]any{
 		"cursorSize":      size,
-		"cursorStyle":     Setting("NIMONSTRATE_CURSOR_STYLE"),
-		"cursorColor":     Setting("NIMONSTRATE_CURSOR_COLOR"),
-		"click":           Setting("NIMONSTRATE_CURSOR_CLICK"),
-		"keysShow":        SettingBool("NIMONSTRATE_KEYS_SHOW"),
-		"keysPosition":    Setting("NIMONSTRATE_KEYS_POSITION"),
-		"captionPosition": Setting("NIMONSTRATE_CAPTION_POSITION"),
+		"cursorStyle":     Setting("NIMON_CURSOR_STYLE"),
+		"cursorColor":     Setting("NIMON_CURSOR_COLOR"),
+		"click":           Setting("NIMON_CURSOR_CLICK"),
+		"keysShow":        SettingBool("NIMON_KEYS_SHOW"),
+		"keysPosition":    Setting("NIMON_KEYS_POSITION"),
+		"captionPosition": Setting("NIMON_CAPTION_POSITION"),
 		"focusDim":        dim,
 		"focusPad":        pad,
 		"focusRadius":     radius,
-		"tagPrefix":       Setting("NIMONSTRATE_TAG_PREFIX"),
+		"tagPrefix":       Setting("NIMON_TAG_PREFIX"),
 	}
 }
 

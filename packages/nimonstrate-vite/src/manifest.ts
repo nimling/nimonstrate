@@ -18,7 +18,7 @@ export interface Manifest {
 const EXTENSIONS = new Set(['.vue', '.svelte', '.html', '.ts', '.js'])
 
 export function manifestFile(root: string): string {
-  return join(root, '.nimonstrate', 'manifest.json')
+  return join(root, '.nimon', 'manifest.json')
 }
 
 export function isSource(root: string, file: string): boolean {

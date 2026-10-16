@@ -167,7 +167,7 @@ func routeGlobs() []struct {
 		pattern *regexp.Regexp
 		route   string
 	}
-	for _, pair := range strings.Split(Setting("NIMONSTRATE_ROUTES"), ",") {
+	for _, pair := range strings.Split(Setting("NIMON_ROUTES"), ",") {
 		glob, route, found := strings.Cut(strings.TrimSpace(pair), "=")
 		if !found || glob == "" {
 			continue
@@ -266,13 +266,13 @@ func surfaceFor(file string, m manifest) surface {
 	case s.Start != "" && len(m.Files[file]) > 0:
 		s.Path = "open " + s.Start + ", the tagged tests carry the path"
 	case s.Start != "":
-		s.Path = "open " + s.Start + " from " + Setting("NIMONSTRATE_BASE_URL")
+		s.Path = "open " + s.Start + " from " + Setting("NIMON_BASE_URL")
 	default:
-		base := Setting("NIMONSTRATE_BASE_URL")
+		base := Setting("NIMON_BASE_URL")
 		if base == "" {
-			base = "NIMONSTRATE_BASE_URL, which is unset"
+			base = "NIMON_BASE_URL, which is unset"
 		}
-		s.Path = "no route maps to this file: crawl the navigation with nimonstrate snapshot --a11y from " + base + ", or add a glob to NIMONSTRATE_ROUTES"
+		s.Path = "no route maps to this file: crawl the navigation with nimon snapshot --a11y from " + base + ", or add a glob to NIMON_ROUTES"
 	}
 	return s
 }
@@ -432,7 +432,7 @@ func prepareChange(ref string) (string, error) {
 		for index, path := range proposed {
 			out.WriteString(strconv.Itoa(index+1) + ". `" + path + "`\n")
 		}
-		out.WriteString("\nProse only. Keep, edit or drop them, then `nimonstrate scenario resolve <path>` and `nimonstrate scenario run <path> --mp4 --gif`.\n")
+		out.WriteString("\nProse only. Keep, edit or drop them, then `nimon scenario resolve <path>` and `nimon scenario run <path> --mp4 --gif`.\n")
 	}
 	if err := os.WriteFile(filepath.Join(dir, "surface.md"), []byte(out.String()), 0o644); err != nil {
 		return "", err

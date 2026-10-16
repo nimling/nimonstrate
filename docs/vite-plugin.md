@@ -12,8 +12,8 @@ nimonstrate({ prefix: 'data-nim', overlay: true, autoTag: true,
 1. `transformIndexHtml` injects the virtual module `/@nimonstrate/runtime`, the main world half of `packages/overlay`: `window.__nimonstrate = { tests(), find(), clickables(), a11y() }` and a MutationObserver keeping a clickable index from native interactive elements, roles, `tabindex` and `cursor: pointer`.
 2. The overlay cursor stays hidden unless the CLI sets the session flag, so a person on the dev server sees nothing.
 3. Compile time hints catch a `div` with a click handler the runtime cannot see. Vue: a `compilerOptions.nodeTransforms` entry adds `data-nim-click` to elements with `@click`. Svelte: a `preprocess` markup step does the same for `onclick` and `on:click`.
-4. Manifest: a static scan maps source file to test ids and handles, served at `/@nimonstrate/manifest.json` and written to `.nimonstrate/manifest.json`. The PR skill goes from changed files to tests to run with it.
-5. a11y: `report` (default) lists interactive elements with no accessible name, shown by `nimonstrate inspect a11y`. `augment` (opt in, dev only) sets `aria-label` from `data-nim-label`; off by default because dev and prod would differ.
+4. Manifest: a static scan maps source file to test ids and handles, served at `/@nimonstrate/manifest.json` and written to `.nimon/manifest.json`. The PR skill goes from changed files to tests to run with it.
+5. a11y: `report` (default) lists interactive elements with no accessible name, shown by `nimon inspect a11y`. `augment` (opt in, dev only) sets `aria-label` from `data-nim-label`; off by default because dev and prod would differ.
 
 ## On build
 
@@ -37,7 +37,7 @@ expect         = "visible" | "hidden" | "text:" str | "value:" str | "url:" str 
 str            = quoted '...' or a bare token
 data-nim-name   = stable handle for nim=<name>
 data-nim-label  = caption narrated at that step
-data-nim-start  = route a test starts at, on any element of the test or as NIMONSTRATE_ROUTES
+data-nim-start  = route a test starts at, on any element of the test or as NIMON_ROUTES
 data-nim-redact = blurred in recordings
 data-nim-ignore = never treated as clickable or marked
 ```
@@ -61,4 +61,4 @@ Order: tags, role and name, text and label, css, set of marks ref, raw coordinat
 1. `snapshot --marks` draws numbered boxes over every clickable from the overlay's index, saves a PNG, and returns `[{ref, role, name, box}]`.
 2. The calling agent reads the image and runs `click ref=12`; with nothing indexed (canvas, odd widgets) it runs `click @x,y` from the screenshot.
 3. `--a11y` is the cheaper text only mode.
-4. No embedded model: the agent driving the cli is the AI. `nimonstrate auto "<goal>"` runs the `claude` cli in print mode with this skill, so the login is Claude Code's own and no api key exists in the tool.
+4. No embedded model: the agent driving the cli is the AI. `nimon auto "<goal>"` runs the `claude` cli in print mode with this skill, so the login is Claude Code's own and no api key exists in the tool.

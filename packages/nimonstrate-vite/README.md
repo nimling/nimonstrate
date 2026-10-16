@@ -1,6 +1,6 @@
 # @nimling/nimonstrate-vite
 
-The Vite plugin and the browser overlay of nimonstrate. The plugin serves the overlay on a dev server, scans test tags into a manifest and strips the tags on build. The overlay is the same file the `nimonstrate` binary embeds.
+The Vite plugin and the browser overlay of nimonstrate. The plugin serves the overlay on a dev server, scans test tags into a manifest and strips the tags on build. The overlay is the same file the `nimon` binary embeds.
 
 ## Install and wire
 
@@ -19,7 +19,7 @@ The Vite plugin and the browser overlay of nimonstrate. The plugin serves the ov
 ## Dev server and build
 
 9. Under `vite serve` the plugin injects `<script src="/@nimonstrate/runtime">` into the html, serves the overlay there, and serves `/@nimonstrate/manifest.json`.
-10. The manifest is a static scan of `src/**/*.{vue,svelte,html,ts,js}` for `<prefix>="..."`, `<prefix>-name="..."` and `<prefix>-start="..."`, written to `<root>/.nimonstrate/manifest.json` on server start and on every change to those files. Shape: `{files: {path: [{test, order, handle, start}]}, tests: {id: {files, start}}}`.
+10. The manifest is a static scan of `src/**/*.{vue,svelte,html,ts,js}` for `<prefix>="..."`, `<prefix>-name="..."` and `<prefix>-start="..."`, written to `<root>/.nimon/manifest.json` on server start and on every change to those files. Shape: `{files: {path: [{test, order, handle, start}]}, tests: {id: {files, start}}}`.
 11. `a11y: 'augment'` injects a script after the runtime that copies `<prefix>-label` to `aria-label` on elements without an accessible name. `'report'` needs nothing in the plugin; the overlay's `a11y()` lists the unnamed elements.
 12. Under `vite build` with `strip` on, the Vue transform, the Svelte preprocessor and `transformIndexHtml` drop every attribute starting with the prefix, and no runtime ships.
 13. With `failOnLeak` on, `generateBundle` reads every chunk and every text asset and fails the build naming the file and the first line still carrying the prefix, which catches a `setAttribute` call or a spread bind the static pass cannot strip.

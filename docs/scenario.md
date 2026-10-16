@@ -4,7 +4,7 @@ The test writing surface, what a spec file is to Playwright. A scenario is a pro
 
 ## File
 
-`.nimonstrate/scenarios/<name>.md`, `NIMONSTRATE_SCENARIO_DIR`. Markdown, so the same file is the documentation of the process.
+`.nimon/scenarios/<name>.md`, `NIMON_SCENARIO_DIR`. Markdown, so the same file is the documentation of the process.
 
 ```
 # Apply a coupon at checkout

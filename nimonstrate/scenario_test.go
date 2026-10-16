@@ -88,7 +88,7 @@ func TestResolveRoute(t *testing.T) {
 	if _, err := resolveRoute("/settings"); err == nil {
 		t.Fatal("a route without a base url is accepted")
 	}
-	t.Setenv("NIMONSTRATE_BASE_URL", "http://localhost:4200/")
+	t.Setenv("NIMON_BASE_URL", "http://localhost:4200/")
 	url, err := resolveRoute("settings")
 	if err != nil || url != "http://localhost:4200/settings" {
 		t.Fatalf("route resolved to %q %v", url, err)
@@ -101,7 +101,7 @@ func TestResolveRoute(t *testing.T) {
 
 func TestRouteGlobs(t *testing.T) {
 	pinHome(t)
-	t.Setenv("NIMONSTRATE_ROUTES", "web/src/pages/settings/**=/settings,web/src/pages/*.vue=/")
+	t.Setenv("NIMON_ROUTES", "web/src/pages/settings/**=/settings,web/src/pages/*.vue=/")
 	globs := routeGlobs()
 	if len(globs) != 2 {
 		t.Fatalf("%d globs", len(globs))

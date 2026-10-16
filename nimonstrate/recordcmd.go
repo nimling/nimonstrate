@@ -25,7 +25,7 @@ var recordCmd = &cobra.Command{
 
 var recordStartCmd = &cobra.Command{
 	Use:   "start",
-	Short: "Start recording the page, --name names the folder under NIMONSTRATE_RECORD_DIR",
+	Short: "Start recording the page, --name names the folder under NIMON_RECORD_DIR",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return remote("record.start", recordStartRequest{Name: recordName})(cmd, args)
@@ -36,13 +36,13 @@ func formatsWanted() (bool, bool) {
 	if recordMP4 || recordGIF {
 		return recordMP4, recordGIF
 	}
-	formats := strings.ToLower(Setting("NIMONSTRATE_RECORD_FORMAT"))
+	formats := strings.ToLower(Setting("NIMON_RECORD_FORMAT"))
 	return strings.Contains(formats, "mp4"), strings.Contains(formats, "gif")
 }
 
 var recordStopCmd = &cobra.Command{
 	Use:   "stop",
-	Short: "Stop recording and compose the video, --mp4 and --gif pick the formats, NIMONSTRATE_RECORD_FORMAT",
+	Short: "Stop recording and compose the video, --mp4 and --gif pick the formats, NIMON_RECORD_FORMAT",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		var reply recordReply
@@ -107,7 +107,7 @@ func listRecordings() ([]recordingRow, error) {
 
 var recordListCmd = &cobra.Command{
 	Use:   "list",
-	Short: "Every recording under NIMONSTRATE_RECORD_DIR",
+	Short: "Every recording under NIMON_RECORD_DIR",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		rows, err := listRecordings()

@@ -158,7 +158,7 @@ func call(command string, payload any, result any) error {
 	}
 	conn, err := net.DialTimeout("unix", path, time.Second)
 	if err != nil {
-		return refused("no browser session is open here, run nimonstrate open [route]")
+		return refused("no browser session is open here, run nimon open [route]")
 	}
 	defer conn.Close()
 

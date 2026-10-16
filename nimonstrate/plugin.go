@@ -13,7 +13,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-const pluginName = "nimonstrate"
+const pluginName = "nimon"
 
 const pluginID = pluginName + "@" + pluginName
 
@@ -21,16 +21,16 @@ var pluginProject bool
 
 var pluginCmd = &cobra.Command{
 	Use:   "plugin",
-	Short: "The claude plugin that carries both skills and the nimonstrate mcp server",
+	Short: "The claude plugin that carries both skills and the nimon mcp server",
 }
 
 var pluginInstallCmd = &cobra.Command{
 	Use:   verbInstall,
-	Short: "Write the plugin under ~/.nimonstrate/plugin and install it for the user, or for the current project with --project",
-	Long: `Write the plugin this binary carries under ~/.nimonstrate/plugin, add that folder as the
-nimonstrate marketplace and install nimonstrate@nimonstrate through the claude cli. Run again
+	Short: "Write the plugin under ~/.nimon/plugin and install it for the user, or for the current project with --project",
+	Long: `Write the plugin this binary carries under ~/.nimon/plugin, add that folder as the
+nimon marketplace and install nimon@nimon through the claude cli. Run again
 after an upgrade and the marketplace and the plugin are updated in place. The plugin is the two
-skills and an mcp server, nimonstrate mcp, that serves every command as a tool.`,
+skills and an mcp server, nimon mcp, that serves every command as a tool.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return installPlugin(cmd, !pluginProject)
@@ -77,7 +77,7 @@ type knownMarketplace struct {
 func pluginManifestFor(executable string) pluginManifest {
 	manifest := pluginManifest{
 		Name:        pluginName,
-		Description: "Drive a real browser through a feature or a fix and record it: the nimonstrate and nimonstrate-pr skills and an mcp server exposing every command as a tool.",
+		Description: "Drive a real browser through a feature or a fix and record it: the nimon and nimon-pr skills and an mcp server exposing every command as a tool.",
 		Author:      map[string]string{"name": "Nimtech"},
 		Skills:      "./skills/",
 		MCPServers:  map[string]pluginMCPServer{pluginName: {Command: executable, Args: []string{"mcp"}}},
@@ -103,7 +103,7 @@ func WritePlugin(dir string, executable string) (string, error) {
 	marketplace := pluginMarketplace{
 		Name:        pluginName,
 		Owner:       map[string]string{"name": "Nimtech"},
-		Description: "The nimonstrate plugin this nimonstrate binary carries.",
+		Description: "The nimon plugin this nimon binary carries.",
 		Plugins:     []marketplacePlugin{{Name: pluginName, Source: "./", Description: manifest.Description, Version: manifest.Version}},
 	}
 

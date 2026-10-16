@@ -18,8 +18,8 @@ func pinHome(t *testing.T) string {
 			t.Fatal(err)
 		}
 	}
-	t.Setenv("NIMONSTRATE_NO_BANNER", "true")
-	t.Setenv("NIMONSTRATE_NO_COLOR", "true")
+	t.Setenv("NIMON_NO_BANNER", "true")
+	t.Setenv("NIMON_NO_COLOR", "true")
 	loadedConfigFiles = nil
 
 	work := filepath.Join(home, "work")
@@ -44,7 +44,7 @@ func okCLI(t *testing.T, args ...string) string {
 
 	code, out, errOut := runCLI(t, args...)
 	if code != exitOK {
-		t.Fatalf("nimonstrate %v exited %d: %s%s", args, code, out, errOut)
+		t.Fatalf("nimon %v exited %d: %s%s", args, code, out, errOut)
 	}
 	return out
 }
@@ -54,6 +54,6 @@ func jsonCLI(t *testing.T, v any, args ...string) {
 
 	out := okCLI(t, append(append([]string{}, args...), "--json")...)
 	if err := json.Unmarshal([]byte(out), v); err != nil {
-		t.Fatalf("nimonstrate %v printed something that is not json: %s: %v", args, out, err)
+		t.Fatalf("nimon %v printed something that is not json: %s: %v", args, out, err)
 	}
 }

@@ -127,7 +127,7 @@ func init() {
 		if err != nil {
 			return nil, err
 		}
-		fallback, _ := parseDuration(Setting("NIMONSTRATE_TYPING_DELAY"), 40*time.Millisecond)
+		fallback, _ := parseDuration(Setting("NIMON_TYPING_DELAY"), 40*time.Millisecond)
 		delay, err := parseDuration(request.Delay, fallback)
 		if err != nil {
 			return nil, err
@@ -306,9 +306,7 @@ var (
 	zoomDuration  string
 	zoomReset     bool
 	captionFor    string
-	snapshotMarks bool
-	snapshotA11y  bool
-	snapshotClean bool
+	lookClean     bool
 	shotClean     bool
 	dialogDismiss bool
 	dialogText    string
@@ -318,7 +316,7 @@ var (
 
 var goCmd = &cobra.Command{
 	Use:     "go <route|url>",
-	Short:   "Open a route, resolved against NIMONSTRATE_BASE_URL, or a full url",
+	Short:   "Open a route, resolved against NIMON_BASE_URL, or a full url",
 	GroupID: groupBrowser,
 	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -326,39 +324,31 @@ var goCmd = &cobra.Command{
 	},
 }
 
-func clickCommand(use string, short string, count int64) *cobra.Command {
-	command := &cobra.Command{
-		Use:     use + " <target>",
-		Short:   short,
-		GroupID: groupBrowser,
-		Args:    cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			button := clickButton
-			if use == "rightclick" {
-				button = "right"
-			}
-			return remote("click", clickRequest{Target: args[0], Button: button, Count: count})(cmd, args)
-		},
-	}
-	if use == "click" {
-		command.Flags().StringVar(&clickButton, "button", "left", "left, right or middle")
-	}
-	return command
-}
+var (
+	clickDouble bool
+	clickRight  bool
+)
 
-var hoverCmd = &cobra.Command{
-	Use:     "hover <target>",
-	Short:   "Move the cursor onto a target and leave it there",
+var clickCmd = &cobra.Command{
+	Use:     "click <target>",
+	Short:   "Move the cursor to a target and click it, --double or --right",
 	GroupID: groupBrowser,
 	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return remote("hover", clickRequest{Target: args[0]})(cmd, args)
+		request := clickRequest{Target: args[0], Button: clickButton, Count: 1}
+		if clickDouble {
+			request.Count = 2
+		}
+		if clickRight {
+			request.Button = "right"
+		}
+		return remote("click", request)(cmd, args)
 	},
 }
 
 var moveCmd = &cobra.Command{
 	Use:     "move <target|@x,y>",
-	Short:   "Move the cursor to a target or a point without clicking",
+	Short:   "Move the cursor onto a target or a point and leave it there, so hover states show",
 	GroupID: groupBrowser,
 	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -523,29 +513,42 @@ var overlayCmd = &cobra.Command{
 	},
 }
 
-var snapshotCmd = &cobra.Command{
-	Use:     "snapshot",
-	Short:   "A screenshot and the clickable elements; --marks numbers them, --a11y is text only",
+var lookCmd = &cobra.Command{
+	Use:     "look",
+	Short:   "The clickable elements as text: role, name and ref; look marks adds a screenshot with the refs drawn",
 	GroupID: groupBrowser,
 	Args:    cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		var reply snapshotReply
-		if err := call("snapshot", snapshotRequest{Marks: snapshotMarks, A11y: snapshotA11y, Clean: snapshotClean}, &reply); err != nil {
-			return err
-		}
-		if jsonFlag {
-			return printValue(cmd.OutOrStdout(), reply)
-		}
-		if reply.Path != "" {
-			cmd.Println(reply.Path)
-		}
-		return printValue(cmd.OutOrStdout(), reply.Hits)
+		return look(cmd, false)
 	},
+}
+
+var lookMarksCmd = &cobra.Command{
+	Use:   "marks",
+	Short: "The clickable elements and a screenshot with each one numbered, for ref=<n> targets",
+	Args:  cobra.NoArgs,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return look(cmd, true)
+	},
+}
+
+func look(cmd *cobra.Command, marks bool) error {
+	var reply snapshotReply
+	if err := call("snapshot", snapshotRequest{Marks: marks, A11y: !marks, Clean: lookClean}, &reply); err != nil {
+		return err
+	}
+	if jsonFlag {
+		return printValue(cmd.OutOrStdout(), reply)
+	}
+	if reply.Path != "" {
+		cmd.Println(reply.Path)
+	}
+	return printValue(cmd.OutOrStdout(), reply.Hits)
 }
 
 var shotCmd = &cobra.Command{
 	Use:     "shot [file]",
-	Short:   "A png screenshot, to a file or under .nimonstrate/shots",
+	Short:   "A png screenshot, to a file or under .nimon/shots",
 	GroupID: groupBrowser,
 	Args:    cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -631,32 +634,34 @@ func init() {
 		&cobra.Group{ID: groupRecord, Title: "Recording:"},
 		&cobra.Group{ID: groupProject, Title: "Project:"},
 	)
-	rootCmd.PersistentFlags().StringVar(&sessionFlag, "session", "", "the session name, defaults to one per repository, NIMONSTRATE_SESSION")
+	rootCmd.PersistentFlags().StringVar(&sessionFlag, "session", "", "the session name, defaults to one per repository, NIMON_SESSION")
 	cobra.OnInitialize(func() {
 		if sessionFlag == "" {
-			sessionFlag = Setting("NIMONSTRATE_SESSION")
+			sessionFlag = Setting("NIMON_SESSION")
 		}
 	})
 
 	scrollCmd.Flags().Float64Var(&scrollBy, "by", 0, "pixels to scroll, positive is down")
-	typeCmd.Flags().StringVar(&typeDelay, "delay", "", "delay between keys, NIMONSTRATE_TYPING_DELAY")
+	typeCmd.Flags().StringVar(&typeDelay, "delay", "", "delay between keys, NIMON_TYPING_DELAY")
 	waitCmd.Flags().StringVar(&waitText, "text", "", "wait until this text is on the page")
 	waitCmd.Flags().StringVar(&waitURL, "url", "", "wait until the url contains this")
 	waitCmd.Flags().BoolVar(&waitIdle, "idle", false, "wait until the network is quiet")
 	waitCmd.Flags().StringVar(&waitGone, "gone", "", "wait until this target is gone")
 	waitCmd.Flags().StringVar(&waitTimeout, "timeout", "", "how long to wait, default 10s")
 	focusCmd.Flags().BoolVar(&focusOff, "off", false, "clear the dimming")
-	focusCmd.Flags().Float64Var(&focusDim, "dim", 0, "dim opacity, NIMONSTRATE_FOCUS_DIM")
-	focusCmd.Flags().IntVar(&focusPad, "pad", 0, "padding around the target in px, NIMONSTRATE_FOCUS_PAD")
-	focusCmd.Flags().IntVar(&focusRadius, "radius", 0, "corner radius in px, NIMONSTRATE_FOCUS_RADIUS")
+	focusCmd.Flags().Float64Var(&focusDim, "dim", 0, "dim opacity, NIMON_FOCUS_DIM")
+	focusCmd.Flags().IntVar(&focusPad, "pad", 0, "padding around the target in px, NIMON_FOCUS_PAD")
+	focusCmd.Flags().IntVar(&focusRadius, "radius", 0, "corner radius in px, NIMON_FOCUS_RADIUS")
 	focusCmd.Flags().StringVar(&focusFor, "for", "", "keep the dimming this long, then clear it")
-	zoomCmd.Flags().Float64Var(&zoomScale, "scale", 0, "zoom scale, NIMONSTRATE_ZOOM_SCALE")
-	zoomCmd.Flags().StringVar(&zoomDuration, "duration", "", "camera move duration, NIMONSTRATE_ZOOM_DURATION")
+	zoomCmd.Flags().Float64Var(&zoomScale, "scale", 0, "zoom scale, NIMON_ZOOM_SCALE")
+	zoomCmd.Flags().StringVar(&zoomDuration, "duration", "", "camera move duration, NIMON_ZOOM_DURATION")
 	zoomCmd.Flags().BoolVar(&zoomReset, "reset", false, "move the camera back to the whole page")
 	captionCmd.Flags().StringVar(&captionFor, "for", "", "clear the caption after this long")
-	snapshotCmd.Flags().BoolVar(&snapshotMarks, "marks", false, "draw numbered marks on every clickable in the screenshot")
-	snapshotCmd.Flags().BoolVar(&snapshotA11y, "a11y", false, "no screenshot, the element list only")
-	snapshotCmd.Flags().BoolVar(&snapshotClean, "clean", false, "hide the overlay in the screenshot")
+	lookMarksCmd.Flags().BoolVar(&lookClean, "clean", false, "hide the overlay in the screenshot")
+	lookCmd.AddCommand(lookMarksCmd)
+	clickCmd.Flags().StringVar(&clickButton, "button", "left", "left, right or middle")
+	clickCmd.Flags().BoolVar(&clickDouble, "double", false, "double click")
+	clickCmd.Flags().BoolVar(&clickRight, "right", false, "right click")
 	shotCmd.Flags().BoolVar(&shotClean, "clean", false, "hide the overlay in the screenshot")
 	dialogCmd.Flags().BoolVar(&dialogDismiss, "dismiss", false, "cancel the dialog instead of accepting it")
 	dialogCmd.Flags().StringVar(&dialogText, "text", "", "the text to answer a prompt with")
@@ -664,12 +669,8 @@ func init() {
 	testsListCmd.Flags().BoolVar(&testsCheck, "check", false, "resolve every step and flag the stale ones")
 	testsCmd.AddCommand(testsListCmd, testsRunCmd)
 
-	for _, cmd := range []*cobra.Command{openCmd, closeCmd, statusCmd, goCmd,
-		clickCommand("click", "Move the cursor to a target and click it", 1),
-		clickCommand("dblclick", "Double click a target", 2),
-		clickCommand("rightclick", "Right click a target", 1),
-		hoverCmd, moveCmd, dragCmd, scrollCmd, typeCmd, pressCmd, selectCmd, uploadCmd, waitCmd, expectCmd,
-		focusCmd, zoomCmd, captionCmd, overlayCmd, snapshotCmd, shotCmd, inspectCmd, dialogCmd} {
+	for _, cmd := range []*cobra.Command{openCmd, closeCmd, statusCmd, goCmd, clickCmd, moveCmd, dragCmd, scrollCmd, typeCmd, pressCmd, selectCmd, uploadCmd, waitCmd, expectCmd,
+		focusCmd, zoomCmd, captionCmd, overlayCmd, lookCmd, shotCmd, inspectCmd, dialogCmd, runCmd} {
 		cmd.GroupID = groupBrowser
 		rootCmd.AddCommand(cmd)
 	}

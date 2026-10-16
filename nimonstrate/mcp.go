@@ -28,8 +28,8 @@ var outsideMCP = map[string]bool{
 var mcpCmd = &cobra.Command{
 	Use:   "mcp",
 	Short: "Serve every command as a tool over the model context protocol on stdio",
-	Long: `Serve every command as a tool over the model context protocol on stdio. The nimonstrate
-plugin starts it; nimonstrate plugin install installs that. A tool runs this binary with the
+	Long: `Serve every command as a tool over the model context protocol on stdio. The nimon
+plugin starts it; nimon plugin install installs that. A tool runs this binary with the
 arguments and flags it is given, with no terminal attached.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -82,7 +82,9 @@ func mcpTools(root *cobra.Command) []mcpTool {
 					walk(child, append(append([]string{}, path...), child.Name()))
 				}
 			}
-			return
+			if cmd.RunE == nil || len(path) == 0 {
+				return
+			}
 		}
 		if !cmd.Runnable() || len(path) == 0 {
 			return

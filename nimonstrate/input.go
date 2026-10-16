@@ -38,7 +38,7 @@ func ease(t float64) float64 {
 }
 
 func travel(distance float64) time.Duration {
-	speed, _ := strconv.ParseFloat(Setting("NIMONSTRATE_CURSOR_SPEED"), 64)
+	speed, _ := strconv.ParseFloat(Setting("NIMON_CURSOR_SPEED"), 64)
 	if speed <= 0 {
 		speed = 1
 	}
@@ -192,7 +192,7 @@ func (s *Session) typeText(target string, text string, delay time.Duration) erro
 		if err := input.InsertText(ch).Do(s.executor()); err != nil {
 			return err
 		}
-		if SettingBool("NIMONSTRATE_KEYS_SHOW") {
+		if SettingBool("NIMON_KEYS_SHOW") {
 			_, _ = s.overlay("typed", ch)
 		}
 		time.Sleep(delay)
@@ -292,7 +292,7 @@ func (s *Session) press(text string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if SettingBool("NIMONSTRATE_KEYS_SHOW") {
+	if SettingBool("NIMON_KEYS_SHOW") {
 		_, _ = s.overlay("key", label)
 	}
 	if err := chromedp.Run(s.ctx, chromedp.KeyEvent(key, chromedp.KeyModifiers(modifiers...))); err != nil {

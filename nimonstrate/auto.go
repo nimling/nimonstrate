@@ -10,11 +10,11 @@ import (
 	"github.com/spf13/cobra"
 )
 
-const autoPrompt = `Drive the browser session that nimonstrate holds open toward this goal, then stop.
+const autoPrompt = `Drive the browser session that nimon holds open toward this goal, then stop.
 
 Goal: %s
 
-The session is named %s; every nimonstrate command you run reaches it. Read the manual first with ` + "`nimonstrate help`" + `. Look at the page with ` + "`nimonstrate snapshot --a11y`" + `, and with ` + "`nimonstrate snapshot --marks`" + ` when a target has no name, then Read the png it prints. Caption each step of intent before acting. Prefer ref=<n>, role=, text= and label= targets; never guess coordinates when a mark exists. Stop after at most %d commands.
+The session is named %s; every nimon command you run reaches it. Read the manual first with ` + "`nimon help`" + `. Look at the page with ` + "`nimon look`" + `, and with ` + "`nimon look marks`" + ` when a target has no name, then Read the png it prints. Batch the steps of one intent in one ` + "`nimon run`" + ` call. Caption each step of intent before acting. Prefer ref=<n>, role=, text= and label= targets; never guess coordinates when a mark exists. Stop after at most %d commands.
 
 Answer with two lines: a first line that is exactly DONE or BLOCKED, then one sentence on what you saw.`
 
@@ -26,7 +26,7 @@ var (
 
 var autoCmd = &cobra.Command{
 	Use:     "auto <goal>",
-	Short:   "Let the claude cli drive the open session toward a goal with the nimonstrate skill",
+	Short:   "Let the claude cli drive the open session toward a goal with the nimon skill",
 	GroupID: groupBrowser,
 	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -58,7 +58,7 @@ func runClaudePrint(cmd *cobra.Command, prompt string, tools []string, live bool
 	if err != nil {
 		return "", err
 	}
-	run.Env = append(os.Environ(), "NIMONSTRATE_NO_BANNER=true", "NIMONSTRATE_NO_COLOR=true", "NIMONSTRATE_SESSION="+sessionName(), "PATH="+filepath.Dir(own)+string(os.PathListSeparator)+os.Getenv("PATH"))
+	run.Env = append(os.Environ(), "NIMON_NO_BANNER=true", "NIMON_NO_COLOR=true", "NIMON_SESSION="+sessionName(), "PATH="+filepath.Dir(own)+string(os.PathListSeparator)+os.Getenv("PATH"))
 	run.Stdin = nil
 	var out strings.Builder
 	if live {
@@ -84,7 +84,7 @@ func runAuto(cmd *cobra.Command, goal string) error {
 		}
 	}
 	prompt := fmt.Sprintf(autoPrompt, goal, sessionName(), autoMaxSteps)
-	_, err := runClaudePrint(cmd, prompt, []string{"Bash(nimonstrate:*)", "Read"}, true)
+	_, err := runClaudePrint(cmd, prompt, []string{"Bash(nimon:*)", "Read"}, true)
 	if autoRecord {
 		text, stopErr := runOwn("record", "stop")
 		if stopErr != nil && err == nil {

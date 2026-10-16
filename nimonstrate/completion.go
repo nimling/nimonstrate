@@ -21,8 +21,8 @@ var completionCmd = &cobra.Command{
 	Short: "Print the shell completion script, or wire it up with --auto",
 	Long: `Print the completion script for one shell to stdout, or pass --auto to install it.
 
---auto detects the shell from $SHELL when no shell is given, writes a nimonstrate owned
-completion file under ~/.nimonstrate/completions, and points the shell rc file at it inside
+--auto detects the shell from $SHELL when no shell is given, writes a nimon owned
+completion file under ~/.nimon/completions, and points the shell rc file at it inside
 a managed block. Rerunning --auto refreshes the owned file and leaves the rc untouched.
 fish loads from its own completions directory and needs no rc change.
 
@@ -87,7 +87,7 @@ func installCompletion(cmd *cobra.Command, shell string) error {
 		shell = detectShell()
 	}
 	if shell == "" {
-		return rejected("could not detect the shell from $SHELL, name it: nimonstrate completion <shell> --auto")
+		return rejected("could not detect the shell from $SHELL, name it: nimon completion <shell> --auto")
 	}
 
 	home, err := os.UserHomeDir()
@@ -105,7 +105,7 @@ func installCompletion(cmd *cobra.Command, shell string) error {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
 		}
-		path := filepath.Join(dir, "nimonstrate.fish")
+		path := filepath.Join(dir, "nimon.fish")
 		if err := os.WriteFile(path, script.Bytes(), 0o644); err != nil {
 			return err
 		}
@@ -115,7 +115,7 @@ func installCompletion(cmd *cobra.Command, shell string) error {
 	}
 
 	if shell != "bash" && shell != "zsh" {
-		return rejected("auto install covers bash, zsh, and fish, for " + shell + " run: nimonstrate completion " + shell)
+		return rejected("auto install covers bash, zsh, and fish, for " + shell + " run: nimon completion " + shell)
 	}
 
 	own, err := homeDir()
@@ -127,9 +127,9 @@ func installCompletion(cmd *cobra.Command, shell string) error {
 		return err
 	}
 
-	name := "nimonstrate.bash"
+	name := "nimon.bash"
 	if shell == "zsh" {
-		name = "_nimonstrate"
+		name = "_nimon"
 	}
 	scriptPath := filepath.Join(dir, name)
 	if err := os.WriteFile(scriptPath, script.Bytes(), 0o644); err != nil {
@@ -153,8 +153,8 @@ func installCompletion(cmd *cobra.Command, shell string) error {
 }
 
 func ensureManagedBlock(path string, body string) error {
-	const start = "# >>> nimonstrate completion >>>"
-	const end = "# <<< nimonstrate completion <<<"
+	const start = "# >>> nimon completion >>>"
+	const end = "# <<< nimon completion <<<"
 	block := start + "\n" + body + "\n" + end
 
 	data, err := os.ReadFile(path)

@@ -174,7 +174,7 @@ func spawnDaemon(ctx context.Context, options serveOptions) error {
 	defer logFile.Close()
 
 	cmd := exec.Command(executable, "serve", string(raw), "--no-banner", "--no-color")
-	cmd.Env = append(os.Environ(), "NIMONSTRATE_SESSION="+options.Session)
+	cmd.Env = append(os.Environ(), "NIMON_SESSION="+options.Session)
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
 	cmd.SysProcAttr = detachAttr()
@@ -259,7 +259,7 @@ var openCmd = &cobra.Command{
 			}
 			scale, err := strconv.ParseFloat(openScale, 64)
 			if err != nil || scale <= 0 {
-				return rejected("NIMONSTRATE_BROWSER_SCALE is " + openScale + ", which is not a number above zero")
+				return rejected("NIMON_BROWSER_SCALE is " + openScale + ", which is not a number above zero")
 			}
 			if _, err := browserExecutable(); err != nil {
 				return err
@@ -319,22 +319,22 @@ var statusCmd = &cobra.Command{
 
 func init() {
 	ops["status"] = opStatus
-	openCmd.Flags().StringVar(&openProfile, "profile", "", "the browser profile, NIMONSTRATE_PROFILE")
-	openCmd.Flags().BoolVar(&openHeadless, "headless", false, "run without a window, NIMONSTRATE_HEADLESS")
-	openCmd.Flags().StringVar(&openViewport, "viewport", "", "the viewport as WxH, NIMONSTRATE_VIEWPORT")
-	openCmd.Flags().StringVar(&openScale, "scale", "", "the device scale factor, NIMONSTRATE_BROWSER_SCALE")
+	openCmd.Flags().StringVar(&openProfile, "profile", "", "the browser profile, NIMON_PROFILE")
+	openCmd.Flags().BoolVar(&openHeadless, "headless", false, "run without a window, NIMON_HEADLESS")
+	openCmd.Flags().StringVar(&openViewport, "viewport", "", "the viewport as WxH, NIMON_VIEWPORT")
+	openCmd.Flags().StringVar(&openScale, "scale", "", "the device scale factor, NIMON_BROWSER_SCALE")
 	openCmd.PreRun = func(cmd *cobra.Command, args []string) {
 		if !cmd.Flags().Changed("profile") {
-			openProfile = Setting("NIMONSTRATE_PROFILE")
+			openProfile = Setting("NIMON_PROFILE")
 		}
 		if !cmd.Flags().Changed("headless") {
-			openHeadless = SettingBool("NIMONSTRATE_HEADLESS")
+			openHeadless = SettingBool("NIMON_HEADLESS")
 		}
 		if !cmd.Flags().Changed("viewport") {
-			openViewport = Setting("NIMONSTRATE_VIEWPORT")
+			openViewport = Setting("NIMON_VIEWPORT")
 		}
 		if !cmd.Flags().Changed("scale") {
-			openScale = Setting("NIMONSTRATE_BROWSER_SCALE")
+			openScale = Setting("NIMON_BROWSER_SCALE")
 		}
 	}
 }

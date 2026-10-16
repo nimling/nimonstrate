@@ -12,9 +12,9 @@ import (
 )
 
 const (
-	projectDirName    = ".nimonstrate"
+	projectDirName    = ".nimon"
 	configFileName    = "config.env"
-	keyPrefix         = "NIMONSTRATE_"
+	keyPrefix         = "NIMON_"
 	defaultBrowser    = "/Applications/Brave Browser.app"
 	defaultProfile    = "default"
 	defaultViewport   = "1440x900"
@@ -39,44 +39,44 @@ type setting struct {
 }
 
 var settings = []setting{
-	{Key: "NIMONSTRATE_SESSION", Usage: "the session name, one browser per session, default one per repository"},
-	{Key: "NIMONSTRATE_BROWSER", Default: defaultBrowser, Usage: "the browser to launch, a .app or an executable"},
-	{Key: "NIMONSTRATE_PROFILE", Default: defaultProfile, Usage: "the browser profile under ~/.nimonstrate/profiles"},
-	{Key: "NIMONSTRATE_HEADLESS", Default: "false", Usage: "run the browser without a window"},
-	{Key: "NIMONSTRATE_VIEWPORT", Default: defaultViewport, Usage: "the viewport as WxH"},
-	{Key: "NIMONSTRATE_BROWSER_SCALE", Default: defaultScale, Usage: "the device scale factor captured"},
-	{Key: "NIMONSTRATE_BROWSER_ARGS", Usage: "extra browser flags"},
-	{Key: "NIMONSTRATE_BASE_URL", Usage: "the url a route is resolved against"},
-	{Key: "NIMONSTRATE_ROUTES", Usage: "glob to route pairs the pr skill maps changed files with"},
-	{Key: "NIMONSTRATE_SERVICES", Usage: "the services list the service command reads"},
-	{Key: "NIMONSTRATE_CURSOR_SIZE", Default: defaultCursorSize, Usage: "the drawn cursor size in px"},
-	{Key: "NIMONSTRATE_CURSOR_STYLE", Default: "arrow", Usage: "arrow, dot or ring"},
-	{Key: "NIMONSTRATE_CURSOR_COLOR", Usage: "the drawn cursor colour"},
-	{Key: "NIMONSTRATE_CURSOR_SPEED", Default: "1", Usage: "a multiplier on cursor travel time"},
-	{Key: "NIMONSTRATE_CURSOR_CLICK", Default: "ripple", Usage: "ripple, pulse or none"},
-	{Key: "NIMONSTRATE_KEYS_SHOW", Default: "true", Usage: "draw keycaps for keys pressed"},
-	{Key: "NIMONSTRATE_KEYS_POSITION", Default: "bottom", Usage: "where keycaps sit"},
-	{Key: "NIMONSTRATE_TYPING_DELAY", Default: "40ms", Usage: "the delay between typed characters"},
-	{Key: "NIMONSTRATE_FOCUS_DIM", Default: defaultFocusDim, Usage: "the dim opacity around a focused target"},
-	{Key: "NIMONSTRATE_FOCUS_PAD", Default: "12", Usage: "the padding around a focused target in px"},
-	{Key: "NIMONSTRATE_FOCUS_RADIUS", Default: "8", Usage: "the corner radius of the focus hole in px"},
-	{Key: "NIMONSTRATE_ZOOM_SCALE", Default: defaultZoomScale, Usage: "the camera zoom scale"},
-	{Key: "NIMONSTRATE_ZOOM_DURATION", Default: "600ms", Usage: "the camera move duration"},
-	{Key: "NIMONSTRATE_ZOOM_EASE", Default: "ease-in-out", Usage: "the camera easing"},
-	{Key: "NIMONSTRATE_CAPTION_POSITION", Default: "bottom", Usage: "where captions sit"},
-	{Key: "NIMONSTRATE_RECORD_FPS", Default: defaultRecordFPS, Usage: "the mp4 frame rate"},
-	{Key: "NIMONSTRATE_RECORD_FORMAT", Default: "mp4,gif", Usage: "the formats record stop writes"},
-	{Key: "NIMONSTRATE_RECORD_DIR", Default: projectDirName + "/recordings", Usage: "where recordings are written"},
-	{Key: "NIMONSTRATE_RECORD_REDACT", Usage: "css selectors blurred in every recording"},
-	{Key: "NIMONSTRATE_GIF_FPS", Default: defaultGifFPS, Usage: "the gif frame rate"},
-	{Key: "NIMONSTRATE_GIF_WIDTH", Default: defaultGifWidth, Usage: "the gif width in px"},
-	{Key: "NIMONSTRATE_SCENARIO_DIR", Default: projectDirName + "/scenarios", Usage: "where scenarios live"},
-	{Key: "NIMONSTRATE_TAG_PREFIX", Default: defaultTagPrefix, Usage: "the test tag attribute prefix"},
-	{Key: "NIMONSTRATE_AI_MODE", Default: defaultAIMode, Usage: "off, marks or coords"},
-	{Key: "NIMONSTRATE_OUTPUT", Flag: "json", Default: outputTable, Usage: "table or json"},
-	{Key: "NIMONSTRATE_NO_COLOR", Flag: "no-color", Default: "false", Usage: "never colour the output"},
-	{Key: "NIMONSTRATE_NO_BANNER", Flag: "no-banner", Default: "false", Usage: "never print the banner"},
-	{Key: "NIMONSTRATE_VERBOSE", Flag: "verbose", Default: "false", Usage: "print the call chain to stderr"},
+	{Key: "NIMON_SESSION", Usage: "the session name, one browser per session, default one per repository"},
+	{Key: "NIMON_BROWSER", Default: defaultBrowser, Usage: "the browser to launch, a .app or an executable"},
+	{Key: "NIMON_PROFILE", Default: defaultProfile, Usage: "the browser profile under ~/.nimon/profiles"},
+	{Key: "NIMON_HEADLESS", Default: "false", Usage: "run the browser without a window"},
+	{Key: "NIMON_VIEWPORT", Default: defaultViewport, Usage: "the viewport as WxH"},
+	{Key: "NIMON_BROWSER_SCALE", Default: defaultScale, Usage: "the device scale factor captured"},
+	{Key: "NIMON_BROWSER_ARGS", Usage: "extra browser flags"},
+	{Key: "NIMON_BASE_URL", Usage: "the url a route is resolved against"},
+	{Key: "NIMON_ROUTES", Usage: "glob to route pairs the pr skill maps changed files with"},
+	{Key: "NIMON_SERVICES", Usage: "the services list the service command reads"},
+	{Key: "NIMON_CURSOR_SIZE", Default: defaultCursorSize, Usage: "the drawn cursor size in px"},
+	{Key: "NIMON_CURSOR_STYLE", Default: "arrow", Usage: "arrow, dot or ring"},
+	{Key: "NIMON_CURSOR_COLOR", Usage: "the drawn cursor colour"},
+	{Key: "NIMON_CURSOR_SPEED", Default: "1", Usage: "a multiplier on cursor travel time"},
+	{Key: "NIMON_CURSOR_CLICK", Default: "ripple", Usage: "ripple, pulse or none"},
+	{Key: "NIMON_KEYS_SHOW", Default: "true", Usage: "draw keycaps for keys pressed"},
+	{Key: "NIMON_KEYS_POSITION", Default: "bottom", Usage: "where keycaps sit"},
+	{Key: "NIMON_TYPING_DELAY", Default: "40ms", Usage: "the delay between typed characters"},
+	{Key: "NIMON_FOCUS_DIM", Default: defaultFocusDim, Usage: "the dim opacity around a focused target"},
+	{Key: "NIMON_FOCUS_PAD", Default: "12", Usage: "the padding around a focused target in px"},
+	{Key: "NIMON_FOCUS_RADIUS", Default: "8", Usage: "the corner radius of the focus hole in px"},
+	{Key: "NIMON_ZOOM_SCALE", Default: defaultZoomScale, Usage: "the camera zoom scale"},
+	{Key: "NIMON_ZOOM_DURATION", Default: "600ms", Usage: "the camera move duration"},
+	{Key: "NIMON_ZOOM_EASE", Default: "ease-in-out", Usage: "the camera easing"},
+	{Key: "NIMON_CAPTION_POSITION", Default: "bottom", Usage: "where captions sit"},
+	{Key: "NIMON_RECORD_FPS", Default: defaultRecordFPS, Usage: "the mp4 frame rate"},
+	{Key: "NIMON_RECORD_FORMAT", Default: "mp4,gif", Usage: "the formats record stop writes"},
+	{Key: "NIMON_RECORD_DIR", Default: projectDirName + "/recordings", Usage: "where recordings are written"},
+	{Key: "NIMON_RECORD_REDACT", Usage: "css selectors blurred in every recording"},
+	{Key: "NIMON_GIF_FPS", Default: defaultGifFPS, Usage: "the gif frame rate"},
+	{Key: "NIMON_GIF_WIDTH", Default: defaultGifWidth, Usage: "the gif width in px"},
+	{Key: "NIMON_SCENARIO_DIR", Default: projectDirName + "/scenarios", Usage: "where scenarios live"},
+	{Key: "NIMON_TAG_PREFIX", Default: defaultTagPrefix, Usage: "the test tag attribute prefix"},
+	{Key: "NIMON_AI_MODE", Default: defaultAIMode, Usage: "off, marks or coords"},
+	{Key: "NIMON_OUTPUT", Flag: "json", Default: outputTable, Usage: "table or json"},
+	{Key: "NIMON_NO_COLOR", Flag: "no-color", Default: "false", Usage: "never colour the output"},
+	{Key: "NIMON_NO_BANNER", Flag: "no-banner", Default: "false", Usage: "never print the banner"},
+	{Key: "NIMON_VERBOSE", Flag: "verbose", Default: "false", Usage: "print the call chain to stderr"},
 }
 
 type configRow struct {
@@ -154,7 +154,7 @@ func loadConfigFile(path string, project bool) error {
 	if project {
 		for key := range values {
 			if secretKey(key) {
-				return refused(key + " is in " + path + ", and a secret never lives in a project file because that file is committed. Remove the line, then set it in the environment or with nimonstrate config put " + key + "=...")
+				return refused(key + " is in " + path + ", and a secret never lives in a project file because that file is committed. Remove the line, then set it in the environment or with nimon config put " + key + "=...")
 			}
 		}
 	}
@@ -232,7 +232,7 @@ func flagChanged(entry setting) bool {
 
 func flagValue(entry setting) string {
 	flag := rootFlags.Lookup(entry.Flag)
-	if entry.Key == "NIMONSTRATE_OUTPUT" {
+	if entry.Key == "NIMON_OUTPUT" {
 		if flag.Value.String() == "true" {
 			return outputJSON
 		}
@@ -310,7 +310,7 @@ var configProject bool
 
 var configCmd = &cobra.Command{
 	Use:   "config",
-	Short: "Every NIMONSTRATE_ setting, layered from flags, the environment, " + projectDirName + "/" + configFileName + " and ~/" + projectDirName + "/" + configFileName,
+	Short: "Every NIMON_ setting, layered from flags, the environment, " + projectDirName + "/" + configFileName + " and ~/" + projectDirName + "/" + configFileName,
 }
 
 var configGetCmd = &cobra.Command{

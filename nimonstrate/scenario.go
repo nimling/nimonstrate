@@ -31,7 +31,7 @@ type scenario struct {
 var stepPattern = regexp.MustCompile(`^(\d+)\.\s+(.*)$`)
 
 func scenarioDir() string {
-	dir := Setting("NIMONSTRATE_SCENARIO_DIR")
+	dir := Setting("NIMON_SCENARIO_DIR")
 	if !filepath.IsAbs(dir) {
 		dir = filepath.Join(workDir(), dir)
 	}
@@ -378,7 +378,7 @@ func runScenario(sc scenario, cmd *cobra.Command) scenarioOutcome {
 	}
 	for _, step := range sc.Steps {
 		if len(step.Commands) == 0 {
-			outcome = scenarioOutcome{Name: sc.Name, Step: step.Number, Detail: "stopped at the prose only step " + strconv.Itoa(step.Number) + ": " + step.Prose + ", run nimonstrate scenario resolve " + sc.Name}
+			outcome = scenarioOutcome{Name: sc.Name, Step: step.Number, Detail: "stopped at the prose only step " + strconv.Itoa(step.Number) + ": " + step.Prose + ", run nimon scenario resolve " + sc.Name}
 			break
 		}
 		if _, err := runOwn("caption", step.Prose); err != nil {
@@ -452,7 +452,7 @@ var scenarioRunCmd = &cobra.Command{
 }
 
 var targetCommands = map[string]int{
-	"click": 0, "dblclick": 0, "rightclick": 0, "hover": 0, "move": 0, "select": 0, "upload": 0, "focus": 0, "zoom": 0, "expect": 0, "wait": 0, "drag": 0,
+	"click": 0, "move": 0, "select": 0, "upload": 0, "focus": 0, "zoom": 0, "expect": 0, "wait": 0, "drag": 0,
 }
 
 type staleRow struct {

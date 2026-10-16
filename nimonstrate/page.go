@@ -26,9 +26,9 @@ func resolveRoute(target string) (string, error) {
 	if strings.HasPrefix(target, "http://") || strings.HasPrefix(target, "https://") || strings.HasPrefix(target, "about:") || strings.HasPrefix(target, "file://") {
 		return target, nil
 	}
-	base := strings.TrimRight(Setting("NIMONSTRATE_BASE_URL"), "/")
+	base := strings.TrimRight(Setting("NIMON_BASE_URL"), "/")
 	if base == "" {
-		return "", refused("a route needs NIMONSTRATE_BASE_URL, set it with nimonstrate config put --project NIMONSTRATE_BASE_URL=http://localhost:4200 or pass a full url")
+		return "", refused("a route needs NIMON_BASE_URL, set it with nimon config put --project NIMON_BASE_URL=http://localhost:4200 or pass a full url")
 	}
 	if !strings.HasPrefix(target, "/") {
 		target = "/" + target
@@ -173,7 +173,7 @@ func workDir() string {
 }
 
 func recordRoot() string {
-	dir := Setting("NIMONSTRATE_RECORD_DIR")
+	dir := Setting("NIMON_RECORD_DIR")
 	if !filepath.IsAbs(dir) {
 		dir = filepath.Join(workDir(), dir)
 	}
@@ -287,14 +287,14 @@ type zoomRequest struct {
 
 func (s *Session) zoom(request zoomRequest) (any, error) {
 	if s.recorder == nil {
-		return nil, refused("zoom is applied when the recording is composed, start one with nimonstrate record start")
+		return nil, refused("zoom is applied when the recording is composed, start one with nimon record start")
 	}
 	duration, err := parseDuration(request.Duration, 0)
 	if err != nil {
 		return nil, err
 	}
 	if duration == 0 {
-		duration, _ = parseDuration(Setting("NIMONSTRATE_ZOOM_DURATION"), 600*time.Millisecond)
+		duration, _ = parseDuration(Setting("NIMON_ZOOM_DURATION"), 600*time.Millisecond)
 	}
 	if request.Reset {
 		s.step("zoom", "reset", "")
@@ -303,7 +303,7 @@ func (s *Session) zoom(request zoomRequest) (any, error) {
 	}
 	scale := request.Scale
 	if scale <= 0 {
-		scale, _ = strconv.ParseFloat(Setting("NIMONSTRATE_ZOOM_SCALE"), 64)
+		scale, _ = strconv.ParseFloat(Setting("NIMON_ZOOM_SCALE"), 64)
 	}
 	var target box
 	if request.Rect != "" {
@@ -343,7 +343,7 @@ func (s *Session) overlayToggle(request overlayRequest) error {
 		_, err := s.overlay("configure", map[string]any{"keysShow": request.On})
 		return err
 	case "cursor":
-		size, _ := strconv.Atoi(Setting("NIMONSTRATE_CURSOR_SIZE"))
+		size, _ := strconv.Atoi(Setting("NIMON_CURSOR_SIZE"))
 		if !request.On {
 			size = 0
 		}

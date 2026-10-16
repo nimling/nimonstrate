@@ -62,7 +62,7 @@ var doctorCmd = &cobra.Command{
 }
 
 func checkBrowser() checkRow {
-	row := checkRow{Check: "browser", Fix: "nimonstrate config put NIMONSTRATE_BROWSER=/Applications/<name>.app"}
+	row := checkRow{Check: "browser", Fix: "nimon config put NIMON_BROWSER=/Applications/<name>.app"}
 	path, err := browserExecutable()
 	if err != nil {
 		row.State = stateBroken
@@ -90,7 +90,7 @@ func checkTool(name string, role string, fix string, missing string) checkRow {
 }
 
 func checkGlobalConfig() checkRow {
-	row := checkRow{Check: "global", Fix: "nimonstrate config put KEY=value writes it"}
+	row := checkRow{Check: "global", Fix: "nimon config put KEY=value writes it"}
 	path, err := globalConfigPath()
 	if err != nil {
 		row.State = stateBroken
@@ -111,7 +111,7 @@ func checkGlobalConfig() checkRow {
 }
 
 func checkProjectConfig() checkRow {
-	row := checkRow{Check: "project", Fix: "nimonstrate config put --project NIMONSTRATE_BASE_URL=... writes it at the git root"}
+	row := checkRow{Check: "project", Fix: "nimon config put --project NIMON_BASE_URL=... writes it at the git root"}
 	path := projectConfigPath()
 	if path == "" {
 		row.State = stateWarn

@@ -62,7 +62,7 @@ A `popover="manual"` host with a closed shadow root, `pointer-events: none`, `po
 nimonstrate({ prefix: 'data-nim', overlay: true, autoTag: true, a11y: 'report' | 'augment' | false, strip: true, failOnLeak: true })
 ```
 
-1. Serve: `transformIndexHtml` injects `/@nimonstrate/runtime`, the overlay IIFE, hidden. `/@nimonstrate/manifest.json` serves the manifest, also written to `.nimonstrate/manifest.json` at the project root.
+1. Serve: `transformIndexHtml` injects `/@nimonstrate/runtime`, the overlay IIFE, hidden. `/@nimonstrate/manifest.json` serves the manifest, also written to `.nimon/manifest.json` at the project root.
 2. `autoTag`: Vue `compilerOptions.nodeTransforms` adds `<prefix>-click` to any element with an `@click` or `v-on:click`; Svelte `preprocess` markup does the same for `onclick` and `on:click`.
 3. Manifest: a static scan of `src/**/*.{vue,svelte,html,ts,js}` for `<prefix>="..."` and `<prefix>-start="..."`, giving `{files: {path: [{test, order, handle, start}]}, tests: {id: {files, start}}}`.
 4. Build: the Vue transform drops every static and bound prop starting with the prefix; the Svelte preprocessor removes them with magic-string; `transformIndexHtml` removes them from html; `generateBundle` scans emitted chunks and assets for the prefix and fails the build when `failOnLeak` is set. No runtime ships.

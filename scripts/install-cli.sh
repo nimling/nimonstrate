@@ -9,7 +9,7 @@ if [ -z "$GO_BIN" ]; then
 fi
 TARGET="$GO_BIN/nimonstrate"
 
-LDFLAGS="-X github.com/nimling/nimonstrate/nimonstrate.build=${NIMONSTRATE_VERSION:-$(git describe --tags --always --dirty 2>/dev/null || echo dev)}"
+LDFLAGS="-X github.com/nimling/nimonstrate/nimonstrate.build=${NIMON_VERSION:-$(git describe --tags --always --dirty 2>/dev/null || echo dev)}"
 
 mkdir -p "$GO_BIN"
 go build -ldflags "$LDFLAGS" -o "$TARGET" .

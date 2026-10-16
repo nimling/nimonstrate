@@ -8,10 +8,10 @@ import (
 	"github.com/spf13/cobra"
 )
 
-//go:embed skill/nimonstrate/SKILL.md
+//go:embed skill/nimon/SKILL.md
 var SkillDocument string
 
-//go:embed skill/nimonstrate-pr/SKILL.md
+//go:embed skill/nimon-pr/SKILL.md
 var PRSkillDocument string
 
 var skillDocuments = map[string]string{
