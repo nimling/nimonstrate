@@ -6,7 +6,13 @@ ldflags := "-X github.com/nimling/nimonstrate/nimonstrate.build=" + version
 default:
     @just --list
 
-build:
+overlay:
+    pnpm --dir packages/nimonstrate-vite install --frozen-lockfile
+    pnpm --dir packages/nimonstrate-vite build
+    mkdir -p nimonstrate/overlay/dist
+    cp packages/nimonstrate-vite/dist/overlay.iife.js nimonstrate/overlay/dist/overlay.js
+
+build: overlay
     go build -ldflags "{{ldflags}}" -o bin/nimonstrate .
 
 install:
@@ -14,6 +20,10 @@ install:
 
 test:
     go test -shuffle=on ./...
+    pnpm --dir packages/nimonstrate-vite test
+
+lint:
+    pnpm --dir packages/nimonstrate-vite lint
 
 vet:
     go vet ./...
@@ -24,7 +34,7 @@ fmt:
 tidy:
     go mod tidy
 
-check: fmt vet test
+check: fmt vet lint test
 
 skill: build
     ./bin/nimonstrate skill install

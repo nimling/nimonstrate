@@ -20,6 +20,7 @@ func pinHome(t *testing.T) string {
 	}
 	t.Setenv("NIMONSTRATE_NO_BANNER", "true")
 	t.Setenv("NIMONSTRATE_NO_COLOR", "true")
+	loadedConfigFiles = nil
 
 	work := filepath.Join(home, "work")
 	if err := os.MkdirAll(filepath.Join(work, ".git"), 0o755); err != nil {

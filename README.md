@@ -23,7 +23,7 @@ Working name `nimonstrate`, repo `nimling/nimonstrate`. This folder is the plan;
 
 1. One Go binary, cobra, the shape of the other CLIs: thin `main.go` calling `nimonstrate.Run(args, stdout, stderr)`, a `justfile` with `build`, `install`, `check`, `skill`, `plugin`, version by ldflags. See [cli.md](docs/cli.md).
 2. Browser driven over the DevTools protocol with chromedp, not Playwright: keeps one binary and the self registering plugin flow. See [architecture.md](docs/architecture.md).
-3. The overlay is vanilla TypeScript built with Vite and pnpm, embedded in the binary with `go:embed`, injected into an isolated world the page cannot touch.
+3. The overlay is vanilla TypeScript built with Vite and pnpm, embedded in the binary with `go:embed`, injected into an isolated world the page cannot touch. Its api is [docs/overlay.md](docs/overlay.md).
 4. The cursor follows trusted CDP mouse events, so the drawn cursor and the real event never drift and the OS pointer never moves.
 5. Zoom is applied when the video is composed, never by transforming the live page, so coordinates stay exact.
 6. Config is dotenv, as the other CLIs: `~/.nimonstrate/config.env` and `<repo>/.nimonstrate/config.env`, `NIMONSTRATE_*` keys, secrets refused in the project file. Not yaml.
@@ -35,14 +35,14 @@ Working name `nimonstrate`, repo `nimling/nimonstrate`. This folder is the plan;
 
 ## Milestones
 
-1. M0 scaffold: repo, root, help, banner, output, `config get|put` with layering, `skill`, `plugin install`, `completion`, `version`, `doctor`, `justfile`.
-2. M1 browser core: Brave launch with its profile, daemon and IPC, `open`, `close`, `status`, `go`, plain CDP `click`, `type`, `press`, `shot`.
-3. M2 overlay: embedded bundle in the isolated world, cursor on trusted events, ripple, keycaps, captions, `focus` dimming, target resolver, `snapshot --marks`.
-4. M3 recording: screencast to frames and timeline, compositor with camera zoom, redaction and constant fps, ffmpeg mp4 and gif, `record export`.
-5. M4: `service up|down` with readiness, the scenario file with `scenario new|list|run|check`, `expect`, the `mcp` server.
-6. M5: Vite plugin, tag grammar, `tests list|run`, manifest, strip and leak check.
-7. M6: the `nimonstrate-pr` skill, `pr prepare <n|sha|range>` with `surface.md` and proposed scenarios, `scenario resolve`, `report.md`, media publishing.
-8. M7 hardening: headless Chrome for CI, other Chromium browsers, Linux, `auto` with computer use.
+1. M0 scaffold: repo, root, help, banner, output, `config get|put` with layering, `skill`, `plugin install`, `completion`, `version`, `doctor`, `justfile`. Done.
+2. M1 browser core: Brave launch with its profile, daemon and IPC, `open`, `close`, `status`, `go`, plain CDP `click`, `type`, `press`, `shot`. Done.
+3. M2 overlay: embedded bundle in the isolated world, cursor on trusted events, ripple, keycaps, captions, `focus` dimming, target resolver, `snapshot --marks`. Done.
+4. M3 recording: screencast to frames and timeline, compositor with camera zoom, redaction and constant fps, ffmpeg mp4 and gif, `record export`. Done.
+5. M4: `service up|down` with readiness, the scenario file with `scenario new|list|run|check`, `expect`, the `mcp` server. Done.
+6. M5: Vite plugin, tag grammar, `tests list|run`, manifest, strip and leak check. Done.
+7. M6: the `nimonstrate-pr` skill, `pr prepare <n|sha|range>` with `surface.md` and proposed scenarios, `scenario resolve`, `report.md`, media publishing. Done, media publishing stays with the github skill.
+8. M7: `--headless` for CI, any Chromium browser by `NIMONSTRATE_BROWSER`, Linux through the same launcher, `auto` on the Anthropic SDK. Done; not yet exercised on Linux or in CI.
 
 ## Risks
 

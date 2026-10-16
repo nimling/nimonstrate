@@ -1,0 +1,322 @@
+package nimonstrate
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/cdproto/emulation"
+	"github.com/chromedp/cdproto/network"
+	"github.com/chromedp/cdproto/page"
+	"github.com/chromedp/cdproto/runtime"
+	"github.com/chromedp/chromedp"
+)
+
+const (
+	worldName   = "nimonstrate"
+	logCeiling  = 200
+	idleTimeout = 2 * time.Hour
+)
+
+type logLine struct {
+	At      time.Time `json:"at"`
+	Kind    string    `json:"kind"`
+	Text    string    `json:"text"`
+	URL     string    `json:"url,omitempty"`
+	Status  int       `json:"status,omitempty"`
+	Method  string    `json:"method,omitempty"`
+	Pending bool      `json:"-"`
+}
+
+type Session struct {
+	name     string
+	launch   *launch
+	ctx      context.Context
+	cancel   context.CancelFunc
+	width    int
+	height   int
+	scale    float64
+	headless bool
+
+	mu       sync.Mutex
+	world    runtime.ExecutionContextID
+	frame    cdp.FrameID
+	cursorX  float64
+	cursorY  float64
+	console  []logLine
+	requests []logLine
+	dialog   string
+	recorder *recorder
+	refs     int
+	lastSnap string
+	snapHits []hit
+	loaded   chan struct{}
+}
+
+func newSession(parent context.Context, name string, profile string, headless bool, width int, height int, scale float64) (*Session, error) {
+	launched, err := launchBrowser(parent, profile, headless, width, height)
+	if err != nil {
+		return nil, err
+	}
+	allocCtx, allocCancel := chromedp.NewRemoteAllocator(parent, launched.wsURL, chromedp.NoModifyURL)
+	ctx, cancel := chromedp.NewContext(allocCtx)
+	session := &Session{
+		name:     name,
+		launch:   launched,
+		ctx:      ctx,
+		cancel:   func() { cancel(); allocCancel() },
+		width:    width,
+		height:   height,
+		scale:    scale,
+		headless: headless,
+		loaded:   make(chan struct{}, 1),
+	}
+	if err := chromedp.Run(ctx); err != nil {
+		session.cancel()
+		return nil, &codedError{code: exitFailure, message: "could not attach to the browser", cause: err}
+	}
+	session.listen()
+	if err := chromedp.Run(ctx,
+		emulation.SetDeviceMetricsOverride(int64(width), int64(height), scale, false),
+		chromedp.ActionFunc(func(ctx context.Context) error {
+			_, err := page.AddScriptToEvaluateOnNewDocument(overlayBootstrap()).WithWorldName(worldName).Do(ctx)
+			return err
+		}),
+		page.SetLifecycleEventsEnabled(true),
+	); err != nil {
+		session.cancel()
+		return nil, &codedError{code: exitFailure, message: "could not prepare the page", cause: err}
+	}
+	if err := session.ensureWorld(); err != nil {
+		session.cancel()
+		return nil, err
+	}
+	return session, nil
+}
+
+func (s *Session) listen() {
+	chromedp.ListenTarget(s.ctx, func(ev any) {
+		switch event := ev.(type) {
+		case *runtime.EventExecutionContextCreated:
+			s.onContext(event)
+		case *runtime.EventExecutionContextsCleared:
+			s.mu.Lock()
+			s.world = 0
+			s.mu.Unlock()
+		case *page.EventFrameNavigated:
+			if event.Frame.ParentID == "" {
+				s.mu.Lock()
+				s.frame = event.Frame.ID
+				s.mu.Unlock()
+			}
+		case *page.EventLifecycleEvent:
+			if event.Name == "load" || event.Name == "networkIdle" {
+				select {
+				case s.loaded <- struct{}{}:
+				default:
+				}
+			}
+		case *page.EventJavascriptDialogOpening:
+			s.mu.Lock()
+			s.dialog = event.Type.String() + ": " + event.Message
+			s.mu.Unlock()
+		case *page.EventJavascriptDialogClosed:
+			s.mu.Lock()
+			s.dialog = ""
+			s.mu.Unlock()
+		case *runtime.EventConsoleAPICalled:
+			var parts []string
+			for _, arg := range event.Args {
+				parts = append(parts, argText(arg))
+			}
+			s.remember(&s.console, logLine{At: time.Now(), Kind: string(event.Type), Text: strings.Join(parts, " ")})
+		case *runtime.EventExceptionThrown:
+			text := event.ExceptionDetails.Text
+			if event.ExceptionDetails.Exception != nil && event.ExceptionDetails.Exception.Description != "" {
+				text = event.ExceptionDetails.Exception.Description
+			}
+			s.remember(&s.console, logLine{At: time.Now(), Kind: "exception", Text: text, URL: event.ExceptionDetails.URL})
+		case *network.EventResponseReceived:
+			if event.Response.Status >= 400 {
+				s.remember(&s.requests, logLine{At: time.Now(), Kind: "response", URL: event.Response.URL, Status: int(event.Response.Status), Text: event.Response.StatusText})
+			}
+		case *network.EventLoadingFailed:
+			if !event.Canceled {
+				s.remember(&s.requests, logLine{At: time.Now(), Kind: "failed", Text: event.ErrorText})
+			}
+		case *page.EventScreencastFrame:
+			s.onFrame(event)
+		}
+	})
+}
+
+func (s *Session) onContext(event *runtime.EventExecutionContextCreated) {
+	if event.Context.Name != worldName {
+		return
+	}
+	var aux struct {
+		FrameID string `json:"frameId"`
+	}
+	_ = json.Unmarshal(event.Context.AuxData, &aux)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.frame != "" && aux.FrameID != "" && aux.FrameID != string(s.frame) {
+		return
+	}
+	s.world = event.Context.ID
+}
+
+func argText(arg *runtime.RemoteObject) string {
+	if arg == nil {
+		return ""
+	}
+	if len(arg.Value) > 0 {
+		var value any
+		if err := json.Unmarshal(arg.Value, &value); err == nil {
+			if text, ok := value.(string); ok {
+				return text
+			}
+		}
+		return string(arg.Value)
+	}
+	if arg.Description != "" {
+		return arg.Description
+	}
+	return string(arg.Type)
+}
+
+func (s *Session) remember(list *[]logLine, line logLine) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	*list = append(*list, line)
+	if len(*list) > logCeiling {
+		*list = (*list)[len(*list)-logCeiling:]
+	}
+}
+
+func (s *Session) mainFrame() (cdp.FrameID, error) {
+	s.mu.Lock()
+	frame := s.frame
+	s.mu.Unlock()
+	if frame != "" {
+		return frame, nil
+	}
+	tree, err := page.GetFrameTree().Do(cdp.WithExecutor(s.ctx, chromedp.FromContext(s.ctx).Target))
+	if err != nil {
+		return "", err
+	}
+	s.mu.Lock()
+	s.frame = tree.Frame.ID
+	s.mu.Unlock()
+	return tree.Frame.ID, nil
+}
+
+func (s *Session) ensureWorld() error {
+	s.mu.Lock()
+	world := s.world
+	s.mu.Unlock()
+	if world != 0 {
+		if _, err := s.eval("__nimonstrate.version"); err == nil {
+			return nil
+		}
+	}
+	frame, err := s.mainFrame()
+	if err != nil {
+		return err
+	}
+	executor := cdp.WithExecutor(s.ctx, chromedp.FromContext(s.ctx).Target)
+	id, err := page.CreateIsolatedWorld(frame).WithWorldName(worldName).WithGrantUniveralAccess(true).Do(executor)
+	if err != nil {
+		return &codedError{code: exitFailure, message: "could not create the overlay world", cause: err}
+	}
+	s.mu.Lock()
+	s.world = id
+	s.mu.Unlock()
+	if _, err := s.eval(overlayBootstrap()); err != nil {
+		return &codedError{code: exitFailure, message: "could not inject the overlay", cause: err}
+	}
+	return nil
+}
+
+func (s *Session) eval(expression string) (json.RawMessage, error) {
+	s.mu.Lock()
+	world := s.world
+	s.mu.Unlock()
+	if world == 0 {
+		return nil, refused("the overlay world is not ready")
+	}
+	executor := cdp.WithExecutor(s.ctx, chromedp.FromContext(s.ctx).Target)
+	result, exception, err := runtime.Evaluate(expression).WithContextID(world).WithReturnByValue(true).WithAwaitPromise(true).Do(executor)
+	if err != nil {
+		return nil, err
+	}
+	if exception != nil {
+		text := exception.Text
+		if exception.Exception != nil && exception.Exception.Description != "" {
+			text = exception.Exception.Description
+		}
+		return nil, &codedError{code: exitFailure, message: "overlay: " + text}
+	}
+	if result == nil {
+		return nil, nil
+	}
+	return result.Value, nil
+}
+
+func (s *Session) overlay(method string, args ...any) (json.RawMessage, error) {
+	if err := s.ensureWorld(); err != nil {
+		return nil, err
+	}
+	parts := make([]string, 0, len(args))
+	for _, arg := range args {
+		raw, err := json.Marshal(arg)
+		if err != nil {
+			return nil, err
+		}
+		parts = append(parts, string(raw))
+	}
+	return s.eval("__nimonstrate." + method + "(" + strings.Join(parts, ",") + ")")
+}
+
+func (s *Session) overlayInto(result any, method string, args ...any) error {
+	raw, err := s.overlay(method, args...)
+	if err != nil {
+		return err
+	}
+	if result == nil || len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	return json.Unmarshal(raw, result)
+}
+
+func (s *Session) pageInfo() (string, string) {
+	var url, title string
+	_ = chromedp.Run(s.ctx, chromedp.Location(&url), chromedp.Title(&title))
+	return url, title
+}
+
+func (s *Session) close() {
+	if s.recorder != nil {
+		_ = s.recordStop()
+	}
+	_ = chromedp.Cancel(s.ctx)
+	s.cancel()
+	if s.launch != nil && s.launch.cmd != nil && s.launch.cmd.Process != nil {
+		_ = s.launch.cmd.Process.Kill()
+	}
+}
+
+func (s *Session) gone() bool {
+	select {
+	case <-s.ctx.Done():
+		return true
+	default:
+	}
+	if s.launch == nil || s.launch.cmd == nil || s.launch.cmd.ProcessState != nil {
+		return true
+	}
+	return false
+}

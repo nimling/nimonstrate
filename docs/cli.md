@@ -4,21 +4,22 @@
 
 ```
 nimonstrate
-  open [route] [--session --profile --headless --viewport WxH]   launch or attach browser and daemon
+  open [route|url] [--session --profile --headless --viewport WxH --scale]   launch or attach browser and daemon
   close | status | doctor                                        doctor: browser path, ffmpeg, claude, gh
   service up|down|status|logs [name]
   go <route|url>                                                 route resolved against NIMONSTRATE_BASE_URL
   click|dblclick|rightclick|hover <target> [--duration]
   move <target|@x,y>   drag <from> <to>   scroll <target|--by dy>
   type <target> <text> [--delay]   press <keys>                  e.g. "Meta+K", "Enter"
-  select <target> <value>   upload <target> <file>
+  select <target> <value>   upload <target> <file>...   dialog [text] [--dismiss]
   wait <target|--text|--url|--idle|--gone> [--timeout]
   expect <target> visible|hidden|text:<str>|value:<str>|url:<str>|count<op><n>   the expect grammar of vite-plugin.md, non zero on failure
   focus <target> [--dim --pad --for] | focus off                 spotlight dimming
   zoom <target|x,y,w,h> [--scale --duration] | zoom reset
-  caption <text> [--for]   overlay keys|cursor on|off
-  snapshot [--marks] [--a11y] [--json]                           screenshot path and numbered element map
-  shot [file]   inspect console|network|a11y
+  caption <text> [--for]   overlay keys|cursor|all on|off
+  snapshot [--marks] [--a11y] [--clean]                          screenshot path and numbered element map
+  shot [file] [--clean]   inspect console|network|a11y
+  auto "<goal>" [--max-steps --model --record]                   a model drives the session from marked screenshots
   tests list [--route --file] | tests run <id...>                data-nim tags
   scenario new <name> [--start] | list [--unresolved] | resolve <name>
            | run <name...> [--strict --mp4 --gif --no-record] | check [name...]     scenario.md
@@ -67,7 +68,8 @@ Keys:
 | `NIMONSTRATE_BROWSER_ARGS` | |
 | `NIMONSTRATE_BASE_URL` | |
 | `NIMONSTRATE_ROUTES` | glob to route, e.g. `web/src/pages/settings/**=/settings`, used by the PR skill |
-| `NIMONSTRATE_SERVICES` | path to the services list in `.nimonstrate/` |
+| `NIMONSTRATE_SESSION` | one per repository |
+| `NIMONSTRATE_SERVICES` | `.nimonstrate/services.json`, a json array of `{name, command, cwd, env, ready, timeout}` |
 | `NIMONSTRATE_CURSOR_SIZE` | `24` |
 | `NIMONSTRATE_CURSOR_STYLE` | `arrow`, `dot` or `ring` |
 | `NIMONSTRATE_CURSOR_COLOR` | |
@@ -92,6 +94,7 @@ Keys:
 | `NIMONSTRATE_GIF_WIDTH` | `960` |
 | `NIMONSTRATE_TAG_PREFIX` | `data-nim` |
 | `NIMONSTRATE_AI_MODE` | `off`, `marks` or `coords`; default `marks` |
+| `NIMONSTRATE_AI_MODEL` | `claude-opus-5-5`, what `auto` drives with |
 | `NIMONSTRATE_OUTPUT` | `table` or `json`; with `NIMONSTRATE_NO_COLOR`, `NIMONSTRATE_NO_BANNER`, `NIMONSTRATE_VERBOSE` |
 
 ## Plugin install

@@ -7,15 +7,15 @@ Go CLI with chromedp, a vanilla TypeScript overlay embedded with `go:embed`, ffm
 ```
 main.go  justfile  go.mod  pnpm-workspace.yaml
 nimonstrate/
-  root.go config.go browser.go daemon.go ipc.go input.go target.go
-  record.go camera.go encode.go service.go scenario.go snapshot.go
-  plugin.go skill.go mcp.go doctor.go
+  root.go config.go output.go style.go banner.go exit.go
+  browser.go session.go daemon.go ipc.go overlay.go input.go target.go page.go commands.go
+  record.go recordcmd.go compose.go service.go scenario.go tests.go pr.go auto.go
+  plugin.go skill.go mcp.go doctor.go completion.go version.go
   skill/nimonstrate/SKILL.md
   skill/nimonstrate-pr/SKILL.md
   overlay/dist/              embedded
 packages/
-  overlay/                   vanilla TS, Vite lib build to one IIFE
-  vite-plugin/               the Vite plugin, reuses packages/overlay
+  nimonstrate-vite/          one npm package: the overlay IIFE the binary embeds, and the Vite plugin
 ```
 
 ## Why chromedp and not Playwright
@@ -74,6 +74,6 @@ Live in the overlay: an SVG mask with a rounded hole around the target, with pad
 
 ## Service under test
 
-1. Config lists services: name, command, cwd, env, readiness (an http url probe or a log regex), timeout.
+1. `.nimonstrate/services.json` lists services: name, command, cwd, env, ready (an http url probe or `log:<regex>`), timeout.
 2. `service up` reuses a healthy service, otherwise starts it; pids and logs in `.nimonstrate/run/`.
 3. For nimployer: the docker database, the api on 4200, the web watch build.

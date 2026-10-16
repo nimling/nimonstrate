@@ -1,0 +1,68 @@
+# Overlay contract
+
+One TypeScript package, `packages/nimonstrate-vite`, published as `@nimling/nimonstrate-vite`. It has two build entries: `dist/overlay.iife.js`, the overlay the Go binary embeds and injects into its isolated world, and `dist/plugin.js`, the Vite plugin, which injects the same overlay into the main world of a dev server. No workspace link: the Go side copies the built IIFE into `nimonstrate/overlay/dist/overlay.js` at build time.
+
+## Global
+
+The IIFE sets `globalThis.__nimonstrate`. Every box is viewport css pixels `{x, y, w, h}`. Every call is synchronous and returns JSON serialisable data, because Go reads the result of `Runtime.evaluate`.
+
+```
+version: string
+configure(options)              cursorSize, cursorStyle (arrow|dot|ring), cursorColor, click (ripple|pulse|none),
+                                keysShow, keysPosition, captionPosition, focusDim, focusPad, focusRadius, tagPrefix
+show(visible: boolean)          the whole overlay; the Vite runtime starts hidden, the cli shows it
+cursor(x, y)                    draw the cursor at the last trusted mouse position
+press(x, y)                     the click illustration at a point
+release()
+key(label)                      a keycap such as "⌘ K" or "Enter", fades on its own
+typed(char)                     a keycap for one typed character
+caption(text, ms)               narration; ms 0 keeps it until caption("", 0)
+focus(box | null, {pad, radius, dim})   spotlight dimming with a rounded hole; null clears
+resolve(target) -> hit | null   hit = {box, cx, cy, role, name, tag}; scrolls the element into view first
+snapshot({marks}) -> hit[]      every clickable with ref numbers 1..n; marks true draws the numbers; refs answer ref=N until the next snapshot
+clear()                         removes marks
+tests() -> test[]               parsed from the tag attributes in the document
+a11y() -> {role, name, box, named}[]   every interactive element, named false when it has no accessible name
+rects(selectors: string[]) -> box[]     the boxes of every element matching any selector, used for redaction
+hide(hidden: boolean)           hides the overlay layer for a clean screenshot without losing state
+raise()                         re-opens the popover host so it sits above a dialog opened since
+```
+
+## Target grammar
+
+Tried in this order inside `resolve`: `nim=<handle>` by `<prefix>-name`, `step=<test>#<n>` by the parsed tests, `role=<role>[name="<name>"]`, `text="<exact or substring>"`, `label="<label>"` through `<label for>`, `aria-labelledby`, `aria-label` and placeholder, `css=<selector>`, `ref=<n>` from the last snapshot. Raw `@x,y` never reaches the overlay; Go handles it.
+
+## Clickable index
+
+A MutationObserver keeps the index: `a[href]`, `button`, `input`, `select`, `textarea`, `summary`, `[role]` interactive roles, `[tabindex]`, `[contenteditable]`, elements with `<prefix>-click`, and elements whose computed `cursor` is `pointer`. Elements with `<prefix>-ignore` and elements inside the overlay host are never indexed. Open shadow roots are walked.
+
+## Test parsing
+
+`tests()` reads every element with `<prefix>`:
+
+```
+data-nim        = clause *( ";" clause )
+clause          = test [ "#" order ] [ action ] [ "->" expect ]
+test            = id ( "/" id )*
+action          = "click" | "dblclick" | "hover" | "focus" | "type:" str | "press:" keys | "select:" str | "check" | "uncheck" | "spot" | "zoom"
+expect          = "visible" | "hidden" | "text:" str | "value:" str | "url:" str | "count" op n
+str             = quoted '...' or a bare token
+```
+
+Returns `[{id, start, steps: [{order, action, arg, expect, label, handle, css}]}]`, steps sorted by order, `css` a unique selector Go can hand back to `resolve`. `start` comes from `<prefix>-start` on any element of the test.
+
+## Rendering
+
+A `popover="manual"` host with a closed shadow root, `pointer-events: none`, `position: fixed; inset: 0`. The cursor is an SVG, the ripple a scaled circle, keycaps a row of rounded boxes, the caption a pill, the dimming an SVG mask with a rounded hole. Transitions are CSS, so the screencast sees them.
+
+## Vite plugin
+
+```
+nimonstrate({ prefix: 'data-nim', overlay: true, autoTag: true, a11y: 'report' | 'augment' | false, strip: true, failOnLeak: true })
+```
+
+1. Serve: `transformIndexHtml` injects `/@nimonstrate/runtime`, the overlay IIFE, hidden. `/@nimonstrate/manifest.json` serves the manifest, also written to `.nimonstrate/manifest.json` at the project root.
+2. `autoTag`: Vue `compilerOptions.nodeTransforms` adds `<prefix>-click` to any element with an `@click` or `v-on:click`; Svelte `preprocess` markup does the same for `onclick` and `on:click`.
+3. Manifest: a static scan of `src/**/*.{vue,svelte,html,ts,js}` for `<prefix>="..."` and `<prefix>-start="..."`, giving `{files: {path: [{test, order, handle, start}]}, tests: {id: {files, start}}}`.
+4. Build: the Vue transform drops every static and bound prop starting with the prefix; the Svelte preprocessor removes them with magic-string; `transformIndexHtml` removes them from html; `generateBundle` scans emitted chunks and assets for the prefix and fails the build when `failOnLeak` is set. No runtime ships.
+5. `a11y: 'augment'` sets `aria-label` from `<prefix>-label` in dev only.

@@ -9,9 +9,9 @@ The flow a pull request goes through. Every step is a `nimonstrate` command; the
 
 ## Flow
 
-1. Read the intent. `gh pr view <n> --json title,body,files,headRefName,baseRefName,commits`, `gh pr diff <n>`, linked issues; for a commit or a range, `git show` and `git log` in the checkout. `nimonstrate pr prepare <n|sha|from..to>` writes `.nimonstrate/pr/<key>/context.md`: the claimed behaviour, acceptance criteria and changed files.
+1. Read the intent. `nimonstrate pr prepare <n|sha|from..to>` writes `.nimonstrate/pr/<key>/context.md` with the claimed behaviour, the acceptance criteria read from the checklist in the body, the commits and the changed files, beside `diff.patch`. Read them; `gh pr view` and `git log` add what they leave out.
 
-2. Identify the surface. `surface.md` beside it classifies the change as feature, fix or no surface, and for every changed file with a surface names the route, the tagged tests and the navigation path that reaches the route. Each surface is one proposed scenario, prose only, under `.nimonstrate/pr/<key>/scenarios/`. The user keeps, edits or drops them before anything runs.
+2. Identify the surface. `surface.md` beside it classifies the change as feature, fix or no surface, and for every changed file with a surface names the routes, the tagged tests from the manifest and the navigation path. When no route maps to a file, add a glob to `NIMONSTRATE_ROUTES` such as `web/src/pages/settings/**=/settings` or crawl the navigation with `snapshot --a11y`. Each surface is one proposed scenario, prose only, under `.nimonstrate/pr/<key>/scenarios/`. The user keeps, edits or drops them before anything runs.
 
 3. Get the code in the repo's own checkout. `gh pr checkout <n>`, then `git merge origin/main`. Never a worktree, never a clone, never a rebase.
 

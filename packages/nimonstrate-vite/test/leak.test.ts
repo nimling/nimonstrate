@@ -1,0 +1,16 @@
+import { describe, expect, it } from 'vitest'
+import { leakCheck } from '../src/plugin'
+
+describe('leakCheck', () => {
+  it('throws naming the file and the first offending line', () => {
+    const bundle = {
+      'assets/index.js': { type: 'chunk', code: 'const a = 1\nel.setAttribute("data-nim", "x")\n' },
+      'index.html': { type: 'asset', source: '<div></div>' },
+    }
+    expect(() => leakCheck(bundle, 'data-nim')).toThrow('assets/index.js:2')
+  })
+
+  it('passes a clean bundle', () => {
+    expect(() => leakCheck({ 'a.js': { type: 'chunk', code: 'const a = 1' }, 'b.png': { type: 'asset', source: new Uint8Array([1]) } }, 'data-nim')).not.toThrow()
+  })
+})

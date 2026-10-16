@@ -1,0 +1,214 @@
+package nimonstrate
+
+import (
+	"bufio"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+type Envelope struct {
+	Command string          `json:"command"`
+	Payload json.RawMessage `json:"payload,omitempty"`
+}
+
+type Reply struct {
+	OK      bool            `json:"ok"`
+	Error   string          `json:"error,omitempty"`
+	Code    int             `json:"code,omitempty"`
+	Payload json.RawMessage `json:"payload,omitempty"`
+}
+
+var sessionFlag string
+
+func sessionName() string {
+	if sessionFlag != "" {
+		return sessionFlag
+	}
+	root := ProjectRoot()
+	if root == "" {
+		root, _ = os.Getwd()
+	}
+	sum := sha256.Sum256([]byte(root))
+	return filepath.Base(root) + "-" + hex.EncodeToString(sum[:])[:8]
+}
+
+func runDir() (string, error) {
+	dir, err := homeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "run"), nil
+}
+
+func socketPath(session string) (string, error) {
+	dir, err := runDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, session+".sock"), nil
+}
+
+func alive(pid int) bool {
+	if pid <= 0 {
+		return false
+	}
+	process, err := os.FindProcess(pid)
+	if err != nil {
+		return false
+	}
+	return process.Signal(syscall.Signal(0)) == nil
+}
+
+type ipcServer struct {
+	listener net.Listener
+	handle   func(Envelope) Reply
+	mu       sync.Mutex
+	closed   bool
+	last     time.Time
+}
+
+func listenIPC(path string, handle func(Envelope) Reply) (*ipcServer, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
+	if _, statErr := os.Stat(path); statErr == nil {
+		if conn, dialErr := net.DialTimeout("unix", path, 300*time.Millisecond); dialErr == nil {
+			_ = conn.Close()
+			return nil, refused("a session is already open on " + path)
+		}
+		_ = os.Remove(path)
+	}
+
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		return nil, &codedError{code: exitFailure, message: "could not open " + path, cause: err}
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		_ = listener.Close()
+		return nil, err
+	}
+
+	server := &ipcServer{listener: listener, handle: handle, last: time.Now()}
+	go server.accept()
+	return server, nil
+}
+
+func (s *ipcServer) accept() {
+	for {
+		conn, err := s.listener.Accept()
+		if err != nil {
+			s.mu.Lock()
+			closed := s.closed
+			s.mu.Unlock()
+			if closed {
+				return
+			}
+			continue
+		}
+		go s.serve(conn)
+	}
+}
+
+func (s *ipcServer) serve(conn net.Conn) {
+	defer conn.Close()
+	s.mu.Lock()
+	s.last = time.Now()
+	s.mu.Unlock()
+
+	reader := bufio.NewReaderSize(conn, 1<<20)
+	line, err := reader.ReadBytes('\n')
+	if err != nil {
+		return
+	}
+
+	var envelope Envelope
+	if err := json.Unmarshal(line, &envelope); err != nil {
+		_ = json.NewEncoder(conn).Encode(Reply{Error: "unreadable request", Code: exitRejected})
+		return
+	}
+	_ = json.NewEncoder(conn).Encode(s.handle(envelope))
+}
+
+func (s *ipcServer) idle() time.Duration {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return time.Since(s.last)
+}
+
+func (s *ipcServer) close() {
+	s.mu.Lock()
+	s.closed = true
+	s.mu.Unlock()
+	_ = s.listener.Close()
+	_ = os.Remove(s.listener.Addr().String())
+}
+
+func call(command string, payload any, result any) error {
+	path, err := socketPath(sessionName())
+	if err != nil {
+		return err
+	}
+	conn, err := net.DialTimeout("unix", path, time.Second)
+	if err != nil {
+		return refused("no browser session is open here, run nimonstrate open [route]")
+	}
+	defer conn.Close()
+
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	line, err := json.Marshal(Envelope{Command: command, Payload: raw})
+	if err != nil {
+		return err
+	}
+	if _, err := conn.Write(append(line, '\n')); err != nil {
+		return err
+	}
+
+	var reply Reply
+	if err := json.NewDecoder(bufio.NewReaderSize(conn, 1<<20)).Decode(&reply); err != nil {
+		return &codedError{code: exitFailure, message: "the session closed while answering " + command, cause: err}
+	}
+	if !reply.OK {
+		code := reply.Code
+		if code == 0 {
+			code = exitFailure
+		}
+		return &codedError{code: code, message: reply.Error}
+	}
+	if result != nil && len(reply.Payload) > 0 {
+		return json.Unmarshal(reply.Payload, result)
+	}
+	return nil
+}
+
+func replyError(err error) Reply {
+	return Reply{Error: err.Error(), Code: ExitCode(err)}
+}
+
+func replyValue(value any) Reply {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return replyError(err)
+	}
+	return Reply{OK: true, Payload: raw}
+}
+
+func splitKeys(text string) []string {
+	var keys []string
+	for _, part := range strings.Split(text, "+") {
+		if part = strings.TrimSpace(part); part != "" {
+			keys = append(keys, part)
+		}
+	}
+	return keys
+}

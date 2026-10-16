@@ -131,7 +131,7 @@ func printFields(out io.Writer, object map[string]any) error {
 	}
 
 	for _, key := range keys {
-		fmt.Fprintln(out, dim(pad(key, width))+"  "+cellText(object[key]))
+		fmt.Fprintln(out, dim(pad(key, width))+"  "+fieldText(object[key]))
 	}
 	return nil
 }
@@ -186,6 +186,13 @@ func cellText(value any) string {
 	}
 }
 
+func fieldText(value any) string {
+	if text, ok := value.(string); ok {
+		return strings.ReplaceAll(text, "\n", " ")
+	}
+	return cellText(value)
+}
+
 func clip(text string) string {
 	text = strings.ReplaceAll(strings.ReplaceAll(text, "\n", " "), "\t", " ")
 	runes := []rune(text)
@@ -210,4 +217,8 @@ func trace(format string, args ...any) {
 		return
 	}
 	fmt.Fprintln(traceOut, dim("nimonstrate  ")+fmt.Sprintf(format, args...))
+}
+
+func jsonInto(text string, value any) error {
+	return json.Unmarshal([]byte(text), value)
 }

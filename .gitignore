@@ -5,3 +5,5 @@ bin/
 CLAUDE.local.md
 .claude/settings.local.json
 node_modules
+nimonstrate/overlay/dist/
+packages/*/dist/

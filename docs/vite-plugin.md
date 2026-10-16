@@ -1,6 +1,6 @@
 # Vite plugin
 
-Vanilla TypeScript, works with Vue and Svelte. Reuses `packages/overlay`.
+Vanilla TypeScript, works with Vue and Svelte. Lives in `packages/nimonstrate-vite` beside the overlay, see [overlay.md](overlay.md).
 
 ```
 nimonstrate({ prefix: 'data-nim', overlay: true, autoTag: true,
