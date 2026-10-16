@@ -41,7 +41,7 @@ jobs:
           ./bin/nimon open "file://$PWD/test/smoke.html"
           ./bin/nimon look
           ./bin/nimon record start --name smoke
-          ./bin/nimon run 'type label="Coupon" SUMMER25' 'click role=button[name="Apply"]' 'expect css=#out text:Discount applied' 'zoom css=#out' 'wait --idle'
+          ./bin/nimon run 'type label="Coupon" SUMMER25' 'click role=button[name="Apply"]' 'expect css=#out text:"Discount applied"' 'zoom css=#out' 'wait --idle'
           ./bin/nimon record stop --mp4 --gif
           ./bin/nimon tests run checkout/coupon
           ./bin/nimon chart page
