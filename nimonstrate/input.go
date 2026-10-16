@@ -3,6 +3,7 @@ package nimonstrate
 import (
 	"context"
 	"math"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -367,4 +368,12 @@ func (s *Session) afterAction() {
 	if s.recorder != nil {
 		s.recorder.redact(s)
 	}
+}
+
+func (s *Session) selectAll() error {
+	modifier := input.ModifierCtrl
+	if runtime.GOOS == "darwin" {
+		modifier = input.ModifierMeta
+	}
+	return chromedp.Run(s.ctx, chromedp.KeyEvent("a", chromedp.KeyModifiers(modifier)))
 }
