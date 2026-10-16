@@ -43,7 +43,7 @@ Working name `nimonstrate`, repo `nimling/nimonstrate`. This folder is the plan;
 5. M4: `service up|down` with readiness, the scenario file with `scenario new|list|run|check`, `expect`, the `mcp` server. Done.
 6. M5: Vite plugin, tag grammar, `tests list|run`, manifest, strip and leak check. Done.
 7. M6: the `nimonstrate-pr` skill, `pr prepare <n|sha|range>` with `surface.md` and proposed scenarios, `scenario resolve`, `report.md`, media publishing. Done, media publishing stays with the github skill.
-8. M7: `--headless` for CI, any Chromium browser by `NIMONSTRATE_BROWSER`, Linux through the same launcher, `auto` on the Anthropic SDK. Done; not yet exercised on Linux or in CI.
+8. M7: `--headless` for CI, any Chromium browser by `NIMONSTRATE_BROWSER`, Linux through the same launcher, `auto` on the Anthropic SDK. Done; `.github/workflows/check.yml` runs the gate and a headless smoke on Linux with the recording as an artifact.
 
 ## Risks
 
