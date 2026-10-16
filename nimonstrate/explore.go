@@ -245,6 +245,15 @@ var exploreListCmd = &cobra.Command{
 	},
 }
 
+var exploreScanCmd = &cobra.Command{
+	Use:   "scan [route|url]",
+	Short: "Follow every internal link as far as it goes and write the features of every page, mechanical, no model",
+	Args:  cobra.MaximumNArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return explore(cmd, args, true, false)
+	},
+}
+
 func explore(cmd *cobra.Command, args []string, site bool, describe bool) error {
 	if err := arrive(args); err != nil {
 		return err
@@ -376,10 +385,12 @@ func readFeatures(pageDir string, c chart) ([]feature, error) {
 func init() {
 	exploreSiteCmd.Flags().IntVar(&exploreDepth, "depth", 2, "how many links deep the walk goes")
 	exploreSiteCmd.Flags().IntVar(&exploreMax, "max", 30, "the most pages the walk visits")
-	for _, sub := range []*cobra.Command{explorePageCmd, exploreSiteCmd, exploreListCmd} {
+	exploreScanCmd.Flags().IntVar(&exploreDepth, "depth", 0, "how many links deep the walk goes, 0 is as far as it goes")
+	exploreScanCmd.Flags().IntVar(&exploreMax, "max", 500, "the most pages the walk visits")
+	for _, sub := range []*cobra.Command{explorePageCmd, exploreSiteCmd, exploreListCmd, exploreScanCmd} {
 		sub.Flags().StringVar(&exploreOut, "out", "", "the folder for the feature files, default "+projectDirName+"/features in a project, else ~/"+projectDirName+"/features/<host>")
 		sub.Flags().BoolVar(&exploreGlobal, "global", false, "write under ~/"+projectDirName+"/features/<host> even inside a project")
 	}
-	exploreCmd.AddCommand(explorePageCmd, exploreSiteCmd, exploreListCmd)
+	exploreCmd.AddCommand(explorePageCmd, exploreSiteCmd, exploreListCmd, exploreScanCmd)
 	rootCmd.AddCommand(exploreCmd)
 }

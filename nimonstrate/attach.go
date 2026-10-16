@@ -179,10 +179,18 @@ func urlMatches(wanted string, candidate string) int {
 }
 
 func findTab(wanted string) (*attachment, []browserProcess, error) {
+	if found := tabIn(cachedProcesses(), wanted); found != nil {
+		return found, nil, nil
+	}
 	processes, err := browserProcesses()
 	if err != nil {
 		return nil, nil, err
 	}
+	writeBrowserCache(processes)
+	return tabIn(processes, wanted), processes, nil
+}
+
+func tabIn(processes []browserProcess, wanted string) *attachment {
 	var best *attachment
 	bestScore := 0
 	for _, process := range processes {
@@ -204,15 +212,15 @@ func findTab(wanted string) (*attachment, []browserProcess, error) {
 			}
 		}
 	}
-	return best, processes, nil
+	return best
 }
 
 func tabsByScript(kind browserKind) []string {
 	if runtime.GOOS != "darwin" || kind.App == "" || kind.Name == "Firefox" {
 		return nil
 	}
-	script := `tell application "System Events" to set running to (name of processes) contains "` + kind.App + `"
-if not running then return ""
+	script := `tell application "System Events" to set isOpen to (name of processes) contains "` + kind.App + `"
+if not isOpen then return ""
 tell application "` + kind.App + `"
   set out to ""
   repeat with w in windows
@@ -368,7 +376,7 @@ named as holding the url, nothing more.`,
 
 var browsersCmd = &cobra.Command{
 	Use:     "browsers",
-	Short:   "Every running browser, its pid, DevTools port and profile folder",
+	Short:   "Every running browser, its pid, DevTools port and profile folder; remembered in ~/" + projectDirName + "/" + browserCacheName + " so attach finds it faster",
 	GroupID: groupBrowser,
 	Args:    cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -376,6 +384,7 @@ var browsersCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		writeBrowserCache(processes)
 		return printValue(cmd.OutOrStdout(), processes)
 	},
 }

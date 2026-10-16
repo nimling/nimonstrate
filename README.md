@@ -22,6 +22,7 @@ Working name `nimon`, repo `nimling/nimonstrate`. This folder is the plan; the w
 14. Attach to a tab the person already has open from its url, in whatever browser holds it: the browser processes are read, a Chromium browser with a DevTools port is asked for its tabs, the rest are found through their tabs and named.
 15. A read mode the session enforces, so a walk through a page opens menus, tabs and dialogs but never saves, creates, deletes or sends; `explore` runs under it, writes one feature file per feature with a how to, into the project or a per host store, and `features` reads or exports them.
 16. Everything a page produces is stored per domain: `<store>/<host>/recordings|shots|chart|features`, the store being the project's `.nimon` or `~/.nimon`.
+17. A scraper with no model: `explore scan` follows every same host link as far as it goes and writes the mechanical feature files of every page. Browsers found on the machine are cached in `~/.nimon/browsers.json` so the next attach is faster.
 
 ## Decisions
 

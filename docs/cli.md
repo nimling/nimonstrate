@@ -6,7 +6,7 @@
 nimon
   open [route|url] [--session --profile --headless --viewport WxH --scale]   launch or attach browser and daemon
   attach <url> [--relaunch]                                      drive a tab the person already has open, in whatever browser holds it
-  browsers                                                       every running browser, its DevTools port and profile
+  browsers                                                       every running browser, its DevTools port and profile, cached in ~/.nimon/browsers.json
   close | status | doctor                                        doctor: browser path, ffmpeg, claude, gh
   service up|down|status|logs [name]
   go <route|url>                                                 route resolved against NIMON_BASE_URL
@@ -28,7 +28,7 @@ nimon
            | run <name...> [--strict --mp4 --gif --no-record] | check [name...]     scenario.md
   record start [--name] | stop [--mp4 --gif] | status | list | export <id> --format mp4|gif [--no-zoom]
   chart page|site|describe [route|url]                           the page as text; site walks the links; describe adds prose by the claude cli
-  explore page|site|list [route|url] [--out --global]            one markdown file per feature with frontmatter, a how to, described by the claude cli in read mode
+  explore page|site|list|scan [route|url] [--out --global]            one markdown file per feature with frontmatter, a how to, described by the claude cli in read mode
   features list|show|export [route|url]                          the feature files on record, per page or all, as one document with export
   mode [read|write]                                              read refuses everything that changes state
   pr prepare <n|sha|from..to>                                    context.md, surface.md and proposed scenarios under .nimon/pr/<key>/

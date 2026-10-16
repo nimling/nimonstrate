@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -357,12 +358,14 @@ func chartNow(cmd *cobra.Command, describe bool) (chartOutput, error) {
 	return chartOutput{Chart: result, Markdown: markdown}, nil
 }
 
+var skipLink = regexp.MustCompile(`(?i)(logout|log-out|signout|sign-out|/delete|/remove|/destroy|\.(pdf|zip|png|jpe?g|gif|svg|mp4|csv|xlsx?|docx?)(\?|$))`)
+
 func crawl(cmd *cobra.Command, first chartOutput) ([]chartOutput, error) {
 	type pending struct {
 		route string
 		depth int
 	}
-	seen := map[string]bool{first.Chart.Route: true}
+	seen := map[string]bool{strings.TrimSuffix(first.Chart.Route, "/"): true, first.Chart.Route: true}
 	origin := ""
 	if parsed, err := url.Parse(first.Chart.URL); err == nil {
 		origin = parsed.Scheme + "://" + parsed.Host
@@ -370,10 +373,15 @@ func crawl(cmd *cobra.Command, first chartOutput) ([]chartOutput, error) {
 	var queue []pending
 	enqueue := func(c chart, depth int) {
 		for _, link := range c.Links {
-			if !link.Internal || seen[link.Href] || strings.Contains(link.Href, "logout") {
+			href := strings.TrimSuffix(link.Href, "/")
+			if href == "" {
+				href = "/"
+			}
+			if !link.Internal || seen[href] || skipLink.MatchString(href) {
 				continue
 			}
-			seen[link.Href] = true
+			seen[href] = true
+			link.Href = href
 			queue = append(queue, pending{route: link.Href, depth: depth})
 		}
 	}
@@ -382,7 +390,7 @@ func crawl(cmd *cobra.Command, first chartOutput) ([]chartOutput, error) {
 	for len(queue) > 0 && len(out)+1 < chartMax {
 		next := queue[0]
 		queue = queue[1:]
-		if next.depth > chartDepth {
+		if chartDepth > 0 && next.depth > chartDepth {
 			continue
 		}
 		if err := call("go", navigateRequest{Target: origin + next.route}, nil); err != nil {

@@ -42,7 +42,7 @@ ref=12                        a ref from the last look
 ```
 open [route|url] [--profile --headless --viewport WxH --scale]   launch nimon's own browser, or reuse it, then go to the route
 attach <url> [--relaunch]                browse to a tab the person already has open, whatever browser holds it
-browsers                                 every running browser, its DevTools port and profile
+browsers                                 every running browser, its DevTools port and profile, remembered in ~/.nimon/browsers.json
 status | close                           close ends the session; an attached tab stays open
 service up|down|status|logs [name]      .nimon/services.json: {name, command, cwd, env, ready, timeout}
 ```
@@ -97,12 +97,13 @@ chart describe [route|url]                  the page as text, then Features and 
 explore page [route|url] [--out]            one file per feature of the page, named and described by the claude cli
 explore site [route|url] [--depth --max]    the same across every linked page
 explore list [route|url]                    the features as the DOM walk finds them, mechanical, no model
+explore scan [route|url] [--depth 0 --max 500]   every internal link as far as it goes, mechanical, no model: the scraper
 features list [route|url]                   every feature on record, or those of one page
 features show <route|url>                   the feature files of one page in full: description, how to, notes
 features export [route|url] [--out <file>]  one markdown document of them all, or of one page
 ```
 
-A feature file sits under `<store>/<host>/features/<route>/<feature>.md`, where the store is the project's `.nimon` or, outside a project or with `--global`, `~/.nimon`. Recordings, shots and charts of the same host sit beside it, so everything a domain produced is one folder. Frontmatter: `feature`, `kind` (form, action, navigation, content, flow or state), `route`, `url`, `region` and `where`, a list of targets. Body: a paragraph on what it does, `## How to` with numbered steps naming the controls as labelled, `## Notes` when a state or a pitfall exists. `index.md` lists them all. `explore page` and `site` put the session in read mode, let the claude cli open menus, tabs and dialogs under that guard, rename and describe every feature and add the flows and states the DOM walk cannot see, then restore the mode. `features` reads the project store and every host store.
+A feature file sits under `<store>/<host>/features/<route>/<feature>.md`, where the store is the project's `.nimon` or, outside a project or with `--global`, `~/.nimon`. Recordings, shots and charts of the same host sit beside it, so everything a domain produced is one folder. Frontmatter: `feature`, `kind` (form, action, navigation, content, flow or state), `route`, `url`, `region` and `where`, a list of targets. Body: a paragraph on what it does, `## How to` with numbered steps naming the controls as labelled, `## Notes` when a state or a pitfall exists. `index.md` lists them all. `explore scan` is the no model scraper: it follows every same host link breadth first, skipping logout, delete and file links, with no depth limit, and writes the mechanical feature files of every page. `explore page` and `site` put the session in read mode, let the claude cli open menus, tabs and dialogs under that guard, rename and describe every feature and add the flows and states the DOM walk cannot see, then restore the mode. `features` reads the project store and every host store.
 
 ## Model driven
 
