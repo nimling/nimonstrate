@@ -21,13 +21,15 @@ jobs:
           node-version: 22
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg chromium-browser
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - uses: browser-actions/setup-chrome@v1
+        id: chrome
       - uses: extractions/setup-just@v2
       - run: just check
       - run: just build
       - name: Headless smoke
         env:
-          NIMONSTRATE_BROWSER: chromium-browser
+          NIMONSTRATE_BROWSER: ${{ steps.chrome.outputs.chrome-path }}
           NIMONSTRATE_HEADLESS: "true"
           NIMONSTRATE_BROWSER_ARGS: "--no-sandbox --disable-gpu"
           NIMONSTRATE_NO_COLOR: "true"

@@ -105,8 +105,8 @@ func launchBrowser(ctx context.Context, profile string, headless bool, width int
 	args = append(args, "about:blank")
 
 	cmd := exec.Command(executable, args...)
-	cmd.Stdout = nil
-	cmd.Stderr = nil
+	cmd.Stdout = os.Stderr
+	cmd.Stderr = os.Stderr
 	if runtime.GOOS != "windows" {
 		cmd.SysProcAttr = detachAttr()
 	}
