@@ -68,7 +68,7 @@ function nimonstrate(options: NimonstrateOptions = {}): Plugin {
       const template = (opts.template ??= {})
       const compilerOptions = (template.compilerOptions ??= {})
       const transforms = (compilerOptions.nodeTransforms ??= [])
-      if (!transforms.some((t) => (t as { nimonstrate?: boolean }).nimon)) {
+      if (!transforms.some((t) => (t as { nimonstrate?: boolean }).nimonstrate)) {
         const transform = Object.assign(vueNodeTransform(prefix), { nimonstrate: true })
         transforms.push(transform)
       }
