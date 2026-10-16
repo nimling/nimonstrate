@@ -263,7 +263,7 @@ func (s *Session) eval(expression string) (json.RawMessage, error) {
 	if result == nil {
 		return nil, nil
 	}
-	return result.Value, nil
+	return json.RawMessage(result.Value), nil
 }
 
 func (s *Session) overlay(method string, args ...any) (json.RawMessage, error) {
