@@ -81,7 +81,18 @@ func featuresOf(c chart) []feature {
 			if form.Submit != "" {
 				description += ", submitted with " + strconv.Quote(form.Submit)
 			}
-			out = append(out, feature{Feature: name, Kind: "form", Route: c.Route, URL: c.URL, Region: region.Role, Where: where, Description: description + "."})
+			description += ".\n\n## How to\n\n"
+			for index, field := range form.Fields {
+				label := field.Label
+				if label == "" {
+					label = "the " + field.Type
+				}
+				description += strconv.Itoa(index+1) + ". Fill in " + label + ".\n"
+			}
+			if form.Submit != "" {
+				description += strconv.Itoa(len(form.Fields)+1) + ". Click " + strconv.Quote(form.Submit) + ".\n"
+			}
+			out = append(out, feature{Feature: name, Kind: "form", Route: c.Route, URL: c.URL, Region: region.Role, Where: where, Description: strings.TrimRight(description, "\n")})
 		}
 		var buttons []chartControl
 		var links []chartControl
@@ -182,22 +193,23 @@ func writeFeatures(dir string, c chart) ([]feature, error) {
 	return features, nil
 }
 
-const explorePrompt = `You are documenting the features of one web page for a product reader. The page is open in the browser nimon holds; its structural chart is below, and a screenshot is at %s, which you Read first.
+const explorePrompt = `You are documenting the features of one web page for a product reader, and you may poke around the page to learn them. The page is open in the browser nimon holds, in read mode: the session refuses typing, selecting, uploading and any click that looks like it saves, creates, deletes or sends, so open menus, tabs, panels, dialogs and links freely with nimon commands, and never try to lift the guard. Its structural chart is below, and a screenshot is at %s, which you Read first.
 
-Feature files already exist under %s, one per feature, each a markdown file with yaml frontmatter: feature, kind (form, action, navigation, content or flow), route, url, region, and where, a list of nimon target expressions such as label="Coupon" or role=button[name="Apply"]. They were derived from the DOM, so their names and descriptions are mechanical.
+Feature files already exist under %s, one per feature, each a markdown file with yaml frontmatter: feature, kind (form, action, navigation, content, flow or state), route, url, region, and where, a list of nimon target expressions such as label="Coupon" or role=button[name="Apply"]. They were derived from the DOM, so their names and descriptions are mechanical.
 
-Do this, with the Read, Write and Edit tools only inside that folder:
-1. Open each file. Keep the frontmatter keys. Give the feature a name a person would use, and rewrite the body into two or three sentences on what the feature does and how a person uses it, from what the chart and the screenshot show. Rename the file to match the new name when it changes.
-2. Add a file in the same shape for any feature you see on the page that the chart missed, such as a flow that spans several controls, a state the page shows, or a dialog.
-3. Write nothing speculative; a feature you cannot see on this page does not exist.
-Say nothing when you are done.
+Do this, with Read, Edit and nimon only, writing only inside that folder:
+1. Look around with nimon: ` + "`nimon look`" + `, ` + "`nimon run`" + ` with click on menus, tabs and disclosure controls, ` + "`nimon move`" + ` to see hover states, ` + "`nimon shot`" + ` and Read the png when a state has to be seen. Return to the route with ` + "`nimon go <url>`" + ` before you finish.
+2. Open each file. Keep the frontmatter keys. Give the feature a name a person would use, and write the body as a paragraph on what the feature does, then a heading ` + "`## How to`" + ` with numbered steps a person follows, each naming the control as it is labelled, then a heading ` + "`## Notes`" + ` only when a state, a precondition or a pitfall exists. Rename the file to match the new name when it changes.
+3. Add a file in the same shape for every feature you found that the chart missed: a flow spanning several controls, a state the page shows, a dialog, a menu.
+4. Write nothing speculative; a feature you did not see does not exist. Say nothing when you are done.
 
 %s`
 
 var (
-	exploreDepth int
-	exploreMax   int
-	exploreOut   string
+	exploreDepth  int
+	exploreMax    int
+	exploreOut    string
+	exploreGlobal bool
 )
 
 var exploreCmd = &cobra.Command{
@@ -304,7 +316,7 @@ func describeFeatures(cmd *cobra.Command, pageDir string, markdown string) error
 	prompt := strings.Replace(explorePrompt, "%s", reply["path"], 1)
 	prompt = strings.Replace(prompt, "%s", pageDir, 1)
 	prompt = strings.Replace(prompt, "%s", markdown, 1)
-	_, err := runClaudePrint(cmd, prompt, []string{"Read", "Edit(" + pageDir + "/**)", "Bash(mv " + pageDir + "/*)"}, false)
+	_, err := runClaudePrint(cmd, prompt, []string{"Read", "Edit(" + pageDir + "/**)", "Bash(mv " + pageDir + "/*)", "Bash(nimon:*)"}, false)
 	return err
 }
 
@@ -357,7 +369,8 @@ func init() {
 	exploreSiteCmd.Flags().IntVar(&exploreDepth, "depth", 2, "how many links deep the walk goes")
 	exploreSiteCmd.Flags().IntVar(&exploreMax, "max", 30, "the most pages the walk visits")
 	for _, sub := range []*cobra.Command{explorePageCmd, exploreSiteCmd, exploreListCmd} {
-		sub.Flags().StringVar(&exploreOut, "out", "", "the folder for the feature files, default "+projectDirName+"/features")
+		sub.Flags().StringVar(&exploreOut, "out", "", "the folder for the feature files, default "+projectDirName+"/features in a project, else ~/"+projectDirName+"/features/<host>")
+		sub.Flags().BoolVar(&exploreGlobal, "global", false, "write under ~/"+projectDirName+"/features/<host> even inside a project")
 	}
 	exploreCmd.AddCommand(explorePageCmd, exploreSiteCmd, exploreListCmd)
 	rootCmd.AddCommand(exploreCmd)

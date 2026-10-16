@@ -20,6 +20,7 @@ Working name `nimon`, repo `nimling/nimonstrate`. This folder is the plan; the w
 12. Processes written in natural language, listed, run as tests and recorded to mp4 or gif, with the same cli and the same test writing support a Playwright project has.
 13. A chart of a page or a site: traverse it and write the functionality, the features and the design as text, from the DOM and the computed styles, with a model written description on request.
 14. Attach to a tab the person already has open from its url, in whatever browser holds it: the browser processes are read, a Chromium browser with a DevTools port is asked for its tabs, the rest are found through their tabs and named.
+15. A read mode the session enforces, so a walk through a page opens menus, tabs and dialogs but never saves, creates, deletes or sends; `explore` runs under it, writes one feature file per feature with a how to, into the project or a per host store, and `features` reads or exports them.
 
 ## Decisions
 

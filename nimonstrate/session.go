@@ -35,6 +35,7 @@ type logLine struct {
 type Session struct {
 	name     string
 	browser  string
+	mode     string
 	launch   *launch
 	ctx      context.Context
 	cancel   context.CancelFunc
@@ -89,6 +90,7 @@ func newSession(parent context.Context, options serveOptions) (*Session, error) 
 		height:   options.Height,
 		scale:    options.Scale,
 		headless: options.Headless,
+		mode:     modeWrite,
 		loaded:   make(chan struct{}, 1),
 	}
 	if err := chromedp.Run(ctx); err != nil {

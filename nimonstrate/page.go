@@ -487,6 +487,11 @@ func compare(count int, op string, number int) bool {
 }
 
 func (s *Session) handleDialog(accept bool, text string) error {
+	if accept {
+		if err := s.guardInput("accepting a dialog"); err != nil {
+			return err
+		}
+	}
 	params := page.HandleJavaScriptDialog(accept)
 	if text != "" {
 		params = params.WithPromptText(text)

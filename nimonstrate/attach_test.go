@@ -31,3 +31,32 @@ func TestKindOf(t *testing.T) {
 		t.Fatal("node is taken for a browser")
 	}
 }
+
+func TestReadModeGuard(t *testing.T) {
+	s := &Session{mode: modeRead}
+	if err := s.guardClick(hit{Role: "button", Name: "Save", Tag: "button"}); err == nil {
+		t.Fatal("a Save button is allowed in read mode")
+	}
+	if err := s.guardClick(hit{Role: "button", Name: "Open menu", Tag: "button"}); err != nil {
+		t.Fatal("a menu button is refused in read mode: " + err.Error())
+	}
+	if err := s.guardClick(hit{Role: "link", Name: "Settings", Href: "https://x/settings"}); err != nil {
+		t.Fatal("a plain link is refused in read mode")
+	}
+	if err := s.guardClick(hit{Role: "link", Name: "Log out", Href: "https://x/logout"}); err == nil {
+		t.Fatal("a logout link is allowed in read mode")
+	}
+	if err := s.guardClick(hit{}); err == nil {
+		t.Fatal("a coordinate click is allowed in read mode")
+	}
+	if err := s.guardKey("\t", nil, "Tab"); err != nil {
+		t.Fatal("Tab is refused in read mode")
+	}
+	if err := s.guardKey(" ", nil, "Space"); err == nil {
+		t.Fatal("Space is allowed in read mode")
+	}
+	s.mode = modeWrite
+	if err := s.guardClick(hit{Role: "button", Name: "Delete", Tag: "button"}); err != nil {
+		t.Fatal("write mode refuses a click")
+	}
+}

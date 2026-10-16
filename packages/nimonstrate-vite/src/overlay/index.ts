@@ -24,6 +24,7 @@ export interface Hit {
   role: string
   name: string
   tag: string
+  href: string
 }
 
 export interface Mark extends Hit {
@@ -382,7 +383,7 @@ function clickables(): Element[] {
 
 function hit(e: Element): Hit {
   const b = box(e)
-  return { box: b, cx: b.x + b.w / 2, cy: b.y + b.h / 2, role: role(e), name: name(e), tag: e.tagName.toLowerCase() }
+  return { box: b, cx: b.x + b.w / 2, cy: b.y + b.h / 2, role: role(e), name: name(e), tag: e.tagName.toLowerCase(), href: e instanceof HTMLAnchorElement ? e.href : '' }
 }
 
 function scrollTo(e: Element) {

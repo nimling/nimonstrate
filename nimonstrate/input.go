@@ -94,6 +94,9 @@ func (s *Session) click(target string, button input.MouseButton, count int64) (h
 	if err != nil {
 		return hit{}, err
 	}
+	if err := s.guardClick(found); err != nil {
+		return hit{}, err
+	}
 	if err := s.moveTo(found.CX, found.CY, input.None); err != nil {
 		return hit{}, err
 	}
@@ -128,6 +131,9 @@ func (s *Session) hover(target string) (hit, error) {
 }
 
 func (s *Session) drag(from string, to string) error {
+	if err := s.guardInput("drag"); err != nil {
+		return err
+	}
 	start, err := s.resolve(from)
 	if err != nil {
 		return err
@@ -182,6 +188,9 @@ func (s *Session) scroll(target string, dy float64) error {
 }
 
 func (s *Session) typeText(target string, text string, delay time.Duration) error {
+	if err := s.guardInput("type"); err != nil {
+		return err
+	}
 	if target != "" {
 		if _, err := s.click(target, input.Left, 1); err != nil {
 			return err
@@ -292,6 +301,9 @@ func (s *Session) press(text string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if err := s.guardKey(key, modifiers, label); err != nil {
+		return "", err
+	}
 	if SettingBool("NIMON_KEYS_SHOW") {
 		_, _ = s.overlay("key", label)
 	}
@@ -303,6 +315,9 @@ func (s *Session) press(text string) (string, error) {
 }
 
 func (s *Session) selectOption(target string, value string) error {
+	if err := s.guardInput("select"); err != nil {
+		return err
+	}
 	found, err := s.click(target, input.Left, 1)
 	if err != nil {
 		return err
@@ -344,6 +359,9 @@ func ftoa(value float64) string {
 }
 
 func (s *Session) upload(target string, files []string) error {
+	if err := s.guardInput("upload"); err != nil {
+		return err
+	}
 	found, err := s.resolve(target)
 	if err != nil {
 		return err

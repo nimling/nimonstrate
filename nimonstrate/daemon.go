@@ -227,6 +227,7 @@ type statusReply struct {
 	CursorX   float64 `json:"cursor_x"`
 	CursorY   float64 `json:"cursor_y"`
 	Dialog    string  `json:"dialog,omitempty"`
+	Mode      string  `json:"mode"`
 }
 
 func opStatus(s *Session, payload json.RawMessage) (any, error) {
@@ -237,6 +238,7 @@ func opStatus(s *Session, payload json.RawMessage) (any, error) {
 		Session:  s.name,
 		Browser:  s.browser,
 		Attached: s.launch == nil,
+		Mode:     s.mode,
 		PID:      os.Getpid(),
 		URL:      url,
 		Title:    title,

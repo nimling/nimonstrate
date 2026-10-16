@@ -21,6 +21,7 @@ type hit struct {
 	Role string  `json:"role,omitempty"`
 	Name string  `json:"name,omitempty"`
 	Tag  string  `json:"tag,omitempty"`
+	Href string  `json:"href,omitempty"`
 }
 
 func parsePoint(target string) (float64, float64, bool) {

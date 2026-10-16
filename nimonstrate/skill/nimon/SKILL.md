@@ -35,6 +35,8 @@ ref=12                        a ref from the last look
 
 6. Never post, publish or push anything. Recordings and reports stay under `.nimon/` until a person moves them.
 
+7. Poke around in read mode. When the ask is to look, learn or document, `mode read` first: the session then refuses typing, selecting, uploading, dragging, Enter and Space, a click at coordinates, and any click on a control whose name reads like save, create, delete, send or log out, while menus, tabs, links, disclosure controls and the navigation keys stay open. `mode write` only when the person asks for a change to be made.
+
 ## Session
 
 ```
@@ -88,15 +90,19 @@ A scenario is `.nimon/scenarios/<name>.md`: a title, `Start:`, `Services:`, numb
 ## Charting and exploring
 
 ```
+mode [read|write]                           read refuses everything that changes state, write allows all; bare, the current mode
 chart page [route|url]                      the page as text: regions, forms, controls, links, outline, measured design
 chart site [route|url] [--depth --max --out]  every linked page too, one file each plus index.md under .nimon/chart
 chart describe [route|url]                  the page as text, then Features and Design prose by the claude cli
 explore page [route|url] [--out]            one file per feature of the page, named and described by the claude cli
 explore site [route|url] [--depth --max]    the same across every linked page
 explore list [route|url]                    the features as the DOM walk finds them, mechanical, no model
+features list [route|url]                   every feature on record, or those of one page
+features show <route|url>                   the feature files of one page in full: description, how to, notes
+features export [route|url] [--out <file>]  one markdown document of them all, or of one page
 ```
 
-A feature file sits under `.nimon/features/<route>/<feature>.md` with frontmatter `feature`, `kind` (form, action, navigation, content or flow), `route`, `url`, `region` and `where`, a list of targets, then the description. `index.md` lists them all. The DOM walk finds forms, actions, navigation and content; the claude pass renames them, writes what they do and how a person uses them, and adds the flows and states the walk cannot see.
+A feature file sits under `.nimon/features/<route>/<feature>.md` in a project, else under `~/.nimon/features/<host>/<route>/`, with `--global` forcing the latter. Frontmatter: `feature`, `kind` (form, action, navigation, content, flow or state), `route`, `url`, `region` and `where`, a list of targets. Body: a paragraph on what it does, `## How to` with numbered steps naming the controls as labelled, `## Notes` when a state or a pitfall exists. `index.md` lists them all. `explore page` and `site` put the session in read mode, let the claude cli open menus, tabs and dialogs under that guard, rename and describe every feature and add the flows and states the DOM walk cannot see, then restore the mode. `features` reads the project store and every host store.
 
 ## Model driven
 
