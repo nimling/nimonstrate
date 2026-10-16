@@ -35,7 +35,7 @@ jobs:
           NIMON_BROWSER_ARGS: "--no-sandbox --disable-gpu"
           NIMON_NO_COLOR: "true"
           NIMON_NO_BANNER: "true"
-          NIMON_RECORD_DIR: /tmp/recordings
+          NIMON_STORE: /tmp/nimon-store
         run: |
           ./bin/nimon doctor
           ./bin/nimon open "file://$PWD/test/smoke.html"
@@ -51,5 +51,5 @@ jobs:
         if: always()
         with:
           name: smoke-recording
-          path: /tmp/recordings
+          path: /tmp/nimon-store
           if-no-files-found: ignore

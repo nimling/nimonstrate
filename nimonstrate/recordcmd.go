@@ -78,28 +78,27 @@ type recordingRow struct {
 }
 
 func listRecordings() ([]recordingRow, error) {
-	entries, err := os.ReadDir(recordRoot())
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
-		return nil, err
-	}
 	var rows []recordingRow
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		dir := filepath.Join(recordRoot(), entry.Name())
-		_, tl, err := readRecording(dir)
+	for _, root := range storeKinds("recordings") {
+		entries, err := os.ReadDir(root)
 		if err != nil {
 			continue
 		}
-		row := recordingRow{ID: entry.Name(), Name: tl.Name, Started: tl.Started.Format("2006-01-02 15:04:05"), Duration: tl.Duration, Frames: tl.Frames}
-		_, mp4Err := os.Stat(filepath.Join(dir, tl.Name+".mp4"))
-		_, gifErr := os.Stat(filepath.Join(dir, tl.Name+".gif"))
-		row.MP4, row.GIF = mp4Err == nil, gifErr == nil
-		rows = append(rows, row)
+		for _, entry := range entries {
+			if !entry.IsDir() {
+				continue
+			}
+			dir := filepath.Join(root, entry.Name())
+			_, tl, err := readRecording(dir)
+			if err != nil {
+				continue
+			}
+			row := recordingRow{ID: dir, Name: tl.Name, Started: tl.Started.Format("2006-01-02 15:04:05"), Duration: tl.Duration, Frames: tl.Frames}
+			_, mp4Err := os.Stat(filepath.Join(dir, tl.Name+".mp4"))
+			_, gifErr := os.Stat(filepath.Join(dir, tl.Name+".gif"))
+			row.MP4, row.GIF = mp4Err == nil, gifErr == nil
+			rows = append(rows, row)
+		}
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].ID > rows[j].ID })
 	return rows, nil
@@ -107,7 +106,7 @@ func listRecordings() ([]recordingRow, error) {
 
 var recordListCmd = &cobra.Command{
 	Use:   "list",
-	Short: "Every recording under NIMON_RECORD_DIR",
+	Short: "Every recording in the store, every host",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		rows, err := listRecordings()
@@ -125,11 +124,13 @@ var recordExportCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		dir := args[0]
 		if !filepath.IsAbs(dir) {
-			if _, err := os.Stat(filepath.Join(recordRoot(), dir)); err == nil {
-				dir = filepath.Join(recordRoot(), dir)
-			} else {
-				dir = filepath.Join(workDir(), dir)
+			found := filepath.Join(workDir(), dir)
+			for _, root := range storeKinds("recordings") {
+				if _, err := os.Stat(filepath.Join(root, dir)); err == nil {
+					found = filepath.Join(root, dir)
+				}
 			}
+			dir = found
 		}
 		format := strings.ToLower(exportFormat)
 		mp4 := format == "" || strings.Contains(format, "mp4")

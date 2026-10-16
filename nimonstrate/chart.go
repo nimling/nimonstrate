@@ -304,7 +304,11 @@ var chartSiteCmd = &cobra.Command{
 		}
 		dir := chartOut
 		if dir == "" {
-			dir = filepath.Join(workDir(), projectDirName, "chart")
+			store, err := currentStore(false, "chart")
+			if err != nil {
+				return err
+			}
+			dir = store
 		}
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err

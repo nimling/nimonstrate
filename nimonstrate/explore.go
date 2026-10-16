@@ -249,13 +249,21 @@ func explore(cmd *cobra.Command, args []string, site bool, describe bool) error 
 	if err := arrive(args); err != nil {
 		return err
 	}
-	dir := exploreOut
-	if dir == "" {
-		dir = filepath.Join(workDir(), projectDirName, "features")
+	var status statusReply
+	if err := call("status", nil, &status); err != nil {
+		return err
+	}
+	dir, err := featuresDir(exploreGlobal, status.URL)
+	if err != nil {
+		return err
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
+	if err := call("mode", modeRequest{Mode: modeRead}, nil); err != nil {
+		return err
+	}
+	defer func() { _ = call("mode", modeRequest{Mode: status.Mode}, nil) }()
 	chartDepth, chartMax = exploreDepth, exploreMax
 	first, err := chartNow(cmd, false)
 	if err != nil {

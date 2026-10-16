@@ -95,11 +95,14 @@ func (s *Session) recordStart(name string) (recordReply, error) {
 	}
 	name = slugify(name)
 	started := time.Now()
-	dir := filepath.Join(recordRoot(), started.Format("20060102-150405")+"-"+name)
+	root, err := s.store("recordings")
+	if err != nil {
+		return recordReply{}, err
+	}
+	dir := filepath.Join(root, started.Format("20060102-150405")+"-"+name)
 	if err := os.MkdirAll(filepath.Join(dir, "frames"), 0o755); err != nil {
 		return recordReply{}, err
 	}
-	ensureIgnored(workDir(), projectDirName+"/recordings/", projectDirName+"/run/", projectDirName+"/pr/", projectDirName+"/shots/")
 
 	rec := &recorder{name: name, dir: dir, started: started}
 	rec.timeline = timeline{Name: name, Started: started, Width: s.width, Height: s.height, Scale: s.scale}

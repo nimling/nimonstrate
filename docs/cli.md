@@ -61,7 +61,7 @@ Dotenv, the same shape as `~/.config/nimp/config.env` and `.nimployer.env`.
 2. Project: `<repo>/.nimon/config.env`, committed, found by walking up to the git root. Secret keys are refused there with a non zero exit naming the file and the key.
 3. Precedence: flag, then `NIMON_*` env, then `--env` file, then project, then global, then the built in default.
 4. `config get` prints setting, value and source; `config get KEY` prints the bare value. `config put KEY=value [--project]`, alias `set`.
-5. `.nimon/run/`, `.nimon/recordings/` and `.nimon/pr/` are added to `.gitignore` on first write; `config.env` and `scenarios/` stay tracked.
+5. `.nimon/run/`, `.nimon/pr/`, `.nimon/*/recordings/` and `.nimon/*/shots/` are added to `.gitignore` on first write; `config.env`, `scenarios/`, `<host>/chart/` and `<host>/features/` stay tracked.
 
 Keys:
 
@@ -94,7 +94,7 @@ Keys:
 | `NIMON_CAPTION_POSITION` | |
 | `NIMON_RECORD_FPS` | `30` |
 | `NIMON_RECORD_FORMAT` | `mp4,gif` |
-| `NIMON_RECORD_DIR` | `.nimon/recordings` |
+| `NIMON_STORE` | `.nimon` in a project, `~/.nimon` outside; every host gets `<store>/<host>/` with `recordings`, `shots`, `chart` and `features` under it |
 | `NIMON_SCENARIO_DIR` | `.nimon/scenarios` |
 | `NIMON_RECORD_REDACT` | css list blurred in every recording |
 | `NIMON_GIF_FPS` | `12` |

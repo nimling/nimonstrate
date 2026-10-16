@@ -139,8 +139,8 @@ func (s *Session) wait(request waitRequest) (any, error) {
 
 func (s *Session) screenshot(file string, hideOverlay bool) (string, error) {
 	if file == "" {
-		dir := filepath.Join(filepath.Dir(recordRoot()), "shots")
-		if err := os.MkdirAll(dir, 0o755); err != nil {
+		dir, err := s.store("shots")
+		if err != nil {
 			return "", err
 		}
 		file = filepath.Join(dir, time.Now().Format("20060102-150405.000")+".png")
@@ -169,14 +169,6 @@ func workDir() string {
 		return root
 	}
 	dir, _ := os.Getwd()
-	return dir
-}
-
-func recordRoot() string {
-	dir := Setting("NIMON_RECORD_DIR")
-	if !filepath.IsAbs(dir) {
-		dir = filepath.Join(workDir(), dir)
-	}
 	return dir
 }
 

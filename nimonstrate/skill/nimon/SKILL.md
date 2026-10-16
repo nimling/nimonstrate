@@ -75,7 +75,7 @@ record stop [--mp4] [--gif] [--no-zoom]      NIMON_RECORD_FORMAT when neither fl
 record status | list | export <id> --format mp4,gif
 ```
 
-A recording is a folder under `NIMON_RECORD_DIR` with frames, `timeline.json`, `steps.json`, `console.json`, `network.json`, `report.md` and the videos. Elements matching `NIMON_RECORD_REDACT` or carrying `data-nim-redact` are pixelated.
+A recording is a folder under `<store>/<host>/recordings/` with frames, `timeline.json`, `steps.json`, `console.json`, `network.json`, `report.md` and the videos. Elements matching `NIMON_RECORD_REDACT` or carrying `data-nim-redact` are pixelated.
 
 ## Scenarios and tagged tests
 
@@ -102,7 +102,7 @@ features show <route|url>                   the feature files of one page in ful
 features export [route|url] [--out <file>]  one markdown document of them all, or of one page
 ```
 
-A feature file sits under `.nimon/features/<route>/<feature>.md` in a project, else under `~/.nimon/features/<host>/<route>/`, with `--global` forcing the latter. Frontmatter: `feature`, `kind` (form, action, navigation, content, flow or state), `route`, `url`, `region` and `where`, a list of targets. Body: a paragraph on what it does, `## How to` with numbered steps naming the controls as labelled, `## Notes` when a state or a pitfall exists. `index.md` lists them all. `explore page` and `site` put the session in read mode, let the claude cli open menus, tabs and dialogs under that guard, rename and describe every feature and add the flows and states the DOM walk cannot see, then restore the mode. `features` reads the project store and every host store.
+A feature file sits under `<store>/<host>/features/<route>/<feature>.md`, where the store is the project's `.nimon` or, outside a project or with `--global`, `~/.nimon`. Recordings, shots and charts of the same host sit beside it, so everything a domain produced is one folder. Frontmatter: `feature`, `kind` (form, action, navigation, content, flow or state), `route`, `url`, `region` and `where`, a list of targets. Body: a paragraph on what it does, `## How to` with numbered steps naming the controls as labelled, `## Notes` when a state or a pitfall exists. `index.md` lists them all. `explore page` and `site` put the session in read mode, let the claude cli open menus, tabs and dialogs under that guard, rename and describe every feature and add the flows and states the DOM walk cannot see, then restore the mode. `features` reads the project store and every host store.
 
 ## Model driven
 
@@ -128,4 +128,4 @@ A key ending in `_SECRET`, `_TOKEN`, `_KEY` or `_PASSWORD` is refused in the pro
 doctor | skill get|install | plugin install | mcp | completion --auto | version | help
 ```
 
-`--json` prints json; `--no-banner`, `--no-color`, `--verbose`. Exit 3 is refused, 2 rejected, 1 failed. Through the mcp every command is a tool; `run` is the one to reach for.
+`--json` prints json; `--no-banner`, `--no-color`, `--verbose`. Exit 3 is refused, 2 rejected, 1 failed. Every output of a page lands under `<store>/<host>/`: `recordings`, `shots`, `chart`, `features`; `NIMON_STORE` moves the root. Through the mcp every command is a tool; `run` is the one to reach for.

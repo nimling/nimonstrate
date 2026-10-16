@@ -66,7 +66,7 @@ var settings = []setting{
 	{Key: "NIMON_CAPTION_POSITION", Default: "bottom", Usage: "where captions sit"},
 	{Key: "NIMON_RECORD_FPS", Default: defaultRecordFPS, Usage: "the mp4 frame rate"},
 	{Key: "NIMON_RECORD_FORMAT", Default: "mp4,gif", Usage: "the formats record stop writes"},
-	{Key: "NIMON_RECORD_DIR", Default: projectDirName + "/recordings", Usage: "where recordings are written"},
+	{Key: "NIMON_STORE", Usage: "the store root; default " + projectDirName + " in a project, ~/" + projectDirName + " outside one; every host gets a folder under it"},
 	{Key: "NIMON_RECORD_REDACT", Usage: "css selectors blurred in every recording"},
 	{Key: "NIMON_GIF_FPS", Default: defaultGifFPS, Usage: "the gif frame rate"},
 	{Key: "NIMON_GIF_WIDTH", Default: defaultGifWidth, Usage: "the gif width in px"},

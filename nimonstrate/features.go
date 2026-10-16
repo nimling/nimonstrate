@@ -15,35 +15,11 @@ func featuresDir(global bool, pageURL string) (string, error) {
 	if exploreOut != "" {
 		return exploreOut, nil
 	}
-	root := ProjectRoot()
-	if !global && root != "" {
-		return filepath.Join(root, projectDirName, "features"), nil
-	}
-	home, err := homeDir()
-	if err != nil {
-		return "", err
-	}
-	host := "local"
-	if parsed, err := url.Parse(pageURL); err == nil && parsed.Host != "" {
-		host = parsed.Host
-	}
-	return filepath.Join(home, "features", host), nil
+	return storePath(global, pageURL, "features")
 }
 
 func featureStores() []string {
-	var dirs []string
-	if root := ProjectRoot(); root != "" {
-		dirs = append(dirs, filepath.Join(root, projectDirName, "features"))
-	}
-	if home, err := homeDir(); err == nil {
-		entries, _ := os.ReadDir(filepath.Join(home, "features"))
-		for _, entry := range entries {
-			if entry.IsDir() {
-				dirs = append(dirs, filepath.Join(home, "features", entry.Name()))
-			}
-		}
-	}
-	return dirs
+	return storeKinds("features")
 }
 
 type featureRow struct {
