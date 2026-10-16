@@ -7,7 +7,7 @@ GO_BIN="$(go env GOBIN)"
 if [ -z "$GO_BIN" ]; then
     GO_BIN="$(go env GOPATH)/bin"
 fi
-TARGET="$GO_BIN/nimonstrate"
+TARGET="$GO_BIN/nimon"
 
 LDFLAGS="-X github.com/nimling/nimonstrate/nimonstrate.build=${NIMON_VERSION:-$(git describe --tags --always --dirty 2>/dev/null || echo dev)}"
 
