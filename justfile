@@ -34,7 +34,7 @@ fmt:
 tidy:
     go mod tidy
 
-check: fmt vet lint test
+check: overlay fmt vet lint test
 
 skill: build
     ./bin/nimonstrate skill install
