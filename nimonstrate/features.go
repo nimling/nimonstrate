@@ -22,6 +22,10 @@ func featureStores() []string {
 	return storeKinds("features")
 }
 
+func bugStores() []string {
+	return storeKinds("bugs")
+}
+
 type featureRow struct {
 	Feature string `json:"feature"`
 	Kind    string `json:"kind"`
@@ -40,31 +44,51 @@ func readStore(dir string) ([]featureRow, error) {
 		if !page.IsDir() {
 			continue
 		}
-		features, err := readFeatures(filepath.Join(dir, page.Name()), chart{})
+		files, err := os.ReadDir(filepath.Join(dir, page.Name()))
 		if err != nil {
 			return nil, err
 		}
-		for _, f := range features {
-			rows = append(rows, featureRow{Feature: f.Feature, Kind: f.Kind, Route: routeOf(f.File), Store: dir, File: f.File})
+		for _, entry := range files {
+			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".md") {
+				continue
+			}
+			file := filepath.Join(dir, page.Name(), entry.Name())
+			head := frontmatter(file)
+			title := head["feature"]
+			if title == "" {
+				title = head["bug"]
+			}
+			if title == "" {
+				title = strings.TrimSuffix(entry.Name(), ".md")
+			}
+			kind := head["kind"]
+			if head["severity"] != "" {
+				kind = head["severity"] + " " + kind
+			}
+			rows = append(rows, featureRow{Feature: title, Kind: kind, Route: head["route"], Store: dir, File: file})
 		}
 	}
 	return rows, nil
 }
 
-func routeOf(file string) string {
+func frontmatter(file string) map[string]string {
+	out := map[string]string{}
 	raw, err := os.ReadFile(file)
-	if err != nil {
-		return ""
+	if err != nil || !strings.HasPrefix(string(raw), "---\n") {
+		return out
 	}
-	for _, line := range strings.Split(string(raw), "\n") {
-		if strings.HasPrefix(line, "route:") {
-			return strings.Trim(strings.TrimSpace(strings.TrimPrefix(line, "route:")), "\"")
-		}
-		if line == "---" && !strings.HasPrefix(string(raw), "---\n"+line) {
-			continue
+	body := string(raw)[4:]
+	end := strings.Index(body, "\n---")
+	if end < 0 {
+		return out
+	}
+	for _, line := range strings.Split(body[:end], "\n") {
+		key, value, found := strings.Cut(line, ":")
+		if found && !strings.HasPrefix(line, " ") {
+			out[strings.TrimSpace(key)] = strings.Trim(strings.TrimSpace(value), "\"")
 		}
 	}
-	return ""
+	return out
 }
 
 func matchRoute(wanted string, route string, file string) bool {
@@ -118,10 +142,10 @@ var featuresListCmd = &cobra.Command{
 	},
 }
 
-func bundle(wanted string) (string, int, error) {
+func bundle(stores []string, wanted string) (string, int, error) {
 	var out strings.Builder
 	count := 0
-	for _, dir := range featureStores() {
+	for _, dir := range stores {
 		rows, err := readStore(dir)
 		if err != nil {
 			return "", 0, err
@@ -150,7 +174,7 @@ var featuresShowCmd = &cobra.Command{
 	Short: "The feature files of one page, frontmatter, description and how to, printed in full",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		text, count, err := bundle(args[0])
+		text, count, err := bundle(featureStores(), args[0])
 		if err != nil {
 			return err
 		}
@@ -171,7 +195,7 @@ var featuresExportCmd = &cobra.Command{
 		if len(args) == 1 {
 			wanted = args[0]
 		}
-		text, count, err := bundle(wanted)
+		text, count, err := bundle(featureStores(), wanted)
 		if err != nil {
 			return err
 		}
@@ -197,4 +221,97 @@ func init() {
 	featuresExportCmd.Flags().StringVar(&featuresOut, "out", "", "write the document here instead of stdout")
 	featuresCmd.AddCommand(featuresListCmd, featuresShowCmd, featuresExportCmd)
 	rootCmd.AddCommand(featuresCmd)
+}
+
+var bugsCmd = &cobra.Command{
+	Use:     "bugs",
+	Short:   "The bug files review wrote, under <store>/<host>/bugs",
+	GroupID: groupProject,
+}
+
+var bugsListCmd = &cobra.Command{
+	Use:   "list [route|url]",
+	Short: "Every bug on record, or those of one route, severity first",
+	Args:  cobra.MaximumNArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		wanted := ""
+		if len(args) == 1 {
+			wanted = args[0]
+		}
+		var rows []featureRow
+		for _, dir := range bugStores() {
+			found, err := readStore(dir)
+			if err != nil {
+				return err
+			}
+			for _, row := range found {
+				if matchRoute(wanted, row.Route, row.File) {
+					rows = append(rows, row)
+				}
+			}
+		}
+		rank := map[string]int{"high": 0, "medium": 1, "low": 2}
+		sort.Slice(rows, func(i, j int) bool {
+			ri, rj := rank[strings.Fields(rows[i].Kind + " x")[0]], rank[strings.Fields(rows[j].Kind + " x")[0]]
+			if ri != rj {
+				return ri < rj
+			}
+			return rows[i].File < rows[j].File
+		})
+		return printValue(cmd.OutOrStdout(), rows)
+	},
+}
+
+var bugsShowCmd = &cobra.Command{
+	Use:   "show <route|url>",
+	Short: "The bug files of one page in full",
+	Args:  cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		text, count, err := bundle(bugStores(), args[0])
+		if err != nil {
+			return err
+		}
+		if count == 0 {
+			return refused("no bugs on record for " + args[0] + "; nimon review page " + args[0] + " writes them")
+		}
+		cmd.Print(text)
+		return nil
+	},
+}
+
+var bugsExportCmd = &cobra.Command{
+	Use:   "export [route|url]",
+	Short: "Every bug file, or those of one route, as one markdown document, to stdout or --out",
+	Args:  cobra.MaximumNArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		wanted := ""
+		if len(args) == 1 {
+			wanted = args[0]
+		}
+		text, count, err := bundle(bugStores(), wanted)
+		if err != nil {
+			return err
+		}
+		if count == 0 {
+			return refused("no bugs on record")
+		}
+		if featuresOut == "" {
+			cmd.Print(text)
+			return nil
+		}
+		if err := os.MkdirAll(filepath.Dir(featuresOut), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(featuresOut, []byte(text), 0o644); err != nil {
+			return err
+		}
+		cmd.Println("wrote " + featuresOut + ", " + strconv.Itoa(count) + " bugs")
+		return nil
+	},
+}
+
+func init() {
+	bugsExportCmd.Flags().StringVar(&featuresOut, "out", "", "write the document here instead of stdout")
+	bugsCmd.AddCommand(bugsListCmd, bugsShowCmd, bugsExportCmd)
+	rootCmd.AddCommand(bugsCmd)
 }

@@ -569,8 +569,8 @@ var shotCmd = &cobra.Command{
 }
 
 var inspectCmd = &cobra.Command{
-	Use:     "inspect <console|network|a11y>",
-	Short:   "Console lines and exceptions, failed requests, or every interactive element and its accessible name",
+	Use:     "inspect <console|network|a11y|clear>",
+	Short:   "Console lines and exceptions, failed requests, every interactive element and its accessible name, or clear the logs",
 	GroupID: groupBrowser,
 	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {

@@ -20,7 +20,7 @@ nimon
   zoom <target|x,y,w,h> [--scale --duration] | zoom reset
   caption <text> [--for]   overlay keys|cursor|all on|off
   look | look marks [--clean]                                    the clickables as text, marks adds a numbered screenshot
-  shot [file]   inspect console|network|a11y
+  shot [file]   inspect console|network|a11y|clear
   run <command>... | -                                           several commands in one call, stops at the first failure
   auto "<goal>" [--max-steps --model --record]                   the claude cli drives the session with the nimon skill
   tests list [--route --file] | tests run <id...>                data-nim tags
@@ -30,6 +30,8 @@ nimon
   chart page|site|describe [route|url]                           the page as text; site walks the links; describe adds prose by the claude cli
   explore page|site|list|scan [route|url] [--out --global]            one markdown file per feature with frontmatter, a how to, described by the claude cli in read mode
   features list|show|export [route|url]                          the feature files on record, per page or all, as one document with export
+  review page|site [route|url] [--gif --no-shot --write]         tester mode: features plus one bug file per defect with evidence, and evaluation.md
+  bugs list|show|export [route|url]                              the bug files on record, severity first
   mode [read|write]                                              read refuses everything that changes state
   pr prepare <n|sha|from..to>                                    context.md, surface.md and proposed scenarios under .nimon/pr/<key>/
   config get [KEY|part] | put KEY=value... [--project] (alias set) | path

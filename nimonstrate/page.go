@@ -368,8 +368,13 @@ func (s *Session) inspect(request inspectRequest) (any, error) {
 			return nil, err
 		}
 		return rows, nil
+	case "clear":
+		s.mu.Lock()
+		s.console, s.requests = nil, nil
+		s.mu.Unlock()
+		return map[string]bool{"cleared": true}, nil
 	}
-	return nil, rejected("inspect console, network or a11y")
+	return nil, rejected("inspect console, network, a11y or clear")
 }
 
 type expectRequest struct {

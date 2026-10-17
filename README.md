@@ -23,6 +23,7 @@ Working name `nimon`, repo `nimling/nimonstrate`. This folder is the plan; the w
 15. A read mode the session enforces, so a walk through a page opens menus, tabs and dialogs but never saves, creates, deletes or sends; `explore` runs under it, writes one feature file per feature with a how to, into the project or a per host store, and `features` reads or exports them.
 16. Everything a page produces is stored per domain: `<store>/<host>/recordings|shots|chart|features`, the store being the project's `.nimon` or `~/.nimon`.
 17. A scraper with no model: `explore scan` follows every same host link as far as it goes and writes the mechanical feature files of every page. Browsers found on the machine are cached in `~/.nimon/browsers.json` so the next attach is faster.
+18. A tester mode: `review page|site` writes the features and, beside them, one bug file per defect with steps, expected, actual and evidence as a png or a gif, from mechanical checks and a human like pass in read mode, with `evaluation.md` as the summary and `bugs` to read them back.
 
 ## Decisions
 
