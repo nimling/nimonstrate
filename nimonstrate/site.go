@@ -36,7 +36,9 @@ type siteModel struct {
 	Shared    map[string]siteRegion     `json:"shared"`
 	Census    map[string]map[string]int `json:"census"`
 	Selectors map[string]string         `json:"selectors"`
+	Versions  []siteVersion             `json:"versions,omitempty"`
 	Updated   time.Time                 `json:"updated"`
+	dir       string
 }
 
 type pageChange struct {
@@ -45,6 +47,7 @@ type pageChange struct {
 	Changed  []string `json:"changed,omitempty"`
 	Shared   []string `json:"shared,omitempty"`
 	Previous string   `json:"previous,omitempty"`
+	Diff     []string `json:"diff,omitempty"`
 }
 
 func sitePathFor(global bool, pageURL string) (string, error) {
@@ -69,6 +72,7 @@ func loadSite(global bool, pageURL string) (*siteModel, string, error) {
 	if err == nil {
 		_ = json.Unmarshal(raw, model)
 	}
+	model.dir = filepath.Dir(path)
 	if model.Pages == nil {
 		model.Pages = map[string]sitePage{}
 	}
@@ -151,6 +155,7 @@ func (m *siteModel) learn(c chart) pageChange {
 		}
 	}
 	sort.Strings(change.Changed)
+	change.Diff = m.cache(c)
 	m.Pages[c.Route] = sitePage{Title: c.Title, Fingerprint: c.Fingerprint, Regions: regions, Seen: time.Now(), Visits: previous.Visits + 1}
 	return change
 }
@@ -222,6 +227,12 @@ func (m *siteModel) summary() string {
 	for index, route := range routes {
 		page := m.Pages[route]
 		out.WriteString(strconv.Itoa(index+1) + ". `" + route + "` " + page.Title + ", seen " + strconv.Itoa(page.Visits) + "×, fingerprint " + page.Fingerprint + "\n")
+	}
+	if len(m.Versions) > 0 {
+		out.WriteString("\n## Versions\n\n")
+		for index, v := range m.Versions {
+			out.WriteString(strconv.Itoa(index+1) + ". " + v.Version + " on `" + v.Route + "`, seen " + v.Seen.Format("2006-01-02") + ", fingerprint " + v.Fingerprint + "\n")
+		}
 	}
 	out.WriteString("\n" + strconv.Itoa(len(m.Selectors)) + " selectors learned\n")
 	return out.String()
@@ -321,7 +332,21 @@ var siteDiffCmd = &cobra.Command{
 		if err := model.save(path); err != nil {
 			return err
 		}
-		return printValue(cmd.OutOrStdout(), change)
+		if jsonFlag {
+			return printValue(cmd.OutOrStdout(), change)
+		}
+		cmd.Println(change.Route + ": " + change.State + orDefault(prefixed(", regions ", strings.Join(change.Changed, ", ")), ""))
+		for _, line := range change.Diff {
+			mark := good
+			if strings.HasPrefix(line, "- ") {
+				mark = fail
+			}
+			cmd.Println(mark(line))
+		}
+		if len(change.Diff) == 0 && change.State != "new" {
+			cmd.Println(dim("no line differs from the cached chart"))
+		}
+		return nil
 	},
 }
 
@@ -365,4 +390,79 @@ func init() {
 	}
 	siteCmd.AddCommand(siteShowCmd, siteLearnCmd, siteDiffCmd, siteSelectorsCmd)
 	rootCmd.AddCommand(siteCmd)
+}
+
+type siteVersion struct {
+	Version     string    `json:"version"`
+	Route       string    `json:"route"`
+	Fingerprint string    `json:"fingerprint"`
+	Seen        time.Time `json:"seen"`
+}
+
+func (m *siteModel) recordVersion(route string, version string, fingerprint string) {
+	for _, known := range m.Versions {
+		if known.Version == version && known.Route == route {
+			return
+		}
+	}
+	m.Versions = append(m.Versions, siteVersion{Version: version, Route: route, Fingerprint: fingerprint, Seen: time.Now()})
+}
+
+func (m *siteModel) cache(c chart) []string {
+	if m.dir == "" {
+		return nil
+	}
+	dir := filepath.Join(m.dir, "cache")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil
+	}
+	path := filepath.Join(dir, routeSlug(c.Route)+".md")
+	now := c.markdown()
+	old, err := os.ReadFile(path)
+	_ = os.WriteFile(path, []byte(now), 0o644)
+	if err != nil {
+		return nil
+	}
+	return diffLines(strings.Split(strings.TrimRight(string(old), "\n"), "\n"), strings.Split(strings.TrimRight(now, "\n"), "\n"))
+}
+
+func diffLines(old []string, now []string) []string {
+	n, m := len(old), len(now)
+	table := make([][]int, n+1)
+	for i := range table {
+		table[i] = make([]int, m+1)
+	}
+	for i := n - 1; i >= 0; i-- {
+		for j := m - 1; j >= 0; j-- {
+			if old[i] == now[j] {
+				table[i][j] = table[i+1][j+1] + 1
+			} else if table[i+1][j] >= table[i][j+1] {
+				table[i][j] = table[i+1][j]
+			} else {
+				table[i][j] = table[i][j+1]
+			}
+		}
+	}
+	var out []string
+	i, j := 0, 0
+	for i < n && j < m {
+		switch {
+		case old[i] == now[j]:
+			i++
+			j++
+		case table[i+1][j] >= table[i][j+1]:
+			out = append(out, "- "+old[i])
+			i++
+		default:
+			out = append(out, "+ "+now[j])
+			j++
+		}
+	}
+	for ; i < n; i++ {
+		out = append(out, "- "+old[i])
+	}
+	for ; j < m; j++ {
+		out = append(out, "+ "+now[j])
+	}
+	return out
 }

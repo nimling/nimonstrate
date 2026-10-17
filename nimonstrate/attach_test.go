@@ -60,3 +60,34 @@ func TestReadModeGuard(t *testing.T) {
 		t.Fatal("write mode refuses a click")
 	}
 }
+
+func TestDiffLines(t *testing.T) {
+	diff := diffLines([]string{"a", "b", "c"}, []string{"a", "x", "c", "d"})
+	want := []string{"- b", "+ x", "+ d"}
+	if len(diff) != len(want) {
+		t.Fatalf("diff is %v", diff)
+	}
+	for i := range want {
+		if diff[i] != want[i] {
+			t.Fatalf("diff is %v", diff)
+		}
+	}
+	if len(diffLines([]string{"a"}, []string{"a"})) != 0 {
+		t.Fatal("equal input differs")
+	}
+}
+
+func TestDetectVersion(t *testing.T) {
+	if v := detectVersion(headInfo{Meta: map[string]string{"version": "1.4.2"}}); v != "1.4.2" {
+		t.Fatalf("meta version gives %q", v)
+	}
+	if v := detectVersion(headInfo{Meta: map[string]string{"generator": "Hugo 0.128.0"}}); v != "0.128.0" {
+		t.Fatalf("generator gives %q", v)
+	}
+	if v := detectVersion(headInfo{Footer: "© 2026 Nimtech · versjon 2.3.1-beta"}); v != "2.3.1-beta" {
+		t.Fatalf("footer gives %q", v)
+	}
+	if v := detectVersion(headInfo{Footer: "© 2026 Nimtech"}); v != "" {
+		t.Fatalf("no version gives %q", v)
+	}
+}

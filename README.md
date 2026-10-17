@@ -25,6 +25,7 @@ Working name `nimon`, repo `nimling/nimonstrate`. This folder is the plan; the w
 17. A scraper with no model: `explore scan` follows every same host link as far as it goes and writes the mechanical feature files of every page. Browsers found on the machine are cached in `~/.nimon/browsers.json` so the next attach is faster.
 18. A tester mode: `review page|site` writes the features and, beside them, one bug file per defect with steps, expected, actual and evidence as a png or a gif, from mechanical checks and a human like pass in read mode, with `evaluation.md` as the summary and `bugs` to read them back.
 19. Scraper craft with no model: a site model per host with page fingerprints, regions shared across pages written once, a css class census for buttons, fields, links and rows, and a stable selector per control; unchanged pages are skipped and model prompts carry only what differs.
+20. A cached diff per page and version tracking, and `prep`, the readiness scan: indexability, embedding, icons, manifest and metadata, scored. The landscape of comparable tools and what each teaches is [docs/landscape.md](docs/landscape.md).
 
 ## Decisions
 
