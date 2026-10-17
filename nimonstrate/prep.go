@@ -340,6 +340,11 @@ func orDefault(value string, fallback string) string {
 
 func prepMarkdown(report prepReport, c chart) string {
 	var out strings.Builder
+	out.WriteString("---\nkind: prep\nhost: " + yamlString(hostSlug(c.URL)) + "\npage: " + yamlString(c.Title) + "\nroute: " + yamlString(report.Route) + "\nurl: " + yamlString(report.URL) + "\nscore: " + strconv.Itoa(report.Score) + "\n")
+	if report.Version != "" {
+		out.WriteString("version: " + yamlString(report.Version) + "\n")
+	}
+	out.WriteString("---\n\n")
 	out.WriteString("# Prep of " + c.Title + "\n\n`" + report.Route + "`, score " + strconv.Itoa(report.Score) + " of 100")
 	if report.Version != "" {
 		out.WriteString(", version " + report.Version)

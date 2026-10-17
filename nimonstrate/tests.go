@@ -150,7 +150,9 @@ func (s *Session) runStep(id string, step tagStep) error {
 			_, err = s.press("Tab")
 		}
 	case "type":
-		delay, _ := parseDuration(Setting("NIMON_TYPING_DELAY"), 40*time.Millisecond)
+		s.mu.Lock()
+		delay := s.typing
+		s.mu.Unlock()
 		if _, err = s.click(target, input.Left, 1); err == nil {
 			if err = s.selectAll(); err == nil {
 				err = s.typeText("", step.Arg, delay)

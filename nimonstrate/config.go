@@ -4,7 +4,9 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/joho/godotenv"
 	"github.com/spf13/cobra"
@@ -56,6 +58,8 @@ var settings = []setting{
 	{Key: "NIMON_KEYS_SHOW", Default: "true", Usage: "draw keycaps for keys pressed"},
 	{Key: "NIMON_KEYS_POSITION", Default: "bottom", Usage: "where keycaps sit"},
 	{Key: "NIMON_TYPING_DELAY", Default: "40ms", Usage: "the delay between typed characters"},
+	{Key: "NIMON_SETTLE", Default: "4s", Usage: "the longest an action waits for animations, transitions, spinners and busy regions to finish"},
+	{Key: "NIMON_RECORD_HOLD", Default: "400ms", Usage: "how long a recording holds on the settled result of each action"},
 	{Key: "NIMON_FOCUS_DIM", Default: defaultFocusDim, Usage: "the dim opacity around a focused target"},
 	{Key: "NIMON_FOCUS_PAD", Default: "12", Usage: "the padding around a focused target in px"},
 	{Key: "NIMON_FOCUS_RADIUS", Default: "8", Usage: "the corner radius of the focus hole in px"},
@@ -69,7 +73,6 @@ var settings = []setting{
 	{Key: "NIMON_RECORD_REDACT", Usage: "css selectors blurred in every recording"},
 	{Key: "NIMON_GIF_FPS", Default: defaultGifFPS, Usage: "the gif frame rate"},
 	{Key: "NIMON_GIF_WIDTH", Default: defaultGifWidth, Usage: "the gif width in px"},
-	{Key: "NIMON_SCENARIO_DIR", Default: projectDirName + "/scenarios", Usage: "where scenarios live"},
 	{Key: "NIMON_TAG_PREFIX", Default: defaultTagPrefix, Usage: "the test tag attribute prefix"},
 	{Key: "NIMON_AI_MODE", Default: defaultAIMode, Usage: "off, marks or coords"},
 	{Key: "NIMON_OUTPUT", Flag: "json", Default: outputTable, Usage: "table or json"},
@@ -465,4 +468,20 @@ func init() {
 	configPutCmd.Flags().BoolVar(&configProject, "project", false, "write the project file at the git root instead of the installed one")
 	configPathCmd.Flags().BoolVar(&configProject, "project", false, "print the project file path instead of the installed one")
 	configCmd.AddCommand(configGetCmd, configPutCmd, configPathCmd)
+}
+
+func settingFloat(key string, fallback float64) float64 {
+	value, err := strconv.ParseFloat(Setting(key), 64)
+	if err != nil || value <= 0 {
+		return fallback
+	}
+	return value
+}
+
+func settingDuration(key string, fallback time.Duration) time.Duration {
+	value, err := parseDuration(Setting(key), fallback)
+	if err != nil || value < 0 {
+		return fallback
+	}
+	return value
 }

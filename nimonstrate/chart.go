@@ -109,6 +109,7 @@ func (s *Session) chart() (chart, error) {
 
 func (c chart) markdown() string {
 	var out strings.Builder
+	out.WriteString("---\nkind: chart\nhost: " + yamlString(hostSlug(c.URL)) + "\npage: " + yamlString(c.Title) + "\nroute: " + yamlString(c.Route) + "\nurl: " + yamlString(c.URL) + "\n---\n\n")
 	out.WriteString("# " + c.Title + "\n\n")
 	out.WriteString("`" + c.Route + "`")
 	if c.Lang != "" {

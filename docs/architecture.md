@@ -9,7 +9,7 @@ main.go  justfile  go.mod  pnpm-workspace.yaml
 nimonstrate/
   root.go config.go output.go style.go banner.go exit.go
   browser.go session.go daemon.go ipc.go overlay.go input.go target.go page.go commands.go
-  record.go recordcmd.go compose.go service.go scenario.go tests.go pr.go auto.go
+  record.go recordcmd.go compose.go service.go story.go tests.go pr.go auto.go
   plugin.go skill.go mcp.go doctor.go completion.go version.go
   skill/nimon/SKILL.md
   skill/nimon-pr/SKILL.md

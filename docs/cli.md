@@ -24,18 +24,21 @@ nimon
   run <command>... | -                                           several commands in one call, stops at the first failure
   auto "<goal>" [--max-steps --model --record]                   the claude cli drives the session with the nimon skill
   tests list [--route --file] | tests run <id...>                data-nim tags
-  scenario new <name> [--start] | list [--unresolved] | resolve <name>
-           | run <name...> [--strict --mp4 --gif --no-record] | check [name...]     scenario.md
+  story new <name> [--start] | list [--unresolved] | resolve <name>
+           | run <name...> [--strict --mp4 --gif --no-record] | check [name...]     story.md
   record start [--name] | stop [--mp4 --gif] | status | list | export <id> --format mp4|gif [--no-zoom]
   chart page|site|describe [route|url]                           the page as text; site walks the links; describe adds prose by the claude cli
   explore page|site|list|scan [route|url] [--out --global]            one markdown file per feature with frontmatter, a how to, described by the claude cli in read mode
   features list|show|export [route|url]                          the feature files on record, per page or all, as one document with export
   review page|site [route|url] [--gif --no-shot --write]         tester mode: features plus one bug file per defect with evidence, and evaluation.md
   bugs list|show|export [route|url]                              the bug files on record, severity first
+  page show|files [route|url]                                    everything stored about a page, as one document or a file list
+  story start|stop|new|list|resolve|run|check                    repeatable flows per host, recorded by doing them
+  pace [--cursor --typing --settle --hold]   still [--for]       cursor and typing speed, waiting for the page to go still
   site show|learn|diff|selectors [url]                           the host model: fingerprints, shared regions, class census, selectors, versions, cached diff
   prep page|site [route|url]                                     search, embed, app and content readiness, scored, with version detection
   mode [read|write]                                              read refuses everything that changes state
-  pr prepare <n|sha|from..to>                                    context.md, surface.md and proposed scenarios under .nimon/pr/<key>/
+  pr prepare <n|sha|from..to>                                    context.md, surface.md and proposed stories under .nimon/pr/<key>/
   config get [KEY|part] | put KEY=value... [--project] (alias set) | path
   plugin install [--project]   skill get|install [--project]   mcp   completion   version   help
 ```
@@ -65,7 +68,7 @@ Dotenv, the same shape as `~/.config/nimp/config.env` and `.nimployer.env`.
 2. Project: `<repo>/.nimon/config.env`, committed, found by walking up to the git root. Secret keys are refused there with a non zero exit naming the file and the key.
 3. Precedence: flag, then `NIMON_*` env, then `--env` file, then project, then global, then the built in default.
 4. `config get` prints setting, value and source; `config get KEY` prints the bare value. `config put KEY=value [--project]`, alias `set`.
-5. `.nimon/run/`, `.nimon/pr/`, `.nimon/*/recordings/` and `.nimon/*/shots/` are added to `.gitignore` on first write; `config.env`, `scenarios/`, `<host>/chart/` and `<host>/features/` stay tracked.
+5. `.nimon/run/`, `.nimon/pr/`, `.nimon/*/recordings/` and `.nimon/*/shots/` are added to `.gitignore` on first write; `config.env`, `stories/`, `<host>/chart/` and `<host>/features/` stay tracked.
 
 Keys:
 
@@ -99,7 +102,7 @@ Keys:
 | `NIMON_RECORD_FPS` | `30` |
 | `NIMON_RECORD_FORMAT` | `mp4,gif` |
 | `NIMON_STORE` | `.nimon` in a project, `~/.nimon` outside; every host gets `<store>/<host>/` with `recordings`, `shots`, `chart` and `features` under it |
-| `NIMON_SCENARIO_DIR` | `.nimon/scenarios` |
+| `NIMON_STORY_DIR` | `.nimon/stories` |
 | `NIMON_RECORD_REDACT` | css list blurred in every recording |
 | `NIMON_GIF_FPS` | `12` |
 | `NIMON_GIF_WIDTH` | `960` |

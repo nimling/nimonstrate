@@ -37,8 +37,10 @@ func ease(t float64) float64 {
 	return t * t * (3 - 2*t)
 }
 
-func travel(distance float64) time.Duration {
-	speed, _ := strconv.ParseFloat(Setting("NIMON_CURSOR_SPEED"), 64)
+func (s *Session) travel(distance float64) time.Duration {
+	s.mu.Lock()
+	speed := s.speed
+	s.mu.Unlock()
 	if speed <= 0 {
 		speed = 1
 	}
@@ -52,7 +54,7 @@ func (s *Session) moveTo(x float64, y float64, button input.MouseButton) error {
 	if distance < 1 {
 		return s.mouse(input.MouseMoved, x, y, button, 0)
 	}
-	duration := travel(distance)
+	duration := s.travel(distance)
 	steps := int(math.Max(2, float64(duration)/float64(time.Second)*moveHz))
 	bendX := (fromY - y) * 0.15
 	bendY := (x - fromX) * 0.15
@@ -383,8 +385,13 @@ func (s *Session) upload(target string, files []string) error {
 }
 
 func (s *Session) afterAction() {
+	s.settleVisual(0)
 	if s.recorder != nil {
 		s.recorder.redact(s)
+		s.mu.Lock()
+		hold := s.hold
+		s.mu.Unlock()
+		time.Sleep(hold)
 	}
 }
 

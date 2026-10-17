@@ -36,6 +36,10 @@ type Session struct {
 	name     string
 	browser  string
 	mode     string
+	speed    float64
+	typing   time.Duration
+	settleBy time.Duration
+	hold     time.Duration
 	launch   *launch
 	ctx      context.Context
 	cancel   context.CancelFunc
@@ -95,6 +99,10 @@ func newSession(parent context.Context, options serveOptions) (*Session, error) 
 		scale:    options.Scale,
 		headless: options.Headless,
 		mode:     modeWrite,
+		speed:    settingFloat("NIMON_CURSOR_SPEED", 1),
+		typing:   settingDuration("NIMON_TYPING_DELAY", 40*time.Millisecond),
+		settleBy: settingDuration("NIMON_SETTLE", 4*time.Second),
+		hold:     settingDuration("NIMON_RECORD_HOLD", 400*time.Millisecond),
 		loaded:   make(chan struct{}, 1),
 	}
 	if err := chromedp.Run(ctx); err != nil {

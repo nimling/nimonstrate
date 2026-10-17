@@ -11,6 +11,7 @@ import (
 )
 
 type feature struct {
+	Title       string   `json:"title"`
 	Feature     string   `json:"feature"`
 	Kind        string   `json:"kind"`
 	Route       string   `json:"route"`
@@ -145,6 +146,8 @@ func (f feature) markdown() string {
 	out.WriteString("---\n")
 	out.WriteString("feature: " + yamlString(f.Feature) + "\n")
 	out.WriteString("kind: " + f.Kind + "\n")
+	out.WriteString("host: " + yamlString(hostSlug(f.URL)) + "\n")
+	out.WriteString("page: " + yamlString(f.Title) + "\n")
 	out.WriteString("route: " + yamlString(f.Route) + "\n")
 	out.WriteString("url: " + yamlString(f.URL) + "\n")
 	out.WriteString("region: " + f.Region + "\n")
@@ -174,6 +177,9 @@ func routeSlug(route string) string {
 
 func writeFeatures(dir string, c chart) ([]feature, error) {
 	features := featuresOf(c)
+	for index := range features {
+		features[index].Title = c.Title
+	}
 	pageDir := filepath.Join(dir, routeSlug(c.Route))
 	if err := os.MkdirAll(pageDir, 0o755); err != nil {
 		return nil, err
@@ -456,7 +462,7 @@ func writeShared(dir string, model *siteModel, pages []chartOutput) error {
 			single := chart{Title: page.Chart.Title, URL: page.Chart.URL, Route: page.Chart.Route, Regions: []chartRegion{region}}
 			features := featuresOf(single)
 			var out strings.Builder
-			out.WriteString("---\nregion: " + yamlString(name) + "\nkind: shared\nselector: " + yamlString(region.Selector) + "\npages:\n")
+			out.WriteString("---\nregion: " + yamlString(name) + "\nkind: shared\nhost: " + yamlString(hostSlug(page.Chart.URL)) + "\nselector: " + yamlString(region.Selector) + "\npages:\n")
 			for _, route := range entry.Pages {
 				out.WriteString("  - " + yamlString(route) + "\n")
 			}

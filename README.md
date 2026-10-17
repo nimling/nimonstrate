@@ -26,6 +26,7 @@ Working name `nimon`, repo `nimling/nimonstrate`. This folder is the plan; the w
 18. A tester mode: `review page|site` writes the features and, beside them, one bug file per defect with steps, expected, actual and evidence as a png or a gif, from mechanical checks and a human like pass in read mode, with `evaluation.md` as the summary and `bugs` to read them back.
 19. Scraper craft with no model: a site model per host with page fingerprints, regions shared across pages written once, a css class census for buttons, fields, links and rows, and a stable selector per control; unchanged pages are skipped and model prompts carry only what differs.
 20. A cached diff per page and version tracking, and `prep`, the readiness scan: indexability, embedding, icons, manifest and metadata, scored. The landscape of comparable tools and what each teaches is [docs/landscape.md](docs/landscape.md).
+21. Reading back: `page show` gathers every stored file of a page, all of which carry `host`, `page`, `route` and `url` in their frontmatter. Stories per host, recorded by doing them and replayed with a video and their last result written back, on a timer with `--every`. Every action waits for the page to go still, and `pace` sets cursor and typing speed.
 
 ## Decisions
 
@@ -38,8 +39,8 @@ Working name `nimon`, repo `nimling/nimonstrate`. This folder is the plan; the w
 7. Test tags in markup are the primary way to find elements; screenshots with numbered marks are the fallback. See [vite-plugin.md](docs/vite-plugin.md).
 8. The PR skill works in the repo's own checkout: `gh pr checkout <n>`, `git merge origin/main`. Never a worktree, never a clone. See [pr-skill.md](docs/pr-skill.md).
 9. Two artifacts, one repo. The Go binary is the whole agent surface: cli, mcp, skills, plugin install, driving and recording. The one npm package is the Vite plugin with the overlay runtime, needed only by a project that wants tags, the clickable index and the manifest. Nothing agent facing is npm: the plugin install hands Claude the binary's own path as the mcp command, and an npm cli would put Node and a registry fetch in that path.
-10. Standalone and project bound are the same binary at two config layers. With no `.nimon/` folder it drives any url with role, text, label, css, marks and coordinates. A repo's `.nimon/config.env` adds the services it starts, the route map and the scenarios; the Vite plugin adds tags. Nothing in the binary assumes a repo.
-11. Scenarios are the test writing surface: `.nimon/scenarios/<name>.md`, prose steps with the resolved commands under each, replayed without a model by `scenario run`. See [scenario.md](docs/scenario.md).
+10. Standalone and project bound are the same binary at two config layers. With no `.nimon/` folder it drives any url with role, text, label, css, marks and coordinates. A repo's `.nimon/config.env` adds the services it starts, the route map and the stories; the Vite plugin adds tags. Nothing in the binary assumes a repo.
+11. Stories are the test writing surface: `.nimon/stories/<name>.md`, prose steps with the resolved commands under each, replayed without a model by `story run`. See [story.md](docs/story.md).
 
 ## Milestones
 
@@ -47,9 +48,9 @@ Working name `nimon`, repo `nimling/nimonstrate`. This folder is the plan; the w
 2. M1 browser core: Brave launch with its profile, daemon and IPC, `open`, `close`, `status`, `go`, plain CDP `click`, `type`, `press`, `shot`. Done.
 3. M2 overlay: embedded bundle in the isolated world, cursor on trusted events, ripple, keycaps, captions, `focus` dimming, target resolver, `snapshot --marks`. Done.
 4. M3 recording: screencast to frames and timeline, compositor with camera zoom, redaction and constant fps, ffmpeg mp4 and gif, `record export`. Done.
-5. M4: `service up|down` with readiness, the scenario file with `scenario new|list|run|check`, `expect`, the `mcp` server. Done.
+5. M4: `service up|down` with readiness, the story file with `story new|list|run|check`, `expect`, the `mcp` server. Done.
 6. M5: Vite plugin, tag grammar, `tests list|run`, manifest, strip and leak check. Done.
-7. M6: the `nimon-pr` skill, `pr prepare <n|sha|range>` with `surface.md` and proposed scenarios, `scenario resolve`, `report.md`, media publishing. Done, media publishing stays with the github skill.
+7. M6: the `nimon-pr` skill, `pr prepare <n|sha|range>` with `surface.md` and proposed stories, `story resolve`, `report.md`, media publishing. Done, media publishing stays with the github skill.
 8. M7: `--headless` for CI, any Chromium browser by `NIMON_BROWSER`, Linux through the same launcher, `auto` through the `claude` cli, a dependency the doctor checks. Done; `.github/workflows/check.yml` runs the gate and a headless smoke on Linux with the recording as an artifact.
 
 ## Risks

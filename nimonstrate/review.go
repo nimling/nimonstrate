@@ -11,6 +11,7 @@ import (
 )
 
 type bug struct {
+	Title    string   `json:"title"`
 	Bug      string   `json:"bug"`
 	Severity string   `json:"severity"`
 	Kind     string   `json:"kind"`
@@ -37,6 +38,8 @@ func (b bug) markdown() string {
 	out.WriteString("bug: " + yamlString(b.Bug) + "\n")
 	out.WriteString("severity: " + b.Severity + "\n")
 	out.WriteString("kind: " + b.Kind + "\n")
+	out.WriteString("host: " + yamlString(hostSlug(b.URL)) + "\n")
+	out.WriteString("page: " + yamlString(b.Title) + "\n")
 	out.WriteString("route: " + yamlString(b.Route) + "\n")
 	out.WriteString("url: " + yamlString(b.URL) + "\n")
 	out.WriteString("where:\n")
@@ -120,6 +123,7 @@ func writeBugs(dir string, c chart, bugs []bug, shot string) ([]bug, error) {
 	}
 	used := map[string]int{}
 	for index := range bugs {
+		bugs[index].Title = c.Title
 		slug := slugify(bugs[index].Bug)
 		if len(slug) > 60 {
 			slug = slug[:60]

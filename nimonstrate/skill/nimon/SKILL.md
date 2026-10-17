@@ -1,6 +1,6 @@
 ---
 name: nimon
-description: Drive a real browser through a feature or a fix with the nimon cli and record it to mp4 or gif. Use when a page has to be seen rather than asserted, when a flow is to be recorded, when a process written in natural language is to be run as a test, when tagged tests in a project's markup are to be run, when a page or a site is to be charted or its features written down, or when a project's nimon settings, services or scenarios are to be read or written.
+description: Drive a real browser through a feature or a fix with the nimon cli and record it to mp4 or gif. Use when a page has to be seen rather than asserted, when a flow is to be recorded, when a process written in natural language is to be run as a test, when tagged tests in a project's markup are to be run, when a page or a site is to be charted or its features written down, or when a project's nimon settings, services or stories are to be read or written.
 ---
 
 # nimon
@@ -77,15 +77,15 @@ record status | list | export <id> --format mp4,gif
 
 A recording is a folder under `<store>/<host>/recordings/` with frames, `timeline.json`, `steps.json`, `console.json`, `network.json`, `report.md` and the videos. Elements matching `NIMON_RECORD_REDACT` or carrying `data-nim-redact` are pixelated.
 
-## Scenarios and tagged tests
+## Stories and tagged tests
 
 ```
-scenario new <name> [--start <route>] "step one" "step two"
-scenario list [--unresolved] | resolve <name> | run <name>... [--strict --mp4 --gif --no-record] | check [name]...
+story new <name> [--start <route>] "step one" "step two"
+story list [--unresolved] | resolve <name> | run <name>... [--strict --mp4 --gif --no-record] | check [name]...
 tests list [--route <r>] [--check] | tests run <id>...
 ```
 
-A scenario is `.nimon/scenarios/<name>.md`: a title, `Start:`, `Services:`, numbered prose steps, each with a fenced block of command lines, the same lines `run` takes. The prose is the caption; `run` replays the block with no model. `resolve` prints the next prose only step with a `look`; write its block into the file. Tagged tests come from `data-nim` attributes the Vite plugin reads.
+A story is `.nimon/stories/<name>.md`: a title, `Start:`, `Services:`, numbered prose steps, each with a fenced block of command lines, the same lines `run` takes. The prose is the caption; `run` replays the block with no model. `resolve` prints the next prose only step with a `look`; write its block into the file. Tagged tests come from `data-nim` attributes the Vite plugin reads.
 
 ## Charting and exploring
 
@@ -110,6 +110,36 @@ bugs list|show|export [route|url]           the bug files on record, severity fi
 
 A feature file sits under `<store>/<host>/features/<route>/<feature>.md`, where the store is the project's `.nimon` or, outside a project or with `--global`, `~/.nimon`. Recordings, shots and charts of the same host sit beside it, so everything a domain produced is one folder. Frontmatter: `feature`, `kind` (form, action, navigation, content, flow or state), `route`, `url`, `region` and `where`, a list of targets. Body: a paragraph on what it does, `## How to` with numbered steps naming the controls as labelled, `## Notes` when a state or a pitfall exists. `index.md` lists them all. `explore scan` is the no model scraper: it follows every same host link breadth first, skipping logout, delete and file links, with no depth limit, and writes the mechanical feature files of every page. `explore page` and `site` put the session in read mode, let the claude cli open menus, tabs and dialogs under that guard, rename and describe every feature and add the flows and states the DOM walk cannot see, then restore the mode. `features` reads the project store and every host store.
 
+## Reading back
+
+```
+page show [route|url] [--only feature,bug,story,...]   one document of everything stored about the open page or the one given
+page files [route|url]                                 the stored files of the page, by kind
+```
+
+Every stored file opens with frontmatter naming `host`, `page` (its title), `route` and `url`, plus what the file is: `feature` with `kind`, `region` and `where`; `bug` with `severity` and `evidence`; `kind: prep` with `score` and `version`; `kind: chart`; `kind: shared` with `pages`; `story` with `start`, `pace`, `last_run`, `last_result` and `video`. `page show` is the way in from a page: before working on a page, read it; it costs one call.
+
+## Stories
+
+```
+story start <name> [--video --gif]          journal every command run in this session; each caption starts a step
+story stop [--gif]                          write the story to <store>/<host>/stories/<name>.md
+story new <name> [--start <route>] "step" ...   write one by hand, prose only
+story list [--unresolved] | resolve <name> | check [name]...
+story run <name>... [--mp4 --gif --cursor 2 --typing 80ms --every 30m --strict --no-record]
+```
+
+A story is a repeatable flow: frontmatter, then numbered prose steps, each with a fenced block of command lines. `run` replays it with no model, captions each step, records it, and writes `last_run`, `last_result` and `video` back into the frontmatter; `--every` repeats it until interrupted. Establish a story by doing it: `story start`, caption, act with `run`, `story stop`.
+
+## Pace and settling
+
+```
+pace [--cursor 0.5 --typing 80ms --settle 4s --hold 400ms]   bare, prints the session pace
+still [--for 4s]                                             wait for the page to go still
+```
+
+Every action waits, up to the settle limit, until no finite animation or transition runs, no `aria-busy`, progressbar, spinner, loader or skeleton shows, images and fonts have loaded and the layout holds for two looks; a recording then holds on the result. A story's `pace: cursor 0.5, typing 80ms` frontmatter sets it for its run.
+
 ## Scraper craft
 
 Every walk teaches a site model, `<store>/<host>/site.json`, with no model call: a fingerprint per page, the regions whose controls repeat across pages, a census of the css classes that mark buttons, fields, links and rows on that host, and a stable selector per named control, `data-testid`, id, aria label, name or href. `explore`, `review` and `chart site` use it: a region shared by more than one page is written once under `_shared` and left out of every model prompt; a page whose fingerprint is unchanged since the last visit is skipped, `--force` visits it anyway; a changed page tells the model which regions differ. `site show` prints the model, `site learn` walks and learns only, `site diff` says what changed on a page, regions and a line diff against the chart cached under `<host>/cache/`, `site selectors` lists the learned selectors; a feature's `where` carries the stable selector as `css=` beside the role target. A version label found in meta, a data attribute, a global or the footer is recorded per route in the model with the fingerprint it was seen with.
@@ -124,7 +154,7 @@ Every walk teaches a site model, `<store>/<host>/site.json`, with no model call:
 auto "<goal>" [--max-steps 25] [--model] [--record]
 ```
 
-`auto` hands the goal to the claude cli in print mode with this skill, allowed to run `nimon` and to Read screenshots. The claude cli is a dependency; it carries the login. Prefer a scenario when the steps are known.
+`auto` hands the goal to the claude cli in print mode with this skill, allowed to run `nimon` and to Read screenshots. The claude cli is a dependency; it carries the login. Prefer a story when the steps are known.
 
 ## Configuration
 
@@ -134,7 +164,7 @@ Every setting is `NIMON_<KEY>`: a flag, then the environment, then `--env <file>
 config get [KEY|part] | put KEY=value [--project] | path [--project]
 ```
 
-A key ending in `_SECRET`, `_TOKEN`, `_KEY` or `_PASSWORD` is refused in the project file. Parts: `browser`, `base`, `routes`, `services`, `cursor`, `keys`, `typing`, `focus`, `zoom`, `caption`, `record`, `gif`, `scenario`, `tag`, `ai`, `output`.
+A key ending in `_SECRET`, `_TOKEN`, `_KEY` or `_PASSWORD` is refused in the project file. Parts: `browser`, `base`, `routes`, `services`, `cursor`, `keys`, `typing`, `focus`, `zoom`, `caption`, `record`, `gif`, `story`, `tag`, `ai`, `output`.
 
 ## Tooling
 

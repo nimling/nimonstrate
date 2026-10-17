@@ -7,18 +7,18 @@ import (
 	"testing"
 )
 
-func TestParseScenario(t *testing.T) {
+func TestParseStory(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "coupon.md")
-	body := "# Apply a coupon\n\nStart: /checkout\nServices: api, web\n\n1. Enter the coupon SUMMER25 in the coupon field.\n   ```\n   type label=\"Coupon\" SUMMER25\n   ```\n2. Apply it and confirm\n   the discount shows.\n   ```\n   click role=button[name=\"Apply\"]\n   expect text=\"Discount applied\"\n   ```\n3. Zoom on the order total.\n"
+	body := "---\nstory: Apply a coupon\nhost: localhost-4200\nstart: /checkout\nservices: api, web\npace: cursor 0.5, typing 80ms\n---\n\n# Apply a coupon\n\n1. Enter the coupon SUMMER25 in the coupon field.\n   ```\n   type label=\"Coupon\" SUMMER25\n   ```\n2. Apply it and confirm\n   the discount shows.\n   ```\n   click role=button[name=\"Apply\"]\n   expect text=\"Discount applied\"\n   ```\n3. Zoom on the order total.\n"
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	sc, err := parseScenario(path)
+	sc, err := parseStory(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sc.Title != "Apply a coupon" || sc.Start != "/checkout" || len(sc.Services) != 2 || sc.Services[1] != "web" {
+	if sc.Title != "Apply a coupon" || sc.Host != "localhost-4200" || sc.Pace != "cursor 0.5, typing 80ms" || sc.Start != "/checkout" || len(sc.Services) != 2 || sc.Services[1] != "web" {
 		t.Fatalf("header parsed wrong: %+v", sc)
 	}
 	if len(sc.Steps) != 3 || len(sc.Steps[0].Commands) != 1 || len(sc.Steps[1].Commands) != 2 || len(sc.Steps[2].Commands) != 0 {
@@ -31,12 +31,12 @@ func TestParseScenario(t *testing.T) {
 		t.Fatalf("unresolved is %+v", open)
 	}
 	sc.Path = filepath.Join(dir, "written.md")
-	if err := writeScenario(sc); err != nil {
+	if err := writeStory(sc); err != nil {
 		t.Fatal(err)
 	}
-	again, err := parseScenario(sc.Path)
-	if err != nil || len(again.Steps) != 3 || again.Steps[1].Commands[1] != `expect text="Discount applied"` {
-		t.Fatalf("a written scenario does not read back: %v %+v", err, again)
+	again, err := parseStory(sc.Path)
+	if err != nil || len(again.Steps) != 3 || again.Pace != sc.Pace || again.Start != sc.Start || again.Steps[1].Commands[1] != `expect text="Discount applied"` {
+		t.Fatalf("a written story does not read back: %v %+v", err, again)
 	}
 }
 
@@ -149,4 +149,13 @@ func TestCamera(t *testing.T) {
 
 func imageRect(w int, h int) image.Rectangle {
 	return image.Rect(0, 0, w, h)
+}
+
+func TestQuoteArg(t *testing.T) {
+	for _, arg := range []string{"click", `role=button[name="Apply now"]`, "it's here", "", "SUMMER25"} {
+		parts, err := splitCommand(quoteArg(arg))
+		if err != nil || len(parts) != 1 || parts[0] != arg {
+			t.Fatalf("%q quoted as %q splits back to %q %v", arg, quoteArg(arg), parts, err)
+		}
+	}
 }

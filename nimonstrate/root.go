@@ -188,6 +188,7 @@ func Run(args []string, out io.Writer, errOut io.Writer) int {
 
 	cmd, err := rootCmd.ExecuteContextC(ctx)
 	if err == nil {
+		journalCommand(cmd, args)
 		return exitOK
 	}
 	if incomplete(cmd) {

@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/chromedp/cdproto/input"
 	"github.com/spf13/cobra"
@@ -127,7 +126,9 @@ func init() {
 		if err != nil {
 			return nil, err
 		}
-		fallback, _ := parseDuration(Setting("NIMON_TYPING_DELAY"), 40*time.Millisecond)
+		s.mu.Lock()
+		fallback := s.typing
+		s.mu.Unlock()
 		delay, err := parseDuration(request.Delay, fallback)
 		if err != nil {
 			return nil, err

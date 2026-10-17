@@ -294,7 +294,7 @@ func prepareChange(ref string) (string, error) {
 		return "", err
 	}
 	dir := filepath.Join(workDir(), projectDirName, "pr", c.Key)
-	if err := os.MkdirAll(filepath.Join(dir, "scenarios"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "stories"), 0o755); err != nil {
 		return "", err
 	}
 	ensureIgnored(workDir(), projectDirName+"/pr/")
@@ -396,12 +396,12 @@ func prepareChange(ref string) (string, error) {
 	for _, route := range routes {
 		group := byRoute[route]
 		slug := slugify(c.Key + " " + route)
-		sc := scenario{Name: slug, Path: filepath.Join(dir, "scenarios", slug+".md"), Title: c.Title + " at " + route}
+		sc := story{Name: slug, Path: filepath.Join(dir, "stories", slug+".md"), Title: c.Title + " at " + route}
 		if route != "(no route)" {
 			sc.Start = route
-			sc.Steps = append(sc.Steps, scenarioStep{Number: 1, Prose: "Open " + route + " and confirm the page renders without console errors."})
+			sc.Steps = append(sc.Steps, storyStep{Number: 1, Prose: "Open " + route + " and confirm the page renders without console errors."})
 		} else {
-			sc.Steps = append(sc.Steps, scenarioStep{Number: 1, Prose: "Find where " + group[0].File + " renders by crawling the navigation, then open it."})
+			sc.Steps = append(sc.Steps, storyStep{Number: 1, Prose: "Find where " + group[0].File + " renders by crawling the navigation, then open it."})
 		}
 		var tests []string
 		for _, s := range group {
@@ -410,29 +410,29 @@ func prepareChange(ref string) (string, error) {
 			}
 		}
 		if len(tests) > 0 {
-			sc.Steps = append(sc.Steps, scenarioStep{Number: len(sc.Steps) + 1, Prose: "Run the tagged tests " + strings.Join(tests, ", ") + ".", Commands: []string{"tests run " + strings.Join(tests, " ")}})
+			sc.Steps = append(sc.Steps, storyStep{Number: len(sc.Steps) + 1, Prose: "Run the tagged tests " + strings.Join(tests, ", ") + ".", Commands: []string{"tests run " + strings.Join(tests, " ")}})
 		}
 		if len(criteria) > 0 {
 			for _, item := range criteria {
-				sc.Steps = append(sc.Steps, scenarioStep{Number: len(sc.Steps) + 1, Prose: "Verify: " + item})
+				sc.Steps = append(sc.Steps, storyStep{Number: len(sc.Steps) + 1, Prose: "Verify: " + item})
 			}
 		} else {
-			sc.Steps = append(sc.Steps, scenarioStep{Number: len(sc.Steps) + 1, Prose: "Try what the change claims: " + c.Title + "."})
+			sc.Steps = append(sc.Steps, storyStep{Number: len(sc.Steps) + 1, Prose: "Try what the change claims: " + c.Title + "."})
 		}
 		if kind == "fix" {
-			sc.Steps = append(sc.Steps, scenarioStep{Number: len(sc.Steps) + 1, Prose: "Confirm the defect named in the description no longer happens."})
+			sc.Steps = append(sc.Steps, storyStep{Number: len(sc.Steps) + 1, Prose: "Confirm the defect named in the description no longer happens."})
 		}
-		if err := writeScenario(sc); err != nil {
+		if err := writeStory(sc); err != nil {
 			return "", err
 		}
 		proposed = append(proposed, sc.Path)
 	}
 	if len(proposed) > 0 {
-		out.WriteString("\n## Proposed scenarios\n\n")
+		out.WriteString("\n## Proposed stories\n\n")
 		for index, path := range proposed {
 			out.WriteString(strconv.Itoa(index+1) + ". `" + path + "`\n")
 		}
-		out.WriteString("\nProse only. Keep, edit or drop them, then `nimon scenario resolve <path>` and `nimon scenario run <path> --mp4 --gif`.\n")
+		out.WriteString("\nProse only. Keep, edit or drop them, then `nimon story resolve <path>` and `nimon story run <path> --mp4 --gif`.\n")
 	}
 	if err := os.WriteFile(filepath.Join(dir, "surface.md"), []byte(out.String()), 0o644); err != nil {
 		return "", err
@@ -442,13 +442,13 @@ func prepareChange(ref string) (string, error) {
 
 var prCmd = &cobra.Command{
 	Use:     "pr",
-	Short:   "A pull request, a commit or a range: what it claims, the surface it changes and the scenarios that try it",
+	Short:   "A pull request, a commit or a range: what it claims, the surface it changes and the stories that try it",
 	GroupID: groupProject,
 }
 
 var prPrepareCmd = &cobra.Command{
 	Use:   "prepare <n|sha|from..to>",
-	Short: "Write context.md, surface.md, diff.patch and the proposed scenarios under " + projectDirName + "/pr/<key>/",
+	Short: "Write context.md, surface.md, diff.patch and the proposed stories under " + projectDirName + "/pr/<key>/",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		dir, err := prepareChange(args[0])
