@@ -27,6 +27,7 @@ Working name `nimon`, repo `nimling/nimonstrate`. This folder is the plan; the w
 19. Scraper craft with no model: a site model per host with page fingerprints, regions shared across pages written once, a css class census for buttons, fields, links and rows, and a stable selector per control; unchanged pages are skipped and model prompts carry only what differs.
 20. A cached diff per page and version tracking, and `prep`, the readiness scan: indexability, embedding, icons, manifest and metadata, scored. The landscape of comparable tools and what each teaches is [docs/landscape.md](docs/landscape.md).
 21. Reading back: `page show` gathers every stored file of a page, all of which carry `host`, `page`, `route` and `url` in their frontmatter. Stories per host, recorded by doing them and replayed with a video and their last result written back, on a timer with `--every`. Every action waits for the page to go still, and `pace` sets cursor and typing speed.
+22. Data collection with no model, as its own task or along the way with `explore`: tables, definition lists and repeated components, each a markdown file saying which page, region, component and selector it came from. Crawls follow single page app routes behind tab bar buttons. Scrapers and testers run with instant cursor and typing.
 
 ## Decisions
 

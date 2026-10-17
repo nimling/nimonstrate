@@ -2,6 +2,7 @@ import { type Box, HOST_ATTR, INTERACTIVE_ROLES, box, collapse, inViewport, name
 import { styles } from './styles'
 import { type Clause, type Expect, parseTags } from './tags'
 import { type Chart, chartPage } from './chart'
+import { collect } from './collect'
 
 export interface Options {
   cursorSize: number
@@ -586,6 +587,7 @@ const api = {
   hide,
   raise,
   chart,
+  collect,
 }
 
 export type Api = typeof api

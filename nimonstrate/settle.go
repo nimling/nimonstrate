@@ -64,17 +64,19 @@ func (s *Session) settleVisual(limit time.Duration) visualState {
 }
 
 type paceRequest struct {
-	Cursor string `json:"cursor,omitempty"`
-	Typing string `json:"typing,omitempty"`
-	Settle string `json:"settle,omitempty"`
-	Hold   string `json:"hold,omitempty"`
+	Instant string `json:"instant,omitempty"`
+	Cursor  string `json:"cursor,omitempty"`
+	Typing  string `json:"typing,omitempty"`
+	Settle  string `json:"settle,omitempty"`
+	Hold    string `json:"hold,omitempty"`
 }
 
 type paceReply struct {
-	Cursor float64 `json:"cursor"`
-	Typing string  `json:"typing"`
-	Settle string  `json:"settle"`
-	Hold   string  `json:"hold"`
+	Instant bool    `json:"instant"`
+	Cursor  float64 `json:"cursor"`
+	Typing  string  `json:"typing"`
+	Settle  string  `json:"settle"`
+	Hold    string  `json:"hold"`
 }
 
 var pace paceRequest
@@ -109,6 +111,15 @@ func init() {
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
+		switch request.Instant {
+		case "on", "true":
+			s.instant = true
+		case "off", "false":
+			s.instant = false
+		case "":
+		default:
+			return nil, rejected("--instant is on or off")
+		}
 		if request.Cursor != "" {
 			speed, err := strconv.ParseFloat(request.Cursor, 64)
 			if err != nil || speed <= 0 {
@@ -129,7 +140,7 @@ func init() {
 			}
 			*item.target = parsed
 		}
-		return paceReply{Cursor: s.speed, Typing: s.typing.String(), Settle: s.settleBy.String(), Hold: s.hold.String()}, nil
+		return paceReply{Instant: s.instant, Cursor: s.speed, Typing: s.typing.String(), Settle: s.settleBy.String(), Hold: s.hold.String()}, nil
 	}
 	ops["still"] = func(s *Session, payload json.RawMessage) (any, error) {
 		request, err := decode[paceRequest](payload)
@@ -147,10 +158,29 @@ func init() {
 		state := s.settleVisual(limit)
 		return map[string]any{"still": state.still(), "waited": time.Since(started).Round(time.Millisecond).String(), "state": state}, nil
 	}
+	paceCmd.Flags().StringVar(&pace.Instant, "instant", "", "on: the cursor jumps, text lands at once and recordings do not hold; off: natural motion")
 	paceCmd.Flags().StringVar(&pace.Cursor, "cursor", "", "cursor speed multiplier, 1 is natural, 0.5 slower, 2 faster")
 	paceCmd.Flags().StringVar(&pace.Typing, "typing", "", "delay between typed keys, such as 80ms")
 	paceCmd.Flags().StringVar(&pace.Settle, "settle", "", "the longest an action waits for the page to go still, 0 turns it off")
 	paceCmd.Flags().StringVar(&pace.Hold, "hold", "", "how long a recording holds on each settled result")
 	stillCmd.Flags().StringVar(&stillFor, "for", "", "the longest to wait, NIMON_SETTLE by default")
 	rootCmd.AddCommand(paceCmd, stillCmd)
+}
+
+var natural bool
+
+func instantFor(cmd *cobra.Command) func() {
+	if natural {
+		return func() {}
+	}
+	var before paceReply
+	if err := call("pace", paceRequest{}, &before); err != nil {
+		return func() {}
+	}
+	_ = call("pace", paceRequest{Instant: "on"}, nil)
+	return func() {
+		if !before.Instant {
+			_ = call("pace", paceRequest{Instant: "off"}, nil)
+		}
+	}
 }

@@ -51,7 +51,10 @@ func (s *Session) travel(distance float64) time.Duration {
 func (s *Session) moveTo(x float64, y float64, button input.MouseButton) error {
 	fromX, fromY := s.cursor()
 	distance := math.Hypot(x-fromX, y-fromY)
-	if distance < 1 {
+	s.mu.Lock()
+	instant := s.instant
+	s.mu.Unlock()
+	if distance < 1 || instant {
 		return s.mouse(input.MouseMoved, x, y, button, 0)
 	}
 	duration := s.travel(distance)
@@ -197,6 +200,16 @@ func (s *Session) typeText(target string, text string, delay time.Duration) erro
 		if _, err := s.click(target, input.Left, 1); err != nil {
 			return err
 		}
+	}
+	s.mu.Lock()
+	instant := s.instant
+	s.mu.Unlock()
+	if instant {
+		if err := input.InsertText(text).Do(s.executor()); err != nil {
+			return err
+		}
+		s.afterAction()
+		return nil
 	}
 	for _, r := range text {
 		ch := string(r)
@@ -390,6 +403,9 @@ func (s *Session) afterAction() {
 		s.recorder.redact(s)
 		s.mu.Lock()
 		hold := s.hold
+		if s.instant {
+			hold = 0
+		}
 		s.mu.Unlock()
 		time.Sleep(hold)
 	}

@@ -635,6 +635,7 @@ func init() {
 		&cobra.Group{ID: groupRecord, Title: "Recording:"},
 		&cobra.Group{ID: groupProject, Title: "Project:"},
 	)
+	rootCmd.PersistentFlags().BoolVar(&natural, "natural", false, "scrapers and testers keep natural cursor motion and typing instead of instant")
 	rootCmd.PersistentFlags().StringVar(&sessionFlag, "session", "", "the session name, defaults to one per repository, NIMON_SESSION")
 	cobra.OnInitialize(func() {
 		if sessionFlag == "" {

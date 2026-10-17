@@ -298,6 +298,7 @@ var chartSiteCmd = &cobra.Command{
 		if err := arrive(args); err != nil {
 			return err
 		}
+		defer instantFor(cmd)()
 		first, err := chartNow(cmd, false)
 		if err != nil {
 			return err
@@ -402,7 +403,30 @@ func crawl(cmd *cobra.Command, first chartOutput) ([]chartOutput, error) {
 			queue = append(queue, pending{route: link.Href, depth: depth})
 		}
 	}
+	enqueueButtons := func(depth int) {
+		var found []routeFound
+		if err := call("routes", nil, &found); err != nil {
+			return
+		}
+		for _, route := range found {
+			parsed, err := url.Parse(route.URL)
+			if err != nil {
+				continue
+			}
+			href := parsed.Path
+			if parsed.RawQuery != "" {
+				href += "?" + parsed.RawQuery
+			}
+			if seen[href] {
+				continue
+			}
+			seen[href] = true
+			queue = append(queue, pending{route: href, depth: depth})
+			cmd.Println(dim("found " + href + " behind the button " + strconv.Quote(route.Button)))
+		}
+	}
 	enqueue(first.Chart, 1)
+	enqueueButtons(1)
 	var out []chartOutput
 	for len(queue) > 0 && len(out)+1 < chartMax {
 		next := queue[0]
@@ -420,6 +444,7 @@ func crawl(cmd *cobra.Command, first chartOutput) ([]chartOutput, error) {
 		}
 		out = append(out, entry)
 		enqueue(entry.Chart, next.depth+1)
+		enqueueButtons(next.depth + 1)
 	}
 	return out, nil
 }

@@ -32,6 +32,9 @@ nimon
   features list|show|export [route|url]                          the feature files on record, per page or all, as one document with export
   review page|site [route|url] [--gif --no-shot --write]         tester mode: features plus one bug file per defect with evidence, and evaluation.md
   bugs list|show|export [route|url]                              the bug files on record, severity first
+  collect page|site [route|url]                                  tables, definition lists and repeated components as markdown with where each came from
+  data list|show|export [route|url]                              the collections on record
+  routes                                                         the urls behind the page's tab bar buttons
   page show|files [route|url]                                    everything stored about a page, as one document or a file list
   story start|stop|new|list|resolve|run|check                    repeatable flows per host, recorded by doing them
   pace [--cursor --typing --settle --hold]   still [--for]       cursor and typing speed, waiting for the page to go still

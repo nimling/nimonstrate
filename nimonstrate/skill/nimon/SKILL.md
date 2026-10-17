@@ -134,11 +134,20 @@ A story is a repeatable flow: frontmatter, then numbered prose steps, each with 
 ## Pace and settling
 
 ```
-pace [--cursor 0.5 --typing 80ms --settle 4s --hold 400ms]   bare, prints the session pace
+pace [--instant on|off --cursor 0.5 --typing 80ms --settle 4s --hold 400ms]   bare, prints the session pace
 still [--for 4s]                                             wait for the page to go still
 ```
 
-Every action waits, up to the settle limit, until no finite animation or transition runs, no `aria-busy`, progressbar, spinner, loader or skeleton shows, images and fonts have loaded and the layout holds for two looks; a recording then holds on the result. A story's `pace: cursor 0.5, typing 80ms` frontmatter sets it for its run.
+Every action waits, up to the settle limit, until no finite animation or transition runs, no `aria-busy`, progressbar, spinner, loader or skeleton shows, images and fonts have loaded and the layout holds for two looks; a recording then holds on the result. A story's `pace: cursor 0.5, typing 80ms` frontmatter sets it for its run. `pace --instant on` makes the cursor jump, text land at once and recordings skip the hold; settling still applies, because it is what makes a read correct. `explore`, `review`, `collect`, `prep`, `site learn` and `chart site` run instant by default and restore the pace after; `--natural` keeps the motion.
+
+## Data
+
+```
+collect page|site [route|url] [--depth --max --global]   the data a page shows, as one file per collection
+data list|show|export [route|url]                         the collections on record
+```
+
+`collect` extracts with no model: tables and ARIA grids, definition lists, and repeated components, three or more siblings with the same tag and class list whose items carry two or more values. Utility classes such as Tailwind's are ignored when naming; a field is named by its data attribute, its semantic class, or its tag, title, heading, time, link, image, text. A collection is `<store>/<host>/data/<route>/<name>.md` with frontmatter `data`, `kind` (table, list or pairs), `host`, `page`, `route`, `url`, `region`, `component`, `where` and `fields`, then a markdown table, one row per item, item n at `<where> > :nth-child(n)`. `explore` collects along the way unless `--no-data`, and a re-collect replaces the page's collections. `page show` includes them.
 
 ## Scraper craft
 

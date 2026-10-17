@@ -284,6 +284,7 @@ var siteLearnCmd = &cobra.Command{
 		if err := arrive(args); err != nil {
 			return err
 		}
+		defer instantFor(cmd)()
 		chartDepth, chartMax = exploreDepth, exploreMax
 		first, err := chartNow(cmd, false)
 		if err != nil {

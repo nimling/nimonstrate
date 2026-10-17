@@ -217,6 +217,7 @@ var (
 	exploreOut    string
 	exploreGlobal bool
 	exploreForce  bool
+	exploreNoData bool
 )
 
 var exploreCmd = &cobra.Command{
@@ -265,6 +266,7 @@ func explore(cmd *cobra.Command, args []string, site bool, describe bool) error 
 	if err := arrive(args); err != nil {
 		return err
 	}
+	defer instantFor(cmd)()
 	var status statusReply
 	if err := call("status", nil, &status); err != nil {
 		return err
@@ -327,6 +329,14 @@ func explore(cmd *cobra.Command, args []string, site bool, describe bool) error 
 		features, err := writeFeatures(dir, trimmed)
 		if err != nil {
 			return err
+		}
+		if !exploreNoData {
+			var found []collection
+			if err := call("collect", nil, &found); err == nil && len(found) > 0 {
+				if dataDir, err := storePath(exploreGlobal, page.Chart.URL, "data"); err == nil {
+					_, _ = writeCollections(dataDir, page.Chart, found)
+				}
+			}
 		}
 		if describe {
 			if err := describeFeatures(cmd, filepath.Join(dir, routeSlug(page.Chart.Route)), trimmed.markdown()+changeNote(change)); err != nil {
@@ -422,6 +432,7 @@ func init() {
 		sub.Flags().StringVar(&exploreOut, "out", "", "the folder for the feature files, default "+projectDirName+"/features in a project, else ~/"+projectDirName+"/features/<host>")
 		sub.Flags().BoolVar(&exploreGlobal, "global", false, "write under ~/"+projectDirName+"/<host> even inside a project")
 		sub.Flags().BoolVar(&exploreForce, "force", false, "visit a page again even when nothing changed since the last visit")
+		sub.Flags().BoolVar(&exploreNoData, "no-data", false, "do not collect the page's data along the way")
 	}
 	exploreCmd.AddCommand(explorePageCmd, exploreSiteCmd, exploreListCmd, exploreScanCmd)
 	rootCmd.AddCommand(exploreCmd)

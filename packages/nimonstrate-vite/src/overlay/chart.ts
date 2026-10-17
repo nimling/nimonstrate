@@ -334,8 +334,15 @@ export function stableSelector(el: Element): string {
   return ''
 }
 
+const UTILITY = /^(?:[a-z0-9]+:)*-?(?:m[trblxy]?|p[trblxy]?|text|bg|border|rounded|flex|grid|gap|space|w|h|size|min|max|font|leading|tracking|items|justify|self|place|col|row|order|shadow|opacity|z|top|left|right|bottom|inset|overflow|truncate|whitespace|break|cursor|transition|duration|ease|delay|animate|ring|outline|fill|stroke|object|aspect|block|inline|hidden|absolute|relative|fixed|sticky|static|container|sr|underline|uppercase|lowercase|capitalize|italic|antialiased|select|pointer|divide|backdrop|blur|from|via|to|translate|scale|rotate|origin|line|list|decoration|basis|grow|shrink|table|content|visible|invisible|dark|group|peer|prose|tabular|not|isolate|clear|float|columns|indent|align|resize|appearance|will|accent|caret|scroll|snap|touch|filter|drop|mix|sm|md|lg|xl|2xl)(?:-|$|\[|\/)/
+
+export function isUtility(c: string): boolean {
+  return UTILITY.test(c) || /[[\]:/]/.test(c)
+}
+
 export function classesOf(el: Element): string[] {
   return Array.from(el.classList)
+    .filter((c) => !isUtility(c))
     .filter((c) => !/^(is-|has-|js-|active|open|focus|hover|selected|disabled|hidden|visible)/.test(c) && !/\d{3,}|[0-9a-f]{6,}/.test(c) && !/^(svelte|css|sc|jsx|emotion|chakra|mui|styled)-/.test(c) && !/_[A-Za-z0-9]{5,}$/.test(c))
     .slice(0, 4)
 }

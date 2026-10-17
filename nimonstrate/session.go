@@ -37,6 +37,7 @@ type Session struct {
 	browser  string
 	mode     string
 	speed    float64
+	instant  bool
 	typing   time.Duration
 	settleBy time.Duration
 	hold     time.Duration
@@ -350,7 +351,12 @@ func (s *Session) close() {
 	_ = chromedp.Cancel(s.ctx)
 	s.cancel()
 	if s.launch.cmd != nil && s.launch.cmd.Process != nil {
+		pid := s.launch.cmd.Process.Pid
 		_ = s.launch.cmd.Process.Kill()
+		deadline := time.Now().Add(10 * time.Second)
+		for time.Now().Before(deadline) && alive(pid) {
+			time.Sleep(100 * time.Millisecond)
+		}
 	}
 }
 
