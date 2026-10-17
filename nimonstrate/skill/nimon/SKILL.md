@@ -98,6 +98,7 @@ explore page [route|url] [--out]            one file per feature of the page, na
 explore site [route|url] [--depth --max]    the same across every linked page
 explore list [route|url]                    the features as the DOM walk finds them, mechanical, no model
 explore scan [route|url] [--depth 0 --max 500]   every internal link as far as it goes, mechanical, no model: the scraper
+site show|learn|diff|selectors [url]        the learned model of a host, no model call
 features list [route|url]                   every feature on record, or those of one page
 features show <route|url>                   the feature files of one page in full: description, how to, notes
 features export [route|url] [--out <file>]  one markdown document of them all, or of one page
@@ -107,6 +108,10 @@ bugs list|show|export [route|url]           the bug files on record, severity fi
 ```
 
 A feature file sits under `<store>/<host>/features/<route>/<feature>.md`, where the store is the project's `.nimon` or, outside a project or with `--global`, `~/.nimon`. Recordings, shots and charts of the same host sit beside it, so everything a domain produced is one folder. Frontmatter: `feature`, `kind` (form, action, navigation, content, flow or state), `route`, `url`, `region` and `where`, a list of targets. Body: a paragraph on what it does, `## How to` with numbered steps naming the controls as labelled, `## Notes` when a state or a pitfall exists. `index.md` lists them all. `explore scan` is the no model scraper: it follows every same host link breadth first, skipping logout, delete and file links, with no depth limit, and writes the mechanical feature files of every page. `explore page` and `site` put the session in read mode, let the claude cli open menus, tabs and dialogs under that guard, rename and describe every feature and add the flows and states the DOM walk cannot see, then restore the mode. `features` reads the project store and every host store.
+
+## Scraper craft
+
+Every walk teaches a site model, `<store>/<host>/site.json`, with no model call: a fingerprint per page, the regions whose controls repeat across pages, a census of the css classes that mark buttons, fields, links and rows on that host, and a stable selector per named control, `data-testid`, id, aria label, name or href. `explore`, `review` and `chart site` use it: a region shared by more than one page is written once under `_shared` and left out of every model prompt; a page whose fingerprint is unchanged since the last visit is skipped, `--force` visits it anyway; a changed page tells the model which regions differ. `site show` prints the model, `site learn` walks and learns only, `site diff` says what changed on a page, `site selectors` lists the learned selectors; a feature's `where` carries the stable selector as `css=` beside the role target.
 
 `review` is the tester mode. It writes the features as `explore` does, then for every page: clears the logs, loads it, runs the mechanical checks, console errors, failed requests, controls without a name, images without alt text, unlabelled fields, sideways scrolling, a missing title, language or h1, each becoming a bug file with a clean screenshot as evidence; then the claude cli tests the page like a person in read mode, `--write` lifts it, confirms the mechanical bugs, adds the visual, functional, text and state defects it finds with steps, expected, actual and evidence, a png by default or a gif per bug with `--gif`, none with `--no-shot`. A bug file is `<store>/<host>/bugs/<route>/<bug>.md` with frontmatter `bug`, `severity`, `kind`, `route`, `url`, `where`, `evidence`; `evaluation.md` beside them is the page by page summary. `bugs list|show|export` reads them like `features`.
 

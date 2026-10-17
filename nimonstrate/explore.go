@@ -210,6 +210,7 @@ var (
 	exploreMax    int
 	exploreOut    string
 	exploreGlobal bool
+	exploreForce  bool
 )
 
 var exploreCmd = &cobra.Command{
@@ -286,19 +287,43 @@ func explore(cmd *cobra.Command, args []string, site bool, describe bool) error 
 		}
 		pages = append(pages, more...)
 	}
+	model, modelPath, err := loadSite(exploreGlobal, status.URL)
+	if err != nil {
+		return err
+	}
+	changes := map[string]pageChange{}
+	for _, page := range pages {
+		changes[page.Chart.Route] = model.learn(page.Chart)
+	}
+	if err := model.save(modelPath); err != nil {
+		return err
+	}
+	if err := writeShared(dir, model, pages); err != nil {
+		return err
+	}
 	var all []feature
 	var index strings.Builder
 	index.WriteString("# Features\n\n")
 	for _, page := range pages {
+		change := changes[page.Chart.Route]
+		if change.State == "unchanged" && !exploreForce {
+			if kept, err := readFeatures(filepath.Join(dir, routeSlug(page.Chart.Route)), page.Chart); err == nil && len(kept) > 0 {
+				all = append(all, kept...)
+				index.WriteString("## " + page.Chart.Title + " `" + page.Chart.Route + "`\n\nunchanged since the last visit, " + strconv.Itoa(len(kept)) + " features kept\n\n")
+				cmd.Println(filepath.Join(dir, routeSlug(page.Chart.Route)) + ": unchanged, kept")
+				continue
+			}
+		}
 		if err := call("go", navigateRequest{Target: page.Chart.URL}, nil); err != nil {
 			return err
 		}
-		features, err := writeFeatures(dir, page.Chart)
+		trimmed := model.trim(page.Chart)
+		features, err := writeFeatures(dir, trimmed)
 		if err != nil {
 			return err
 		}
 		if describe {
-			if err := describeFeatures(cmd, filepath.Join(dir, routeSlug(page.Chart.Route)), page.Markdown); err != nil {
+			if err := describeFeatures(cmd, filepath.Join(dir, routeSlug(page.Chart.Route)), trimmed.markdown()+changeNote(change)); err != nil {
 				return err
 			}
 			features, err = readFeatures(filepath.Join(dir, routeSlug(page.Chart.Route)), page.Chart)
@@ -389,8 +414,68 @@ func init() {
 	exploreScanCmd.Flags().IntVar(&exploreMax, "max", 500, "the most pages the walk visits")
 	for _, sub := range []*cobra.Command{explorePageCmd, exploreSiteCmd, exploreListCmd, exploreScanCmd} {
 		sub.Flags().StringVar(&exploreOut, "out", "", "the folder for the feature files, default "+projectDirName+"/features in a project, else ~/"+projectDirName+"/features/<host>")
-		sub.Flags().BoolVar(&exploreGlobal, "global", false, "write under ~/"+projectDirName+"/features/<host> even inside a project")
+		sub.Flags().BoolVar(&exploreGlobal, "global", false, "write under ~/"+projectDirName+"/<host> even inside a project")
+		sub.Flags().BoolVar(&exploreForce, "force", false, "visit a page again even when nothing changed since the last visit")
 	}
 	exploreCmd.AddCommand(explorePageCmd, exploreSiteCmd, exploreListCmd, exploreScanCmd)
 	rootCmd.AddCommand(exploreCmd)
+}
+
+func changeNote(change pageChange) string {
+	var out strings.Builder
+	if len(change.Shared) > 0 {
+		out.WriteString("\nRegions shared with other pages of this site are left out above and documented once under _shared: " + strings.Join(change.Shared, ", ") + ".\n")
+	}
+	switch change.State {
+	case "changed":
+		out.WriteString("\nSince the last visit these regions changed: " + strings.Join(change.Changed, ", ") + ". Everything else is as documented; spend your effort on what changed.\n")
+	case "unchanged":
+		out.WriteString("\nNothing changed since the last visit.\n")
+	}
+	return out.String()
+}
+
+func writeShared(dir string, model *siteModel, pages []chartOutput) error {
+	sharedDir := filepath.Join(dir, "_shared")
+	written := map[string]bool{}
+	for _, page := range pages {
+		for _, region := range page.Chart.Regions {
+			key := regionKey(region)
+			if !model.isShared(region) || written[key] {
+				continue
+			}
+			written[key] = true
+			if err := os.MkdirAll(sharedDir, 0o755); err != nil {
+				return err
+			}
+			entry := model.Shared[key]
+			name := region.Role
+			if region.Name != "" {
+				name += " " + region.Name
+			}
+			single := chart{Title: page.Chart.Title, URL: page.Chart.URL, Route: page.Chart.Route, Regions: []chartRegion{region}}
+			features := featuresOf(single)
+			var out strings.Builder
+			out.WriteString("---\nregion: " + yamlString(name) + "\nkind: shared\nselector: " + yamlString(region.Selector) + "\npages:\n")
+			for _, route := range entry.Pages {
+				out.WriteString("  - " + yamlString(route) + "\n")
+			}
+			out.WriteString("---\n\n")
+			out.WriteString("The " + name + " region appears on " + strconv.Itoa(len(entry.Pages)) + " pages of this site with the same controls.\n")
+			for _, f := range features {
+				out.WriteString("\n## " + f.Feature + "\n\n" + f.Description + "\n")
+				if len(f.Where) > 0 {
+					out.WriteString("\nWhere: " + strings.Join(f.Where, ", ") + "\n")
+				}
+			}
+			slug := slugify(name)
+			if slug == "recording" {
+				slug = region.Role
+			}
+			if err := os.WriteFile(filepath.Join(sharedDir, slug+"-"+region.Signature[:6]+".md"), []byte(out.String()), 0o644); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

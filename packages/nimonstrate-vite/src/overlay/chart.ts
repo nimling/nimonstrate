@@ -18,6 +18,8 @@ export interface ChartControl {
   name: string
   tag: string
   href: string | null
+  selector: string
+  classes: string[]
 }
 
 export interface ChartRegion {
@@ -27,6 +29,8 @@ export interface ChartRegion {
   controls: ChartControl[]
   forms: ChartForm[]
   words: number
+  signature: string
+  selector: string
 }
 
 export interface ChartLink {
@@ -60,6 +64,8 @@ export interface Chart {
   images: { alt: string; named: boolean }[]
   design: ChartDesign
   counts: Record<string, number>
+  fingerprint: string
+  census: Record<string, Record<string, number>>
 }
 
 const LANDMARKS: Record<string, string> = {
@@ -214,7 +220,7 @@ export function chartPage(controls: Element[]): Chart {
     const owner = landmarkOf(el, landmarks)
     let region = regions.get(owner)
     if (!region) {
-      region = { role: owner ? landmarkRole(owner) : 'page', name: owner ? regionName(owner) : '', headings: [], controls: [], forms: [], words: 0 }
+      region = { role: owner ? landmarkRole(owner) : 'page', name: owner ? regionName(owner) : '', headings: [], controls: [], forms: [], words: 0, signature: '', selector: owner ? stableSelector(owner) || owner.tagName.toLowerCase() : 'body' }
       regions.set(owner, region)
     }
     return region
@@ -233,7 +239,7 @@ export function chartPage(controls: Element[]): Chart {
     if (!visible(el)) continue
     const region = regionFor(el)
     const href = el instanceof HTMLAnchorElement ? el.getAttribute('href') : null
-    region.controls.push({ role: role(el), name: name(el), tag: el.tagName.toLowerCase(), href })
+    region.controls.push({ role: role(el), name: name(el), tag: el.tagName.toLowerCase(), href, selector: stableSelector(el), classes: classesOf(el) })
     if (el instanceof HTMLAnchorElement && href && !href.startsWith('#') && !href.startsWith('javascript:')) {
       let internal = false
       try {
@@ -268,6 +274,10 @@ export function chartPage(controls: Element[]): Chart {
     if (own) regionFor(el).words += own.split(' ').length
   }
   const images = all.filter((e) => e.tagName === 'IMG' && visible(e)).map((img) => ({ alt: collapse(img.getAttribute('alt')), named: !!collapse(img.getAttribute('alt')) }))
+  for (const region of regions.values()) {
+    region.signature = fnv(region.role + '|' + region.controls.map((c) => c.role + ':' + c.name).join(',') + '|' + region.forms.map((f) => f.fields.map((x) => x.label + ':' + x.type).join(',')).join(';'))
+  }
+  const fingerprint = fnv(Array.from(regions.values()).map((r) => r.signature).join('+') + '|' + headings.map((h) => h.level + h.text).join('/'))
   const meta = document.querySelector('meta[name="description"]')
   const counts: Record<string, number> = {
     headings: headings.length,
@@ -288,10 +298,69 @@ export function chartPage(controls: Element[]): Chart {
     images,
     design: design(all, controls),
     counts,
+    fingerprint,
+    census: census(controls, all),
   }
 }
 
 function wrap(el: Element): Element {
   const holder = { querySelectorAll: () => [el] } as unknown as Element
   return holder
+}
+
+export function fnv(text: string): string {
+  let h = 0x811c9dc5
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i)
+    h = Math.imul(h, 0x01000193) >>> 0
+  }
+  return h.toString(16).padStart(8, '0')
+}
+
+const TEST_ATTRS = ['data-testid', 'data-test', 'data-cy', 'data-qa', 'data-nim-name']
+
+export function stableSelector(el: Element): string {
+  for (const attr of TEST_ATTRS) {
+    const v = el.getAttribute(attr)
+    if (v) return `[${attr}="${v.replace(/"/g, '\\"')}"]`
+  }
+  if (el.id && !/\d{3,}|[0-9a-f]{8}-/.test(el.id)) return `#${CSS.escape(el.id)}`
+  const label = el.getAttribute('aria-label')
+  if (label) return `${el.tagName.toLowerCase()}[aria-label="${label.replace(/"/g, '\\"')}"]`
+  const name = el.getAttribute('name')
+  if (name && /^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(el.tagName)) return `${el.tagName.toLowerCase()}[name="${name}"]`
+  const href = el.getAttribute('href')
+  if (href && el.tagName === 'A' && !/^(#|javascript:)/.test(href)) return `a[href="${href.replace(/"/g, '\\"')}"]`
+  return ''
+}
+
+export function classesOf(el: Element): string[] {
+  return Array.from(el.classList)
+    .filter((c) => !/^(is-|has-|js-|active|open|focus|hover|selected|disabled|hidden|visible)/.test(c) && !/\d{3,}|[0-9a-f]{6,}/.test(c) && !/^(svelte|css|sc|jsx|emotion|chakra|mui|styled)-/.test(c) && !/_[A-Za-z0-9]{5,}$/.test(c))
+    .slice(0, 4)
+}
+
+export function census(controls: Element[], all: Element[]): Record<string, Record<string, number>> {
+  const out: Record<string, Record<string, number>> = { button: {}, field: {}, link: {}, item: {}, heading: {} }
+  const tally = (kind: string, el: Element) => {
+    for (const c of classesOf(el)) out[kind][c] = (out[kind][c] ?? 0) + 1
+  }
+  for (const el of controls) {
+    const tag = el.tagName.toLowerCase()
+    const r = el.getAttribute('role')
+    if (tag === 'button' || r === 'button' || (tag === 'input' && /^(button|submit)$/.test((el as HTMLInputElement).type))) tally('button', el)
+    else if (/^(input|select|textarea)$/.test(tag) || r === 'textbox' || r === 'combobox') tally('field', el)
+    else if (tag === 'a' || r === 'link') tally('link', el)
+  }
+  let items = 0
+  for (const el of all) {
+    const tag = el.tagName.toLowerCase()
+    if ((tag === 'li' || tag === 'tr' || tag === 'article') && items++ < 400) tally('item', el)
+    else if (/^h[1-6]$/.test(tag)) tally('heading', el)
+  }
+  for (const kind of Object.keys(out)) {
+    const sorted = Object.entries(out[kind]).sort((a, b) => b[1] - a[1]).slice(0, 8)
+    out[kind] = Object.fromEntries(sorted)
+  }
+  return out
 }

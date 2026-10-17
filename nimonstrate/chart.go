@@ -26,19 +26,23 @@ type chartForm struct {
 }
 
 type chartControl struct {
-	Role string `json:"role"`
-	Name string `json:"name"`
-	Tag  string `json:"tag"`
-	Href string `json:"href"`
+	Role     string   `json:"role"`
+	Name     string   `json:"name"`
+	Tag      string   `json:"tag"`
+	Href     string   `json:"href"`
+	Selector string   `json:"selector"`
+	Classes  []string `json:"classes"`
 }
 
 type chartRegion struct {
-	Role     string         `json:"role"`
-	Name     string         `json:"name"`
-	Headings []string       `json:"headings"`
-	Controls []chartControl `json:"controls"`
-	Forms    []chartForm    `json:"forms"`
-	Words    int            `json:"words"`
+	Role      string         `json:"role"`
+	Name      string         `json:"name"`
+	Headings  []string       `json:"headings"`
+	Controls  []chartControl `json:"controls"`
+	Forms     []chartForm    `json:"forms"`
+	Words     int            `json:"words"`
+	Signature string         `json:"signature"`
+	Selector  string         `json:"selector"`
 }
 
 type chartLink struct {
@@ -82,9 +86,11 @@ type chart struct {
 		Alt   string `json:"alt"`
 		Named bool   `json:"named"`
 	} `json:"images"`
-	Design chartDesign    `json:"design"`
-	Counts map[string]int `json:"counts"`
-	Route  string         `json:"route"`
+	Design      chartDesign               `json:"design"`
+	Counts      map[string]int            `json:"counts"`
+	Route       string                    `json:"route"`
+	Fingerprint string                    `json:"fingerprint"`
+	Census      map[string]map[string]int `json:"census"`
 }
 
 func (s *Session) chart() (chart, error) {
@@ -300,6 +306,16 @@ var chartSiteCmd = &cobra.Command{
 			return err
 		}
 		charts := append([]chartOutput{first}, more...)
+		model, modelPath, err := loadSite(false, first.Chart.URL)
+		if err != nil {
+			return err
+		}
+		for _, entry := range charts {
+			model.learn(entry.Chart)
+		}
+		if err := model.save(modelPath); err != nil {
+			return err
+		}
 		if jsonFlag {
 			return printValue(cmd.OutOrStdout(), charts)
 		}

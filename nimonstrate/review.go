@@ -231,6 +231,10 @@ func review(cmd *cobra.Command, args []string, site bool) error {
 	if err != nil {
 		return err
 	}
+	model, _, err := loadSite(reviewGlobal, status.URL)
+	if err != nil {
+		return err
+	}
 	var index strings.Builder
 	index.WriteString("# Evaluation\n\n")
 	total := 0
@@ -280,7 +284,7 @@ func review(cmd *cobra.Command, args []string, site bool) error {
 			guard = "The session is in write mode: you may fill forms and submit, but create nothing a person would have to clean up and delete nothing."
 		}
 		prompt := reviewPrompt
-		for _, value := range []string{guard, shot, filepath.Join(featuresRoot, routeSlug(entry.Chart.Route)), pageDir, evidence, entry.Markdown} {
+		for _, value := range []string{guard, shot, filepath.Join(featuresRoot, routeSlug(entry.Chart.Route)), pageDir, evidence, model.trim(entry.Chart).markdown() + changeNote(model.learn(entry.Chart))} {
 			prompt = strings.Replace(prompt, "%s", value, 1)
 		}
 		if _, err := runClaudePrint(cmd, prompt, []string{"Read", "Edit(" + pageDir + "/**)", "Bash(mv " + pageDir + "/*)", "Bash(nimon:*)"}, false); err != nil {

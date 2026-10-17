@@ -32,6 +32,7 @@ nimon
   features list|show|export [route|url]                          the feature files on record, per page or all, as one document with export
   review page|site [route|url] [--gif --no-shot --write]         tester mode: features plus one bug file per defect with evidence, and evaluation.md
   bugs list|show|export [route|url]                              the bug files on record, severity first
+  site show|learn|diff|selectors [url]                           the host model: fingerprints, shared regions, class census, selectors
   mode [read|write]                                              read refuses everything that changes state
   pr prepare <n|sha|from..to>                                    context.md, surface.md and proposed scenarios under .nimon/pr/<key>/
   config get [KEY|part] | put KEY=value... [--project] (alias set) | path
