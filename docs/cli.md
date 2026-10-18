@@ -34,6 +34,8 @@ nimon
   bugs list|show|export [route|url]                              the bug files on record, severity first
   collect page|site [route|url]                                  tables, definition lists and repeated components as markdown with where each came from
   data list|show|export [route|url]                              the collections on record
+  security page|site [route|url]                                  audit your own frontend: readable secrets, access-control risks, missing headers
+  security list|show|export [route|url]                           the findings on record, severity first
   routes                                                         the urls behind the page's tab bar buttons
   page show|files [route|url]                                    everything stored about a page, as one document or a file list
   story start|stop|new|list|resolve|run|check                    repeatable flows per host, recorded by doing them

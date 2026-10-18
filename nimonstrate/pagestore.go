@@ -110,7 +110,7 @@ func gatherPage(pageURL string) pageRecord {
 	record := pageRecord{Host: host, Route: route, URL: pageURL}
 	add := func(kind string, file string) {
 		head := frontmatter(file)
-		title := orDefault(head["feature"], orDefault(head["bug"], orDefault(head["data"], orDefault(head["story"], orDefault(head["region"], head["page"])))))
+		title := orDefault(head["feature"], orDefault(head["bug"], orDefault(head["data"], orDefault(head["finding"], orDefault(head["story"], orDefault(head["region"], head["page"]))))))
 		if head["severity"] != "" {
 			title = head["severity"] + ": " + title
 		}
@@ -144,6 +144,9 @@ func gatherPage(pageURL string) pageRecord {
 		}
 		for _, file := range mdFiles(filepath.Join(root, "data", slug)) {
 			add("data", file)
+		}
+		for _, file := range mdFiles(filepath.Join(root, "security", slug)) {
+			add("security", file)
 		}
 		if file := filepath.Join(root, "prep", slug+".md"); fileExists(file) {
 			add("prep", file)
@@ -227,7 +230,7 @@ var pageShowCmd = &cobra.Command{
 		}
 		out.WriteString("---\n\n# " + orDefault(record.Title, record.Route) + "\n")
 		count := 0
-		for _, kind := range []string{"feature", "shared", "data", "bug", "prep", "story", "chart", "recording"} {
+		for _, kind := range []string{"feature", "shared", "data", "security", "bug", "prep", "story", "chart", "recording"} {
 			if len(only) > 0 && !only[kind] {
 				continue
 			}

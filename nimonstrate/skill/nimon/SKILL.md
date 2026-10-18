@@ -149,6 +149,15 @@ data list|show|export [route|url]                         the collections on rec
 
 `collect` extracts with no model: tables and ARIA grids, definition lists, and repeated components, three or more siblings with the same tag and class list whose items carry two or more values. Utility classes such as Tailwind's are ignored when naming; a field is named by its data attribute, its semantic class, or its tag, title, heading, time, link, image, text. A collection is `<store>/<host>/data/<route>/<name>.md` with frontmatter `data`, `kind` (table, list or pairs), `host`, `page`, `route`, `url`, `region`, `component`, `where` and `fields`, then a markdown table, one row per item, item n at `<where> > :nth-child(n)`. `explore` collects along the way unless `--no-data`, and a re-collect replaces the page's collections. `page show` includes them.
 
+## Security
+
+```
+security page|site [route|url] [--depth --max --global]   audit the frontend, one file per finding
+security list|show|export [route|url]                     the findings on record, severity first
+```
+
+For auditing a site you own or are authorized to test, before an attacker does. It detects and reports, with no model and no exploitation: it never logs in as another user or replays a request with a swapped id. It flags secrets a script can read (JWTs, bearer tokens, API keys in `localStorage`, `sessionStorage`, JS-readable cookies, `window` globals and the DOM), access-control risks (object ids in links and forms, each with the verify step that only the server refusing the object is a control; privileged UI hidden only in the browser), missing response headers (CSP, HSTS, X-Frame-Options, nosniff) and `Set-Cookie` without HttpOnly, Secure or SameSite, and exposures (forms over http, source maps). A finding is `<store>/<host>/security/<route>/<name>.md` with frontmatter `finding`, `severity`, `area`, `host`, `page`, `route`, `url`, `where`, then What and Verify and fix; `index.md` ranks them. `explore --security` audits along the way. `page show` includes them.
+
 ## Scraper craft
 
 Every walk teaches a site model, `<store>/<host>/site.json`, with no model call: a fingerprint per page, the regions whose controls repeat across pages, a census of the css classes that mark buttons, fields, links and rows on that host, and a stable selector per named control, `data-testid`, id, aria label, name or href. `explore`, `review` and `chart site` use it: a region shared by more than one page is written once under `_shared` and left out of every model prompt; a page whose fingerprint is unchanged since the last visit is skipped, `--force` visits it anyway; a changed page tells the model which regions differ. `site show` prints the model, `site learn` walks and learns only, `site diff` says what changed on a page, regions and a line diff against the chart cached under `<host>/cache/`, `site selectors` lists the learned selectors; a feature's `where` carries the stable selector as `css=` beside the role target. A version label found in meta, a data attribute, a global or the footer is recorded per route in the model with the fingerprint it was seen with.

@@ -28,6 +28,7 @@ Working name `nimon`, repo `nimling/nimonstrate`. This folder is the plan; the w
 20. A cached diff per page and version tracking, and `prep`, the readiness scan: indexability, embedding, icons, manifest and metadata, scored. The landscape of comparable tools and what each teaches is [docs/landscape.md](docs/landscape.md).
 21. Reading back: `page show` gathers every stored file of a page, all of which carry `host`, `page`, `route` and `url` in their frontmatter. Stories per host, recorded by doing them and replayed with a video and their last result written back, on a timer with `--every`. Every action waits for the page to go still, and `pace` sets cursor and typing speed.
 22. Data collection with no model, as its own task or along the way with `explore`: tables, definition lists and repeated components, each a markdown file saying which page, region, component and selector it came from. Crawls follow single page app routes behind tab bar buttons. Scrapers and testers run with instant cursor and typing.
+23. A frontend security audit of a site you own, `security page|site`, detection only and no model: secrets a script can read, object ids to check for broken authorization, privileged UI gated only in the browser, missing headers and cookie flags, each a finding with a verify and fix step. It never impersonates a user or replays a request with a swapped id. `explore --security` runs it alongside the charting.
 
 ## Decisions
 

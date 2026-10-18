@@ -212,12 +212,13 @@ Do this, with Read, Edit and nimon only, writing only inside that folder:
 %s`
 
 var (
-	exploreDepth  int
-	exploreMax    int
-	exploreOut    string
-	exploreGlobal bool
-	exploreForce  bool
-	exploreNoData bool
+	exploreDepth    int
+	exploreMax      int
+	exploreOut      string
+	exploreGlobal   bool
+	exploreForce    bool
+	exploreNoData   bool
+	exploreSecurity bool
 )
 
 var exploreCmd = &cobra.Command{
@@ -338,6 +339,13 @@ func explore(cmd *cobra.Command, args []string, site bool, describe bool) error 
 				}
 			}
 		}
+		if exploreSecurity {
+			if findings := auditViaCall(page.Chart); len(findings) > 0 {
+				if secDir, err := storePath(exploreGlobal, page.Chart.URL, "security"); err == nil {
+					_, _ = writeFindings(secDir, page.Chart, findings)
+				}
+			}
+		}
 		if describe {
 			if err := describeFeatures(cmd, filepath.Join(dir, routeSlug(page.Chart.Route)), trimmed.markdown()+changeNote(change)); err != nil {
 				return err
@@ -433,6 +441,7 @@ func init() {
 		sub.Flags().BoolVar(&exploreGlobal, "global", false, "write under ~/"+projectDirName+"/<host> even inside a project")
 		sub.Flags().BoolVar(&exploreForce, "force", false, "visit a page again even when nothing changed since the last visit")
 		sub.Flags().BoolVar(&exploreNoData, "no-data", false, "do not collect the page's data along the way")
+		sub.Flags().BoolVar(&exploreSecurity, "security", false, "audit each page's frontend security along the way, into <store>/<host>/security")
 	}
 	exploreCmd.AddCommand(explorePageCmd, exploreSiteCmd, exploreListCmd, exploreScanCmd)
 	rootCmd.AddCommand(exploreCmd)

@@ -3,6 +3,7 @@ import { styles } from './styles'
 import { type Clause, type Expect, parseTags } from './tags'
 import { type Chart, chartPage } from './chart'
 import { collect } from './collect'
+import { audit } from './audit'
 
 export interface Options {
   cursorSize: number
@@ -588,6 +589,7 @@ const api = {
   raise,
   chart,
   collect,
+  audit,
 }
 
 export type Api = typeof api
