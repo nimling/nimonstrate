@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" role="img" aria-label="nimon">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#9690ff"/>
+      <stop offset="1" stop-color="#6966da"/>
+    </linearGradient>
+    <radialGradient id="spot" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#9690ff" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#9690ff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect x="20" y="30" width="160" height="140" rx="20" fill="#1d1d33"/>
+  <rect x="20" y="30" width="160" height="140" rx="20" fill="none" stroke="url(#g)" stroke-width="4"/>
+  <line x1="20" y1="62" x2="180" y2="62" stroke="url(#g)" stroke-width="3"/>
+  <circle cx="34" cy="46" r="4" fill="#6966da"/>
+  <circle cx="48" cy="46" r="4" fill="#6966da" opacity="0.6"/>
+  <circle cx="62" cy="46" r="4" fill="#6966da" opacity="0.4"/>
+  <circle cx="120" cy="120" r="46" fill="url(#spot)"/>
+  <circle cx="120" cy="120" r="30" fill="none" stroke="url(#g)" stroke-width="3" stroke-dasharray="6 7"/>
+  <path d="M96 96 L128 112 L113 117 L124 139 L116 143 L105 121 L94 131 Z" fill="url(#g)"/>
+</svg>

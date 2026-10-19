@@ -1,113 +1,121 @@
-# nimon
+<div align="center">
+  <img src="./logo.svg" alt="nimon" width="200" height="200" />
 
-**Drive a real browser through a feature, and keep what you find.** `nimon` opens a real browser on your machine, walks a page or a whole site with a drawn cursor and keyboard, and writes down what it sees: the features, the data, the design, the security weaknesses, and a recording. One Go binary, no Node or Python to run it, and every model-driven step goes through the `claude` cli so no API key lives in the tool.
+  <h1>nimon</h1>
 
-It is a scraper, a UI tester, a demo recorder, a page prepper and a frontend security auditor in one, and it stores everything per domain as markdown you can read, diff and recreate from.
+  <span><i>Drive a real browser through a feature, and keep what you find: features, data, design, security and a recording, stored per domain as markdown.</i></span>
 
-```
-nimon open https://example.com/
-nimon explore site https://example.com/      # one markdown file per feature, with a how-to
-nimon collect site                           # tables, lists and readable text as data
-nimon review site                            # bugs, each with steps and a screenshot or gif
-nimon security site https://example.com/     # frontend audit of a site you own
-nimon design system https://example.com/     # a DESIGN.md read from the live styles
-nimon report https://example.com/            # one document of it all, with a regression diff
-```
+  <p>
 
-## Install
+[![Check](https://github.com/nimling/nimonstrate/actions/workflows/check.yml/badge.svg)](https://github.com/nimling/nimonstrate/actions/workflows/check.yml)
 
-Needs Go, `ffmpeg`, a Chromium browser, and the `claude` cli for the model-driven commands. `pnpm` builds the overlay.
+  </p>
+</div>
 
-```
+<div align="center">
+
+[About](#about) · [Features](#features) · [Installation](#installation) · [Usage](#usage) · [Examples](#examples)
+
+</div>
+
+## About
+
+`nimon` opens a real browser on your machine, walks a page or a whole site with a drawn cursor and keyboard, and writes down what it sees as readable markdown: the features, the data, the design system, the frontend security weaknesses, and a recording. It is a scraper, a UI tester, a demo recorder, a page prepper and a security auditor in one binary.
+
+It is different from the browser-agent and scraping tools it sits beside in three ways: it is a single Go binary with no Node or Python runtime to drive it, every model-driven step goes through the `claude` cli so no API key is stored in the tool, and everything it finds is stored per domain under `<store>/<host>/` with frontmatter naming the host, page and route, so a feature, a bug or a component can be recreated in another project from the file alone. The repository's [docs/](docs/) carry the full cli reference, the overlay contract, the story and vite-plugin formats, [docs/landscape.md](docs/landscape.md) comparing it to other tools, and [docs/plan.md](docs/plan.md), the original build plan.
+
+## Features
+
+1. **Charts a whole site into feature files**. `explore` walks every same-origin link and single-page-app route and writes one markdown file per capability, with a stable selector and a how-to, so a page's functionality is captured without a model where it can be and described by one where it helps.
+
+2. **Collects data and describes the design**. `collect` pulls tables, lists and readable text with the component and selector each came from; `design` reads the live computed styles into a `DESIGN.md` and saves clipped element images with their tokens, the reverse of building a design system.
+
+3. **Audits a frontend you own**. `security` detects readable secrets, access-control risks, missing headers and weak cookies, each with a verify-and-fix step, without exploiting anything; `security noauth` flags unauthenticated endpoints behind an explicit `--authorized`.
+
+4. **Records with a drawn cursor and real intent**. Clicks and keys are trusted events so hover and focus states fire, the OS pointer never moves, zoom and spotlight are applied when the video is composed so coordinates stay exact, and captions become chapter markers in the mp4.
+
+5. **Learns each host and only re-reads what changed**. A per-host model keeps page fingerprints, shared regions, a css class census and learned selectors, so shared chrome is written once, unchanged pages are skipped, and `report` names what is new or gone since the last run.
+
+6. **Attaches, or launches your default browser**. `attach <url>` drives a tab you already have open; otherwise it launches the machine's default browser, or the first Chromium one, on its own profile, and routes any triggered download into the store instead of a native save dialog.
+
+## Installation
+
+Clone and build. `just build` builds the embedded overlay with pnpm, compiles the Go binary and puts `nimon` on your `PATH`; `nimon plugin install` registers the Claude Code plugin with its two skills and the mcp server.
+
+```sh
 git clone git@github.com:nimling/nimonstrate.git
 cd nimonstrate
-just build && just install        # builds the overlay, the binary, puts nimon on your PATH
-nimon plugin install              # installs the Claude Code plugin: the skills and the mcp server
-nimon doctor                      # checks the browser, ffmpeg, claude, gh and the config
+just build && just install
+nimon plugin install
+nimon doctor
 ```
 
-`nimon doctor` tells you what is missing and how to get it.
+### Requirements
 
-## How it works
+1. **Go 1.26+** and a **Chromium browser** (Brave, Chrome, Edge, Arc or Chromium).
+2. **ffmpeg** for composing mp4 and gif recordings.
+3. **pnpm** to build the overlay package.
+4. The **`claude` cli** for the model-driven commands (`auto`, and the describe passes in `explore`, `review` and `chart`); it carries the login, so no API key lives in `nimon`.
 
-`nimon open` launches the machine's default browser (or the first Chromium one, or `NIMON_BROWSER`) on its own profile, with a session daemon behind it. Every other command is a thin client of that daemon, so the browser stays open across commands. `nimon attach <url>` finds a tab you already have open and drives that one instead, when it exposes a DevTools port.
+`nimon doctor` reports which of these are present and how to get the rest.
 
-The cursor is drawn by an overlay injected into an isolated world; the OS pointer never moves. Clicks and keys are trusted events, so hover and focus states fire. Zoom and spotlight dimming are illustrated for recordings and applied when the video is composed, so coordinates stay exact.
+## Usage
 
-Targets resolve in a fixed order: a `data-nim` handle, a role and name, a label, visible text, a css selector, a numbered mark from the last `look`, or raw coordinates. `nimon run` batches many commands into one call so an agent does a whole step at once.
+Open a browser, walk a site, and read back what was found. Every command is a thin client of the session daemon `open` starts, so the browser stays open across commands.
 
-## What it produces
-
-Everything a page produces is stored per host under `<store>/<host>/`, where the store is the project's `.nimon` folder or `~/.nimon` outside a project:
-
-| Folder | Written by | What it holds |
-|---|---|---|
-| `features/` | `explore` | one markdown file per capability, frontmatter for where it is and what it does, with a how-to |
-| `data/` | `collect` | tables, lists, definition lists and readable text, with the component and selector each came from |
-| `security/` | `security` | findings: readable secrets, access-control risks, missing headers, each with a verify-and-fix step |
-| `bugs/` | `review` | defects with steps, expected, actual, and a screenshot or gif |
-| `design/`, `DESIGN.md` | `design` | element images with computed tokens, and the host's design system in the impeccable format |
-| `prep/` | `prep` | a readiness score: search, embed, app and accessibility |
-| `stories/` | `story` | repeatable flows, recorded by doing them, replayed with a video |
-| `recordings/` | `record` | frames, timeline, mp4 and gif with chapter markers |
-| `downloads/` | export triggers | files a page downloads, saved automatically with a source sidecar |
-| `report.md` | `report` | one document of it all, with what changed since the last run |
-
-Every file opens with frontmatter naming `host`, `page`, `route` and `url`, so any one of them says which site and page it belongs to, and can be used to recreate the thing elsewhere.
-
-## The command surface
-
-- **Session**: `open`, `attach`, `browsers`, `status`, `close`, `service`, `resize`, `pace`, `still`, `mode`, `login`
-- **Drive**: `go`, `click`, `move`, `drag`, `scroll`, `type`, `press`, `select`, `upload`, `wait`, `expect`, `dialog`, `run`, `download`
-- **See**: `look`, `shot`, `inspect`
-- **Illustrate and record**: `caption`, `focus`, `zoom`, `overlay`, `record`
-- **Chart and describe**: `chart`, `explore`, `collect`, `prep`, `design`, `report`
-- **Test**: `story`, `tests`, `pr prepare`, `auto`
-- **Audit your own app**: `security`, with `security noauth` behind `--authorized`
-- **Model**: `site` (the learned host model), `page` (everything stored about a page)
-- **Tooling**: `doctor`, `skill`, `plugin`, `mcp`, `completion`, `version`, `config`
-
-`nimon help` prints the full manual. `--json` on any command prints json; `--no-banner`, `--no-color` and `--verbose` do what they say.
-
-## Scraper craft
-
-Every walk learns a site model, `<host>/site.json`, with no model call: a fingerprint per page, the regions whose controls repeat across pages, a census of the css classes that mark buttons, fields, links and rows, and a stable selector per named control. A region shared across pages is written once; a page unchanged since the last visit is skipped; a changed page tells the model only what differs. `explore`, `review`, `collect`, `prep` and `security` run with an instant cursor by default for speed; `--natural` keeps the motion. Waiting for the page to go still stays on, because it is what makes a read correct.
-
-## Security auditing
-
-`nimon security` audits the frontend of a site you own or are authorized to test, before an attacker does. It detects and reports, it does not exploit: it never logs in as another user or replays a request with a swapped id. It flags secrets a script can read, object ids to verify for broken authorization, privileged UI gated only in the browser, missing response headers and weak cookie flags, and exposures like source maps and forms over http. `security noauth`, behind `--authorized`, refetches the captured API calls with no credentials to flag unauthenticated endpoints; it still touches no other user's data. To test authorization between two accounts, `login` as one, note an object's id, `login` as the other, and request it by hand.
-
-## Model-driven work
-
-`auto "<goal>"` hands the goal to the `claude` cli with the `nimon` skill and lets it drive the session until it answers DONE or BLOCKED. `explore`, `review` and `chart describe` call the `claude` cli to name and describe what the DOM walk found. The cli is a dependency; it carries the login, so no API key is stored in `nimon`.
-
-## Architecture
-
-- **The Go binary** is the whole agent surface: the cli, the session daemon over a unix socket, the chromedp driver, the recorder and compositor, and the mcp server. `nimonstrate/` holds it.
-- **The overlay and Vite plugin** are one npm package, `@nimling/nimonstrate-vite`, in `packages/nimonstrate-vite/`. The overlay is built to an IIFE the Go binary embeds; the plugin adds `data-nim` test tags, a clickable index and a manifest to a Vue or Svelte project.
-- **The plugin** installs both skills, `nimon` and `nimon-pr`, and the mcp server, so Claude Code drives every command as a tool.
-
-See [docs/](docs/) for the cli reference, the overlay contract, the story and vite-plugin formats, and [docs/landscape.md](docs/landscape.md) for how nimon compares to the other browser-agent and scraping tools. [docs/plan.md](docs/plan.md) is the original build plan.
-
-## Configuration
-
-Every setting is a `NIMON_` variable, resolved flag first, then the environment, then `<repo>/.nimon/config.env`, then `~/.nimon/config.env`, then the default.
-
-```
-nimon config get                 every setting and its layer
-nimon config get cursor          one part
-nimon config put KEY=value       write the installed config
-nimon config put --project KEY=value   write the committed project config
+```sh
+nimon open https://example.com/               # launch or attach, go to the route
+nimon explore site https://example.com/       # one markdown file per feature, with a how-to
+nimon collect site                            # tables, lists and readable text as data
+nimon design system https://example.com/      # a DESIGN.md read from the live styles
+nimon report https://example.com/             # one document of it all, with a regression diff
 ```
 
-A key ending in `_SECRET`, `_TOKEN`, `_KEY` or `_PASSWORD` is refused in the project file.
+Batch a whole step into one call with `run`, and target elements by handle, role, text, label, css, a numbered `look` mark or coordinates:
 
-## Development
-
+```sh
+nimon run 'caption "Apply the coupon"' \
+          'type label="Coupon" SUMMER25' \
+          'click role=button[name="Apply"]' \
+          'expect css=#out text:"Discount applied"'
 ```
-just check       # the gate: fmt, vet, the overlay type check and tests, the Go tests
-just build       # build the overlay and the binary
-just install     # build and put nimon on your PATH
-```
 
-The overlay has a vitest suite; the Go side has unit tests for the config layering, the resolver grammar, the site model and the security checks. CI runs the gate and a headless smoke on Linux.
+Everything lands under `<store>/<host>/`, where the store is the project's `.nimon` folder or `~/.nimon` outside a project: `features/`, `data/`, `design/`, `security/`, `bugs/`, `prep/`, `stories/`, `recordings/`, `downloads/` and `report.md`. `nimon help` prints the full manual; `nimon page show <url>` gathers everything stored about one page.
+
+### Technologies
+
+`nimon` is one Go binary that drives the browser over the DevTools protocol, plus one npm package carrying the overlay it embeds and a Vite plugin.
+
+1. **Go** with **Cobra**. The whole agent surface: the cli, the session daemon over a unix socket, the recorder and compositor, and the mcp server. [docs](https://cobra.dev/)
+
+2. **chromedp** and **cdproto**. Drives any Chromium browser over the Chrome DevTools Protocol, no external driver, so `nimon` launches or attaches to a real browser directly. [docs](https://pkg.go.dev/github.com/chromedp/chromedp)
+
+3. **TypeScript** and **Vite**. The overlay, built to a single IIFE the Go binary embeds with `go:embed`, and the `@nimling/nimonstrate-vite` plugin that adds `data-nim` tags, a clickable index and a manifest to a Vue or Svelte project. [docs](https://vite.dev/)
+
+4. **ffmpeg**. Composes the screencast frames into mp4 and gif, applies the camera zoom and redaction, and writes chapter markers. [docs](https://ffmpeg.org/documentation.html)
+
+5. **The Anthropic `claude` cli**. Runs the model-driven passes, so the describe, review and `auto` steps need no API key in the tool. [docs](https://docs.claude.com/en/docs/claude-code/overview)
+
+## Examples
+
+1. **Document and audit a logged-in app.** `attach` or `open` the page, then run the full pass. Features, data, design, a security audit and a report land under `~/.nimon/<host>/`, and any export the app triggers is saved into `downloads/`.
+
+   ```sh
+   nimon open https://dash.example.com/
+   nimon explore site --security --design
+   nimon collect site
+   nimon security site
+   nimon report
+   ```
+
+2. **Record a repeatable flow as a story.** `story start` journals the commands you run and each caption starts a step; `story stop` writes the story, and `story run` replays it with a video and writes the result back.
+
+   ```sh
+   nimon story start apply-coupon --gif
+   nimon run 'caption "Enter the coupon"' 'type label="Coupon" SUMMER25'
+   nimon run 'caption "Apply it" ' 'click role=button[name="Apply"]'
+   nimon story stop
+   nimon story run apply-coupon --every 30m
+   ```
+
+Each stored file carries `host`, `page`, `route` and `url` frontmatter, so a feature file, a bug with its screenshot, or a captured element with its design tokens can be read and recreated in another project. The cli reference is in [docs/cli.md](docs/cli.md) and the comparison to other browser-agent and scraping tools is in [docs/landscape.md](docs/landscape.md).
