@@ -58,8 +58,10 @@ type dialogRequest struct {
 }
 
 type shotRequest struct {
-	File  string `json:"file,omitempty"`
-	Clean bool   `json:"clean,omitempty"`
+	File   string `json:"file,omitempty"`
+	Clean  bool   `json:"clean,omitempty"`
+	Target string `json:"target,omitempty"`
+	Pad    int    `json:"pad,omitempty"`
 }
 
 func mouseButton(name string) (input.MouseButton, error) {
@@ -208,6 +210,9 @@ func init() {
 		if err != nil {
 			return nil, err
 		}
+		if request.Target != "" {
+			return s.shotTarget(request)
+		}
 		path, err := s.screenshot(request.File, request.Clean)
 		return map[string]string{"path": path}, err
 	}
@@ -309,6 +314,8 @@ var (
 	captionFor    string
 	lookClean     bool
 	shotClean     bool
+	shotFile      string
+	shotPad       int
 	dialogDismiss bool
 	dialogText    string
 	testsRoute    string
@@ -548,17 +555,17 @@ func look(cmd *cobra.Command, marks bool) error {
 }
 
 var shotCmd = &cobra.Command{
-	Use:     "shot [file]",
-	Short:   "A png screenshot, to a file or under .nimon/shots",
+	Use:     "shot [target] [--file --pad --clean]",
+	Short:   "A png screenshot: the whole page, or clipped to a target element when one is given",
 	GroupID: groupBrowser,
 	Args:    cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		file := ""
+		request := shotRequest{File: shotFile, Clean: shotClean, Pad: shotPad}
 		if len(args) == 1 {
-			file = args[0]
+			request.Target = args[0]
 		}
 		var reply map[string]string
-		if err := call("shot", shotRequest{File: file, Clean: shotClean}, &reply); err != nil {
+		if err := call("shot", request, &reply); err != nil {
 			return err
 		}
 		if jsonFlag {
@@ -665,6 +672,8 @@ func init() {
 	clickCmd.Flags().BoolVar(&clickDouble, "double", false, "double click")
 	clickCmd.Flags().BoolVar(&clickRight, "right", false, "right click")
 	shotCmd.Flags().BoolVar(&shotClean, "clean", false, "hide the overlay in the screenshot")
+	shotCmd.Flags().StringVar(&shotFile, "file", "", "write the png to this path instead of .nimon/<host>/shots")
+	shotCmd.Flags().IntVar(&shotPad, "pad", 0, "pixels of padding around the target element")
 	dialogCmd.Flags().BoolVar(&dialogDismiss, "dismiss", false, "cancel the dialog instead of accepting it")
 	dialogCmd.Flags().StringVar(&dialogText, "text", "", "the text to answer a prompt with")
 	testsListCmd.Flags().StringVar(&testsRoute, "route", "", "open this route first")

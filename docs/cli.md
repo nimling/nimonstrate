@@ -20,7 +20,8 @@ nimon
   zoom <target|x,y,w,h> [--scale --duration] | zoom reset
   caption <text> [--for]   overlay keys|cursor|all on|off
   look | look marks [--clean]                                    the clickables as text, marks adds a numbered screenshot
-  shot [file]   inspect console|network|a11y|clear
+  shot [target] [--file --pad --clean]                            a png: the page, or clipped to one element when a target is given
+  inspect console|network|a11y|clear
   run <command>... | -                                           several commands in one call, stops at the first failure
   auto "<goal>" [--max-steps --model --record]                   the claude cli drives the session with the nimon skill
   tests list [--route --file] | tests run <id...>                data-nim tags

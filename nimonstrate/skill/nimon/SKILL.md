@@ -60,7 +60,7 @@ type [target] <text>                     press <keys>            Enter, Tab, Esc
 select <target> <value>                  upload <target> <file>...                    dialog [text] [--dismiss]
 wait [target] | --text <t> | --url <part> | --gone <target> | --idle    [--timeout 10s]
 expect <target> visible|hidden|text:<str>|value:<str>|url:<str>|count<op><n>
-look | look marks [--clean]            shot [file]             inspect console|network|a11y
+look | look marks [--clean]            shot [target] [--pad --clean]   inspect console|network|a11y
 caption <text> [--for 2s]                focus <target|off>      zoom <target|x,y,w,h|reset>      overlay keys|cursor|all on|off
 run <command>... | -                     the batch; - reads lines from stdin
 ```

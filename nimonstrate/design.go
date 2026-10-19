@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/chromedp/cdproto/page"
 	"github.com/spf13/cobra"
@@ -159,6 +160,46 @@ func captureDesignFor(filePath string, target string) {
 
 func callShotClip(b box, file string) error {
 	return call("shotclip", map[string]any{"box": b, "file": file}, nil)
+}
+
+func (s *Session) shotTarget(request shotRequest) (map[string]string, error) {
+	found, err := s.resolve(request.Target)
+	if err != nil {
+		return nil, err
+	}
+	b := found.Box
+	if request.Pad > 0 {
+		pad := float64(request.Pad)
+		b = box{X: b.X - pad, Y: b.Y - pad, W: b.W + 2*pad, H: b.H + 2*pad}
+		if b.X < 0 {
+			b.X = 0
+		}
+		if b.Y < 0 {
+			b.Y = 0
+		}
+	}
+	file := request.File
+	if file == "" {
+		dir, err := s.store("shots")
+		if err != nil {
+			return nil, err
+		}
+		name := slugify(request.Target)
+		if len(name) > 50 {
+			name = name[:50]
+		}
+		file = filepath.Join(dir, name+"-"+time.Now().Format("150405")+".png")
+	} else if !filepath.IsAbs(file) {
+		file = filepath.Join(workDir(), file)
+	}
+	if request.Clean {
+		_, _ = s.overlay("hide", true)
+		defer func() { _, _ = s.overlay("hide", false) }()
+	}
+	if err := s.shotClip(b, file); err != nil {
+		return nil, err
+	}
+	return map[string]string{"path": file, "box": ftoa(b.W) + "x" + ftoa(b.H)}, nil
 }
 
 var designCmd = &cobra.Command{
