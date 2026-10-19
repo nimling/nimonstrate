@@ -136,9 +136,21 @@ A story is a repeatable flow: frontmatter, then numbered prose steps, each with 
 ```
 pace [--instant on|off --cursor 0.5 --typing 80ms --settle 4s --hold 400ms]   bare, prints the session pace
 still [--for 4s]                                             wait for the page to go still
+resize <WxH|mobile|tablet|desktop|wide>                     set the viewport so the page relayouts
+login --pass-env VAR [--user --user-env --user-field --pass-field --submit]   sign in a test account
 ```
 
 Every action waits, up to the settle limit, until no finite animation or transition runs, no `aria-busy`, progressbar, spinner, loader or skeleton shows, images and fonts have loaded and the layout holds for two looks; a recording then holds on the result. A story's `pace: cursor 0.5, typing 80ms` frontmatter sets it for its run. `pace --instant on` makes the cursor jump, text land at once and recordings skip the hold; settling still applies, because it is what makes a read correct. `explore`, `review`, `collect`, `prep`, `site learn` and `chart site` run instant by default and restore the pace after; `--natural` keeps the motion.
+
+`resize` relayouts the page at a size or a named viewport; `prep --viewport mobile,tablet,desktop` scores each and writes one file per size, which catches overflow and layout bugs that only show narrow. `login` fills a username and password form and submits, for signing a test account into your own app; the password is read from the environment variable `--pass-env` names, sent over the local session socket, never on the command line or stored, so two accounts can be driven to test authorization by hand.
+
+## Report
+
+```
+report [url]   one document of everything on record for the host, with a regression diff
+```
+
+`report` gathers the features, data, prep, security and bugs of a host into `<store>/<host>/report.md`. A finding that recurs on every page, a missing header say, is rolled up to one site-level line instead of repeating per route. It keeps a snapshot each run, so the next report names what is new and what is gone since the last one, which makes it a regression gate after a deploy.
 
 ## Data
 
@@ -154,9 +166,12 @@ data list|show|export [route|url]                         the collections on rec
 ```
 security page|site [route|url] [--depth --max --global]   audit the frontend, one file per finding
 security list|show|export [route|url]                     the findings on record, severity first
+security noauth [--authorized]                            refetch the seen API calls with no credentials
 ```
 
-For auditing a site you own or are authorized to test, before an attacker does. It detects and reports, with no model and no exploitation: it never logs in as another user or replays a request with a swapped id. It flags secrets a script can read (JWTs, bearer tokens, API keys in `localStorage`, `sessionStorage`, JS-readable cookies, `window` globals and the DOM), access-control risks (object ids in links and forms, each with the verify step that only the server refusing the object is a control; privileged UI hidden only in the browser), missing response headers (CSP, HSTS, X-Frame-Options, nosniff) and `Set-Cookie` without HttpOnly, Secure or SameSite, and exposures (forms over http, source maps). A finding is `<store>/<host>/security/<route>/<name>.md` with frontmatter `finding`, `severity`, `area`, `host`, `page`, `route`, `url`, `where`, then What and Verify and fix; `index.md` ranks them. `explore --security` audits along the way. `page show` includes them.
+For auditing a site you own or are authorized to test, before an attacker does. It detects and reports, with no model: it never logs in as another user or replays a request with a swapped id. It flags secrets a script can read (JWTs, bearer tokens, API keys in `localStorage`, `sessionStorage`, JS-readable cookies, `window` globals and the DOM), access-control risks (object ids in links and forms, each with the verify step that only the server refusing the object is a control; privileged UI hidden only in the browser), missing response headers (CSP, HSTS, X-Frame-Options, nosniff) and `Set-Cookie` without HttpOnly, Secure or SameSite, and exposures (forms over http, source maps). A finding is `<store>/<host>/security/<route>/<name>.md` with frontmatter `finding`, `severity`, `area`, `host`, `page`, `route`, `url`, `where`, then What and Verify and fix; `index.md` ranks them. `explore --security` audits along the way. `page show` includes them.
+
+`security noauth` is the one active check, gated behind `--authorized`: it refetches each same-origin API call the session has captured with every credential omitted, and reports any that still return data, which means the endpoint is not behind authentication. It never swaps an id and never reads another user's object. To test authorization between two accounts, `login` as one, note an object's id, `login` as the other, and request that id by hand.
 
 ## Scraper craft
 

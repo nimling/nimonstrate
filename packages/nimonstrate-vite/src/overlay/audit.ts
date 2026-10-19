@@ -42,7 +42,7 @@ function storage(kind: string, store: Storage | null): Signal[] {
 
 function globals(): Signal[] {
   const out: Signal[] = []
-  const skip = new Set(['window', 'self', 'document', 'location', 'navigator', 'top', 'parent', 'frames'])
+  const skip = new Set(['window', 'self', 'document', 'location', 'navigator', 'top', 'parent', 'frames', 'localStorage', 'sessionStorage', 'indexedDB', 'caches', 'crypto', 'history', 'customElements', 'cookieStore', 'credentialless'])
   for (const key of Object.getOwnPropertyNames(globalThis)) {
     if (skip.has(key) || key.startsWith('webkit') || key.startsWith('on')) continue
     let value: unknown

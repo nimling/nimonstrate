@@ -3,7 +3,7 @@ import { classesOf, stableSelector } from './chart'
 
 export interface Collection {
   name: string
-  kind: 'table' | 'list' | 'pairs'
+  kind: 'table' | 'list' | 'pairs' | 'content'
   component: string
   selector: string
   region: string
@@ -184,6 +184,42 @@ function repeated(taken: Set<Element>): Collection[] {
   return out
 }
 
+const INTERACTIVE = 'a, button, input, select, textarea, [role="button"], [role="link"], [role="tab"], [role="menuitem"], nav, [role="navigation"], [role="tablist"]'
+
+function content(taken: Set<Element>): Collection[] {
+  const rows: Record<string, string>[] = []
+  const seen = new Set<string>()
+  const heads = Array.from(document.querySelectorAll('h1, h2, h3, h4, h5, h6, dt, label, caption, th, [class*="label" i], [class*="title" i]')).filter((e) => !e.closest(`[${HOST_ATTR}]`) && visible(e))
+  const near = (el: Element): string => {
+    for (const h of heads) {
+      if (h.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING && (h.parentElement === el.parentElement || (h.parentElement && h.parentElement.contains(el)))) {
+        const t = collapse(h.textContent)
+        if (t && t.length < 60) return t
+      }
+    }
+    const h = el.closest('section, article, [role="region"], [class*="card" i], [class*="panel" i], [class*="widget" i], li')
+    const inner = h?.querySelector('h1, h2, h3, h4, h5, h6, [class*="label" i], [class*="title" i]')
+    return inner ? collapse(inner.textContent).slice(0, 60) : ''
+  }
+  const candidates = Array.from(document.querySelectorAll('p, li, dd, span, td, h1, h2, h3, h4, h5, h6, blockquote, figcaption, [class*="value" i], [class*="stat" i], [class*="count" i], [class*="amount" i], [class*="date" i], [class*="status" i], [class*="desc" i], [class*="text" i]'))
+  for (const el of candidates) {
+    if (rows.length >= MAX_ITEMS) break
+    if (el.closest(`[${HOST_ATTR}]`) || !visible(el)) continue
+    if (el.closest(INTERACTIVE)) continue
+    if (Array.from(taken).some((t) => t.contains(el))) continue
+    if (el.querySelector(INTERACTIVE)) continue
+    const own = Array.from(el.childNodes).filter((n) => n.nodeType === 3).map((n) => collapse(n.textContent)).join(' ').trim() || (el.children.length === 0 ? collapse(el.textContent) : '')
+    if (!own || own.length < 2 || own.length > 600) continue
+    if (/^[\s•·|›–—-]+$/.test(own) || seen.has(own)) continue
+    seen.add(own)
+    const section = near(el)
+    rows.push(section && section !== own ? { section, text: own } : { text: own })
+  }
+  if (rows.length < 2) return []
+  const fields = rows.some((r) => r.section) ? ['section', 'text'] : ['text']
+  return [{ name: document.title || 'Page text', kind: 'content', component: 'text', selector: regionOf(document.body) === 'page' ? 'body' : 'main', region: 'page', fields, items: rows }]
+}
+
 export function collect(): Collection[] {
   const found = [...tables(), ...pairs()]
   const taken = new Set<Element>()
@@ -195,5 +231,14 @@ export function collect(): Collection[] {
       continue
     }
   }
-  return [...found, ...repeated(taken)].slice(0, MAX_COLLECTIONS)
+  const lists = repeated(taken)
+  for (const c of lists) {
+    try {
+      const el = document.querySelector(c.selector)
+      if (el) taken.add(el)
+    } catch {
+      continue
+    }
+  }
+  return [...found, ...lists, ...content(taken)].slice(0, MAX_COLLECTIONS)
 }

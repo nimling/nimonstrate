@@ -36,6 +36,11 @@ nimon
   data list|show|export [route|url]                              the collections on record
   security page|site [route|url]                                  audit your own frontend: readable secrets, access-control risks, missing headers
   security list|show|export [route|url]                           the findings on record, severity first
+  security noauth [--authorized]                                  refetch the seen API calls with no credentials, flag any that still return data
+  report [url]                                                    one document of features, data, prep, security and bugs, recurring findings rolled up, changes since last run
+  resize <WxH|mobile|tablet|desktop|wide>                         set the viewport so the page relayouts
+  login --pass-env VAR [--user --user-env --user-field --pass-field --submit]   sign a test account in, password from the environment
+  prep page|site [route|url] [--viewport mobile,tablet,desktop]   readiness, optionally across named viewports
   routes                                                         the urls behind the page's tab bar buttons
   page show|files [route|url]                                    everything stored about a page, as one document or a file list
   story start|stop|new|list|resolve|run|check                    repeatable flows per host, recorded by doing them

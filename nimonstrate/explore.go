@@ -27,6 +27,9 @@ func quoteTarget(form string, value string) string {
 }
 
 func controlTarget(control chartControl) string {
+	if control.Selector != "" {
+		return "css=" + control.Selector
+	}
 	if control.Name == "" {
 		return "css=" + control.Tag
 	}
@@ -42,6 +45,8 @@ func regionLabel(region chartRegion) string {
 
 func featuresOf(c chart) []feature {
 	var out []feature
+	seenAction := map[string]bool{}
+	seenNav := map[string]bool{}
 	for _, region := range c.Regions {
 		for _, form := range region.Forms {
 			name := form.Name
@@ -95,7 +100,6 @@ func featuresOf(c chart) []feature {
 			}
 			out = append(out, feature{Feature: name, Kind: "form", Route: c.Route, URL: c.URL, Region: region.Role, Where: where, Description: strings.TrimRight(description, "\n")})
 		}
-		var buttons []chartControl
 		var links []chartControl
 		for _, control := range region.Controls {
 			switch {
@@ -103,39 +107,25 @@ func featuresOf(c chart) []feature {
 			case control.Role == "link":
 				links = append(links, control)
 			case control.Name != "":
-				buttons = append(buttons, control)
+				if seenAction[control.Name] {
+					continue
+				}
+				seenAction[control.Name] = true
+				out = append(out, feature{Feature: control.Name, Kind: "action", Route: c.Route, URL: c.URL, Region: region.Role, Where: []string{controlTarget(control)}, Description: "A " + control.Role + " labelled " + strconv.Quote(control.Name) + " in the " + regionLabel(region) + " region.\n\n## How to\n\n1. Click " + strconv.Quote(control.Name) + ".\n2. Read what the page then shows, and chart that view too if it is new."})
 			}
 		}
-		if len(buttons) > 0 {
-			var where, names []string
-			for _, control := range buttons {
-				where = append(where, controlTarget(control))
-				names = append(names, strconv.Quote(control.Name))
-			}
-			name := "Actions in " + regionLabel(region)
-			if len(buttons) == 1 {
-				name = buttons[0].Name
-			}
-			out = append(out, feature{Feature: name, Kind: "action", Route: c.Route, URL: c.URL, Region: region.Role, Where: where, Description: "The " + regionLabel(region) + " region offers " + strings.Join(names, ", ") + "."})
-		}
-		if len(links) > 0 && (region.Role == "navigation" || len(links) > 2) {
+		if len(links) > 2 && !seenNav[region.Role] {
+			seenNav[region.Role] = true
 			var where, names []string
 			for _, control := range links {
 				where = append(where, controlTarget(control))
 				text := strconv.Quote(control.Name)
 				if control.Href != "" {
-					text += " to " + control.Href
+					text += " → " + control.Href
 				}
 				names = append(names, text)
 			}
-			out = append(out, feature{Feature: "Navigation in " + regionLabel(region), Kind: "navigation", Route: c.Route, URL: c.URL, Region: region.Role, Where: where, Description: "Links " + strings.Join(names, ", ") + "."})
-		}
-		if region.Role == "main" && len(region.Headings) > 0 && region.Words > 40 {
-			var where []string
-			for _, heading := range region.Headings {
-				where = append(where, quoteTarget("text", heading))
-			}
-			out = append(out, feature{Feature: region.Headings[0], Kind: "content", Route: c.Route, URL: c.URL, Region: region.Role, Where: where, Description: "Content under the headings " + strings.Join(region.Headings, " / ") + ", about " + strconv.Itoa(region.Words) + " words."})
+			out = append(out, feature{Feature: "Navigation in " + regionLabel(region), Kind: "navigation", Route: c.Route, URL: c.URL, Region: region.Role, Where: where, Description: "The " + regionLabel(region) + " region links to " + strings.Join(names, ", ") + "."})
 		}
 	}
 	return out
@@ -183,6 +173,13 @@ func writeFeatures(dir string, c chart) ([]feature, error) {
 	pageDir := filepath.Join(dir, routeSlug(c.Route))
 	if err := os.MkdirAll(pageDir, 0o755); err != nil {
 		return nil, err
+	}
+	for _, previous := range mdFiles(pageDir) {
+		if frontmatter(previous)["feature"] != "" {
+			if err := os.Remove(previous); err != nil {
+				return nil, err
+			}
+		}
 	}
 	used := map[string]int{}
 	for index := range features {

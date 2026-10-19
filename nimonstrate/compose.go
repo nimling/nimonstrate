@@ -99,6 +99,7 @@ func compose(dir string, options composeOptions) (composeResult, error) {
 		return composeResult{}, &codedError{code: exitFailure, message: "ffmpeg failed: " + strings.TrimSpace(stderr.String())}
 	}
 
+	addChapters(mp4, tl)
 	result := composeResult{Dir: dir, Frames: len(frames), Duration: tl.Duration, MP4: mp4}
 	if options.GIF {
 		gif, err := renderGIF(dir, tl.Name, mp4)
@@ -323,4 +324,41 @@ func writeReport(dir string, tl timeline, result composeResult) (string, error) 
 	}
 	path := filepath.Join(dir, "report.md")
 	return path, os.WriteFile(path, []byte(out.String()), 0o644)
+}
+
+func addChapters(mp4 string, tl timeline) {
+	var captions []stepEvent
+	for _, step := range tl.Steps {
+		if step.Kind == "caption" && strings.TrimSpace(step.Target) != "" {
+			captions = append(captions, step)
+		}
+	}
+	if len(captions) < 2 {
+		return
+	}
+	var meta strings.Builder
+	meta.WriteString(";FFMETADATA1\n")
+	for index, step := range captions {
+		start := int(step.T * 1000)
+		end := int(tl.Duration * 1000)
+		if index+1 < len(captions) {
+			end = int(captions[index+1].T * 1000)
+		}
+		if end <= start {
+			end = start + 1
+		}
+		meta.WriteString("[CHAPTER]\nTIMEBASE=1/1000\nSTART=" + strconv.Itoa(start) + "\nEND=" + strconv.Itoa(end) + "\ntitle=" + strings.ReplaceAll(step.Target, "\n", " ") + "\n")
+	}
+	metaPath := mp4 + ".meta"
+	if err := os.WriteFile(metaPath, []byte(meta.String()), 0o644); err != nil {
+		return
+	}
+	defer os.Remove(metaPath)
+	out := mp4 + ".chapters.mp4"
+	cmd := exec.Command("ffmpeg", "-y", "-loglevel", "error", "-i", mp4, "-i", metaPath, "-map_metadata", "1", "-codec", "copy", out)
+	if err := cmd.Run(); err != nil {
+		_ = os.Remove(out)
+		return
+	}
+	_ = os.Rename(out, mp4)
 }

@@ -16,6 +16,27 @@ import (
 	"github.com/spf13/cobra"
 )
 
+const a11yScript = `(() => {
+	const q = (s) => Array.from(document.querySelectorAll(s));
+	const ids = {};
+	for (const el of q('[id]')) ids[el.id] = (ids[el.id] || 0) + 1;
+	const duplicateIds = Object.values(ids).filter((n) => n > 1).length;
+	const named = (el) => !!((el.getAttribute('aria-label') || '').trim() || (el.textContent || '').trim() || (el.getAttribute('title') || '').trim() || (el.querySelector && el.querySelector('img[alt]')));
+	const unnamedButtons = q('button, a[href], [role="button"], [role="link"]').filter((el) => !named(el)).length;
+	const labelled = (el) => {
+		if ((el.getAttribute('aria-label') || '').trim() || el.getAttribute('aria-labelledby') || (el.getAttribute('title') || '').trim()) return true;
+		if (el.id && document.querySelector('label[for="' + CSS.escape(el.id) + '"]')) return true;
+		return !!el.closest('label');
+	};
+	const unlabelledFields = q('input:not([type=hidden]):not([type=submit]):not([type=button]), select, textarea').filter((el) => !labelled(el)).length;
+	const vp = (document.querySelector('meta[name=viewport]') || {}).content || '';
+	const zoomBlocked = /user-scalable\s*=\s*no|maximum-scale\s*=\s*1(\D|$)/i.test(vp);
+	const skipLink = q('a[href^="#"]').slice(0, 3).some((a) => /skip|hopp/i.test(a.textContent || ''));
+	const lang = document.documentElement.lang || '';
+	const langValid = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(lang);
+	return { duplicateIds, unnamedButtons, unlabelledFields, zoomBlocked, skipLink, langValid };
+})()`
+
 const headScript = `(() => {
 	const q = (s) => Array.from(document.querySelectorAll(s));
 	const meta = {};
@@ -293,6 +314,20 @@ func prepPage(s *Session, c chart) (prepReport, error) {
 	add("app", "theme color", info.Meta["theme-color"] != "", info.Meta["theme-color"])
 	add("app", "viewport", info.Meta["viewport"] != "", info.Meta["viewport"])
 	add("app", "charset", strings.EqualFold(info.Charset, "UTF-8"), info.Charset)
+	var a11y struct {
+		DuplicateIDs     int  `json:"duplicateIds"`
+		UnnamedButtons   int  `json:"unnamedButtons"`
+		UnlabelledFields int  `json:"unlabelledFields"`
+		ZoomBlocked      bool `json:"zoomBlocked"`
+		SkipLink         bool `json:"skipLink"`
+		LangValid        bool `json:"langValid"`
+	}
+	_ = chromedp.Run(s.ctx, chromedp.Evaluate(a11yScript, &a11y))
+	add("a11y", "unique ids", a11y.DuplicateIDs == 0, strconv.Itoa(a11y.DuplicateIDs)+" duplicate id values; an id must be unique for a label or aria reference to resolve")
+	add("a11y", "buttons have a name", a11y.UnnamedButtons == 0, strconv.Itoa(a11y.UnnamedButtons)+" buttons or links a screen reader cannot announce")
+	add("a11y", "fields have a label", a11y.UnlabelledFields == 0, strconv.Itoa(a11y.UnlabelledFields)+" form fields with no label")
+	add("a11y", "zoom allowed", !a11y.ZoomBlocked, boolText(a11y.ZoomBlocked, "the viewport blocks pinch zoom with user-scalable=no or maximum-scale=1", "zoom is not blocked"))
+	add("a11y", "lang is valid", a11y.LangValid, orDefault(info.Lang, "no lang on the html element"))
 	add("content", "images with alt", info.ImagesWithoutAlt == 0, strconv.Itoa(info.ImagesWithoutAlt)+" of "+strconv.Itoa(info.ImageCount)+" without")
 	add("content", "words", info.Words >= 50, strconv.Itoa(info.Words))
 	if info.Iframes > 0 {
@@ -375,6 +410,8 @@ func prepMarkdown(report prepReport, c chart) string {
 	return out.String()
 }
 
+var prepViewports string
+
 var prepCmd = &cobra.Command{
 	Use:     "prep",
 	Short:   "How ready a page is to be found, embedded and installed: search metadata, robots and sitemap, open graph and oembed, iframe policy, icons, manifest and version",
@@ -425,6 +462,15 @@ func prep(cmd *cobra.Command, args []string, site bool) error {
 	if err != nil {
 		return err
 	}
+	viewports := []string{""}
+	if prepViewports != "" {
+		viewports = nil
+		for _, name := range strings.Split(prepViewports, ",") {
+			if name = strings.TrimSpace(name); name != "" {
+				viewports = append(viewports, name)
+			}
+		}
+	}
 	var reports []prepReport
 	var index strings.Builder
 	index.WriteString("# Prep\n\n")
@@ -432,21 +478,38 @@ func prep(cmd *cobra.Command, args []string, site bool) error {
 		if err := call("go", navigateRequest{Target: page.Chart.URL}, nil); err != nil {
 			return err
 		}
-		var report prepReport
-		if err := call("prep", nil, &report); err != nil {
-			return err
+		for _, view := range viewports {
+			suffix := ""
+			route := page.Chart.Route
+			if view != "" {
+				if _, err := runOwn("resize", view); err != nil {
+					return err
+				}
+				suffix = "-" + slugify(view)
+				route = page.Chart.Route + " @" + view
+			}
+			var report prepReport
+			if err := call("prep", nil, &report); err != nil {
+				return err
+			}
+			report.Route = route
+			report.Markdown = prepMarkdown(report, page.Chart)
+			file := filepath.Join(dir, routeSlug(page.Chart.Route)+suffix+".md")
+			if err := os.WriteFile(file, []byte(report.Markdown), 0o644); err != nil {
+				return err
+			}
+			if report.Version != "" && view == "" {
+				model.recordVersion(page.Chart.Route, report.Version, page.Chart.Fingerprint)
+			}
+			reports = append(reports, report)
+			index.WriteString(strconv.Itoa(len(reports)) + ". [" + page.Chart.Title + "](" + filepath.Base(file) + ") `" + route + "`, score " + strconv.Itoa(report.Score) + orDefault(prefixed(", version ", report.Version), "") + "\n")
+			cmd.Println(file + ": score " + strconv.Itoa(report.Score))
 		}
-		report.Markdown = prepMarkdown(report, page.Chart)
-		file := filepath.Join(dir, routeSlug(page.Chart.Route)+".md")
-		if err := os.WriteFile(file, []byte(report.Markdown), 0o644); err != nil {
-			return err
+		if prepViewports != "" {
+			if _, err := runOwn("resize", "desktop"); err != nil {
+				return err
+			}
 		}
-		if report.Version != "" {
-			model.recordVersion(page.Chart.Route, report.Version, page.Chart.Fingerprint)
-		}
-		reports = append(reports, report)
-		index.WriteString(strconv.Itoa(len(reports)) + ". [" + page.Chart.Title + "](" + filepath.Base(file) + ") `" + page.Chart.Route + "`, score " + strconv.Itoa(report.Score) + orDefault(prefixed(", version ", report.Version), "") + "\n")
-		cmd.Println(file + ": score " + strconv.Itoa(report.Score))
 	}
 	if err := model.save(modelPath); err != nil {
 		return err
@@ -457,10 +520,17 @@ func prep(cmd *cobra.Command, args []string, site bool) error {
 	if jsonFlag {
 		return printValue(cmd.OutOrStdout(), reports)
 	}
-	if !site {
+	if !site && prepViewports == "" {
 		cmd.Print(reports[0].Markdown)
 	}
 	return nil
+}
+
+func boolText(flag bool, whenTrue string, whenFalse string) string {
+	if flag {
+		return whenTrue
+	}
+	return whenFalse
 }
 
 func prefixed(prefix string, value string) string {
@@ -482,6 +552,7 @@ func init() {
 	prepSiteCmd.Flags().IntVar(&exploreMax, "max", 30, "the most pages the walk visits")
 	for _, sub := range []*cobra.Command{prepPageCmd, prepSiteCmd} {
 		sub.Flags().BoolVar(&exploreGlobal, "global", false, "write under ~/"+projectDirName+"/<host> even inside a project")
+		sub.Flags().StringVar(&prepViewports, "viewport", "", "run each named viewport, comma separated: mobile, tablet, desktop, wide, or WxH")
 	}
 	prepCmd.AddCommand(prepPageCmd, prepSiteCmd)
 	rootCmd.AddCommand(prepCmd)

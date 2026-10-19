@@ -56,6 +56,7 @@ type Session struct {
 	cursorY  float64
 	console  []logLine
 	requests []logLine
+	apis     []apiCall
 	dialog   string
 	recorder *recorder
 	refs     int
@@ -183,6 +184,9 @@ func (s *Session) listen() {
 		case *network.EventResponseReceived:
 			if event.Response.Status >= 400 {
 				s.remember(&s.requests, logLine{At: time.Now(), Kind: "response", URL: event.Response.URL, Status: int(event.Response.Status), Text: event.Response.StatusText})
+			}
+			if event.Type == network.ResourceTypeXHR || event.Type == network.ResourceTypeFetch {
+				s.rememberAPI(apiCall{URL: event.Response.URL, Status: int(event.Response.Status)})
 			}
 		case *network.EventLoadingFailed:
 			if !event.Canceled {
