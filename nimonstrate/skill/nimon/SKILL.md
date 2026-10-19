@@ -144,6 +144,15 @@ Every action waits, up to the settle limit, until no finite animation or transit
 
 `resize` relayouts the page at a size or a named viewport; `prep --viewport mobile,tablet,desktop` scores each and writes one file per size, which catches overflow and layout bugs that only show narrow. `login` fills a username and password form and submits, for signing a test account into your own app; the password is read from the environment variable `--pass-env` names, sent over the local session socket, never on the command line or stored, so two accounts can be driven to test authorization by hand.
 
+## Design
+
+```
+design system [url]        write DESIGN.md for the host from its live styles: colour, type, shape and component tokens
+design element <target>    one element, a clipped image and its computed tokens, to recreate it elsewhere
+```
+
+The reverse of building a design system: nimon reads the rendered page and writes what it sees. `design system` emits a DESIGN.md with the token frontmatter and the sections a design tool reads, colours, typography, shapes, layout, components, drawn from the computed styles across the host. `design element` captures one element as a clipped png beside a markdown table of its font, colour, background, border, radius, shadow, padding, layout and any resolved CSS variables, enough to rebuild it in another project. `explore --design` and `review --design` capture the element of each feature and each bug the same way, beside its file.
+
 ## Report
 
 ```

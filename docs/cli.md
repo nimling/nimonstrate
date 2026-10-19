@@ -37,6 +37,7 @@ nimon
   security page|site [route|url]                                  audit your own frontend: readable secrets, access-control risks, missing headers
   security list|show|export [route|url]                           the findings on record, severity first
   security noauth [--authorized]                                  refetch the seen API calls with no credentials, flag any that still return data
+  design system|element [url|target]                              DESIGN.md from live styles, or one element as image plus tokens
   report [url]                                                    one document of features, data, prep, security and bugs, recurring findings rolled up, changes since last run
   resize <WxH|mobile|tablet|desktop|wide>                         set the viewport so the page relayouts
   login --pass-env VAR [--user --user-env --user-field --pass-field --submit]   sign a test account in, password from the environment

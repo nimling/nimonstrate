@@ -84,7 +84,7 @@ func mdFiles(dir string) []string {
 	}
 	var out []string
 	for _, entry := range entries {
-		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".md") && entry.Name() != "index.md" && entry.Name() != "evaluation.md" {
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".md") && !strings.HasSuffix(entry.Name(), ".design.md") && entry.Name() != "index.md" && entry.Name() != "evaluation.md" {
 			out = append(out, filepath.Join(dir, entry.Name()))
 		}
 	}

@@ -49,7 +49,7 @@ func readStore(dir string) ([]featureRow, error) {
 			return nil, err
 		}
 		for _, entry := range files {
-			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".md") {
+			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".md") || strings.HasSuffix(entry.Name(), ".design.md") || entry.Name() == "index.md" {
 				continue
 			}
 			file := filepath.Join(dir, page.Name(), entry.Name())

@@ -163,6 +163,7 @@ const (
 
 var (
 	reviewGif    bool
+	reviewDesign bool
 	reviewNoShot bool
 	reviewWrite  bool
 	reviewGlobal bool
@@ -298,6 +299,20 @@ func review(cmd *cobra.Command, args []string, site bool) error {
 		if err != nil {
 			return err
 		}
+		if reviewDesign {
+			for _, b := range bugs {
+				raw, readErr := os.ReadFile(b.File)
+				if readErr != nil {
+					continue
+				}
+				for _, line := range strings.Split(string(raw), "\n") {
+					if t := strings.TrimSpace(strings.TrimPrefix(line, "  - ")); strings.HasPrefix(line, "  - ") && t != "" {
+						captureDesignFor(b.File, strings.Trim(t, "\""))
+						break
+					}
+				}
+			}
+		}
 		total += len(bugs)
 		index.WriteString("## " + entry.Chart.Title + " `" + entry.Chart.Route + "`\n\n")
 		index.WriteString(strconv.Itoa(len(bugs)) + " bugs, features in `" + filepath.Join(featuresRoot, routeSlug(entry.Chart.Route)) + "`\n\n")
@@ -389,6 +404,7 @@ func init() {
 	reviewSiteCmd.Flags().IntVar(&reviewMax, "max", 30, "the most pages the walk visits")
 	for _, sub := range []*cobra.Command{reviewPageCmd, reviewSiteCmd} {
 		sub.Flags().BoolVar(&reviewGif, "gif", false, "record each reproduction as a gif instead of a screenshot")
+		sub.Flags().BoolVar(&reviewDesign, "design", false, "capture the element of each bug: a clipped image and its computed tokens")
 		sub.Flags().BoolVar(&reviewNoShot, "no-shot", false, "no screenshots as evidence")
 		sub.Flags().BoolVar(&reviewWrite, "write", false, "test in write mode: forms may be filled and submitted")
 		sub.Flags().BoolVar(&reviewGlobal, "global", false, "write under ~/"+projectDirName+"/<host> even inside a project")

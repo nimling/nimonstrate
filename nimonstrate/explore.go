@@ -107,7 +107,7 @@ func featuresOf(c chart) []feature {
 			case control.Role == "link":
 				links = append(links, control)
 			case control.Name != "":
-				if seenAction[control.Name] {
+				if seenAction[control.Name] || len(control.Name) > 80 {
 					continue
 				}
 				seenAction[control.Name] = true
@@ -181,9 +181,19 @@ func writeFeatures(dir string, c chart) ([]feature, error) {
 			}
 		}
 	}
+	if entries, err := os.ReadDir(pageDir); err == nil {
+		for _, entry := range entries {
+			if strings.HasSuffix(entry.Name(), ".design.md") || strings.HasSuffix(entry.Name(), ".png") {
+				_ = os.Remove(filepath.Join(pageDir, entry.Name()))
+			}
+		}
+	}
 	used := map[string]int{}
 	for index := range features {
 		slug := slugify(features[index].Feature)
+		if len(slug) > 60 {
+			slug = slug[:60]
+		}
 		used[slug]++
 		if used[slug] > 1 {
 			slug += "-" + strconv.Itoa(used[slug])
@@ -216,6 +226,7 @@ var (
 	exploreForce    bool
 	exploreNoData   bool
 	exploreSecurity bool
+	exploreDesign   bool
 )
 
 var exploreCmd = &cobra.Command{
@@ -352,6 +363,13 @@ func explore(cmd *cobra.Command, args []string, site bool, describe bool) error 
 				return err
 			}
 		}
+		if exploreDesign {
+			for _, f := range features {
+				if len(f.Where) > 0 {
+					captureDesignFor(f.File, f.Where[0])
+				}
+			}
+		}
 		all = append(all, features...)
 		index.WriteString("## " + page.Chart.Title + " `" + page.Chart.Route + "`\n\n")
 		for number, f := range features {
@@ -439,6 +457,7 @@ func init() {
 		sub.Flags().BoolVar(&exploreForce, "force", false, "visit a page again even when nothing changed since the last visit")
 		sub.Flags().BoolVar(&exploreNoData, "no-data", false, "do not collect the page's data along the way")
 		sub.Flags().BoolVar(&exploreSecurity, "security", false, "audit each page's frontend security along the way, into <store>/<host>/security")
+		sub.Flags().BoolVar(&exploreDesign, "design", false, "capture each feature's element: a clipped image and its computed tokens beside the feature file")
 	}
 	exploreCmd.AddCommand(explorePageCmd, exploreSiteCmd, exploreListCmd, exploreScanCmd)
 	rootCmd.AddCommand(exploreCmd)
