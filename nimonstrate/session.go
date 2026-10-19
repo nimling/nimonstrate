@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/chromedp/cdproto/browser"
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/cdproto/network"
@@ -49,20 +50,22 @@ type Session struct {
 	scale    float64
 	headless bool
 
-	mu       sync.Mutex
-	world    runtime.ExecutionContextID
-	frame    cdp.FrameID
-	cursorX  float64
-	cursorY  float64
-	console  []logLine
-	requests []logLine
-	apis     []apiCall
-	dialog   string
-	recorder *recorder
-	refs     int
-	lastSnap string
-	snapHits []hit
-	loaded   chan struct{}
+	mu        sync.Mutex
+	world     runtime.ExecutionContextID
+	frame     cdp.FrameID
+	cursorX   float64
+	cursorY   float64
+	console   []logLine
+	requests  []logLine
+	apis      []apiCall
+	downloads []downloadRecord
+	beganDL   map[string]downloadRecord
+	dialog    string
+	recorder  *recorder
+	refs      int
+	lastSnap  string
+	snapHits  []hit
+	loaded    chan struct{}
 }
 
 func newSession(parent context.Context, options serveOptions) (*Session, error) {
@@ -191,6 +194,17 @@ func (s *Session) listen() {
 		case *network.EventLoadingFailed:
 			if !event.Canceled {
 				s.remember(&s.requests, logLine{At: time.Now(), Kind: "failed", Text: event.ErrorText})
+			}
+		case *browser.EventDownloadWillBegin:
+			s.mu.Lock()
+			if s.beganDL == nil {
+				s.beganDL = map[string]downloadRecord{}
+			}
+			s.beganDL[event.GUID] = downloadRecord{URL: event.URL, Suggested: event.SuggestedFilename}
+			s.mu.Unlock()
+		case *browser.EventDownloadProgress:
+			if event.State == browser.DownloadProgressStateCompleted {
+				s.onDownload(event.GUID, event.FilePath)
 			}
 		case *page.EventScreencastFrame:
 			s.onFrame(event)

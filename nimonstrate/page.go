@@ -51,6 +51,7 @@ func (s *Session) navigate(target string) (navigateReply, error) {
 	}
 	x, y := s.cursor()
 	_, _ = s.overlay("cursor", x, y)
+	s.armDownloads()
 	s.afterAction()
 	location, title := s.pageInfo()
 	return navigateReply{URL: location, Title: title}, nil

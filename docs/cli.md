@@ -40,6 +40,7 @@ nimon
   design system|element [url|target]                              DESIGN.md from live styles, or one element as image plus tokens
   report [url]                                                    one document of features, data, prep, security and bugs, recurring findings rolled up, changes since last run
   resize <WxH|mobile|tablet|desktop|wide>                         set the viewport so the page relayouts
+  download <target>   downloads                                  save a triggered download under <store>/<host>/downloads, and list them
   login --pass-env VAR [--user --user-env --user-field --pass-field --submit]   sign a test account in, password from the environment
   prep page|site [route|url] [--viewport mobile,tablet,desktop]   readiness, optionally across named viewports
   routes                                                         the urls behind the page's tab bar buttons

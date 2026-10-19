@@ -137,6 +137,8 @@ A story is a repeatable flow: frontmatter, then numbered prose steps, each with 
 pace [--instant on|off --cursor 0.5 --typing 80ms --settle 4s --hold 400ms]   bare, prints the session pace
 still [--for 4s]                                             wait for the page to go still
 resize <WxH|mobile|tablet|desktop|wide>                     set the viewport so the page relayouts
+download <target>                            click a download trigger and save the file under <store>/<host>/downloads
+downloads                                   the files the session has downloaded
 login --pass-env VAR [--user --user-env --user-field --pass-field --submit]   sign in a test account
 ```
 

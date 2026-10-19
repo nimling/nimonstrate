@@ -21,6 +21,10 @@ func (s *Session) executor() context.Context {
 	return cdp.WithExecutor(s.ctx, chromedp.FromContext(s.ctx).Target)
 }
 
+func (s *Session) browserExecutor() context.Context {
+	return cdp.WithExecutor(s.ctx, chromedp.FromContext(s.ctx).Browser)
+}
+
 func (s *Session) cursor() (float64, float64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
