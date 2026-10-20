@@ -26,7 +26,7 @@ func storeRoot(global bool) (string, error) {
 		}
 		return filepath.Join(root, configured), nil
 	}
-	return homeDir()
+	return settings.Home()
 }
 
 func storePath(global bool, pageURL string, kind string) (string, error) {
@@ -51,7 +51,7 @@ func storeKinds(kind string) []string {
 	if root, err := storeRoot(false); err == nil {
 		roots = append(roots, root)
 	}
-	if home, err := homeDir(); err == nil && (len(roots) == 0 || roots[0] != home) {
+	if home, err := settings.Home(); err == nil && (len(roots) == 0 || roots[0] != home) {
 		roots = append(roots, home)
 	}
 	for _, root := range roots {

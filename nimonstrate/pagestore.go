@@ -63,7 +63,7 @@ func hostRoots(host string) []string {
 	if root, err := storeRoot(false); err == nil {
 		roots = append(roots, filepath.Join(root, host))
 	}
-	if home, err := homeDir(); err == nil {
+	if home, err := settings.Home(); err == nil {
 		dir := filepath.Join(home, host)
 		if len(roots) == 0 || roots[0] != dir {
 			roots = append(roots, dir)
