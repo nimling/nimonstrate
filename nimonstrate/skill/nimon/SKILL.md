@@ -216,4 +216,4 @@ A key ending in `_SECRET`, `_TOKEN`, `_KEY` or `_PASSWORD` is refused in the pro
 doctor | skill get|install | plugin install|desktop|status | mcp | completion --auto | version | help
 ```
 
-`--json` prints json; `--no-banner`, `--no-color`, `--verbose`. Exit 4 is not authenticated, 3 refused, 2 rejected or an unknown command, 1 failed, 130 interrupted. In a pipe output is tab separated plain lines with no colour. Every output of a page lands under `<store>/<host>/`: `recordings`, `shots`, `chart`, `features`; `NIMON_STORE` moves the root. Through the mcp every command but the tooling is a tool; `run` is the one to reach for.
+`--no-banner`, `--no-color`, `--verbose`. Exit 4 is not authenticated, 3 refused, 2 rejected or an unknown command, 1 failed, 130 interrupted. A table on a terminal, json in a pipe, with no colour; `--json` forces json. Every output of a page lands under `<store>/<host>/`: `recordings`, `shots`, `chart`, `features`; `NIMON_STORE` moves the root. Through the mcp every command but the tooling is a tool; `run` is the one to reach for.
