@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -187,9 +188,10 @@ var pageCmd = &cobra.Command{
 }
 
 var pageFilesCmd = &cobra.Command{
-	Use:   "files [route|url]",
-	Short: "The stored files of the open page or the one given, by kind",
-	Args:  cobra.MaximumNArgs(1),
+	Use:         "files [route|url]",
+	Annotations: map[string]string{"mcp": "read"},
+	Short:       "The stored files of the open page or the one given, by kind",
+	Args:        cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		target, err := pageTarget(args)
 		if err != nil {
@@ -258,7 +260,7 @@ var pageShowCmd = &cobra.Command{
 			}
 		}
 		if count == 0 {
-			return refused("nothing stored for " + record.Host + " " + record.Route + "; nimon explore page, review page, prep page or story new write it")
+			return cli.Refused("nothing stored for "+record.Host+" "+record.Route+"; nimon explore page, review page, prep page or story new write it", "")
 		}
 		cmd.Print(out.String())
 		return nil

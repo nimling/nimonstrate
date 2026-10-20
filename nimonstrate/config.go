@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/joho/godotenv"
+	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
@@ -151,12 +152,12 @@ func LoadFiles() error {
 func loadConfigFile(path string, project bool) error {
 	values, err := godotenv.Read(path)
 	if err != nil {
-		return rejected("read " + path + ": " + err.Error())
+		return cli.Rejected("read "+path+": "+err.Error(), "")
 	}
 	if project {
 		for key := range values {
 			if secretKey(key) {
-				return refused(key + " is in " + path + ", and a secret never lives in a project file because that file is committed. Remove the line, then set it in the environment or with nimon config put " + key + "=...")
+				return cli.Refused(key+" is in "+path+", and a secret never lives in a project file because that file is committed. Remove the line, then set it in the environment or with nimon config put "+key+"=...", "")
 			}
 		}
 	}
@@ -199,7 +200,7 @@ func projectConfigPath() string {
 func homeDir() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return "", refused("read the home directory: " + err.Error())
+		return "", cli.Refused("read the home directory: "+err.Error(), "")
 	}
 	return filepath.Join(home, projectDirName), nil
 }
@@ -217,7 +218,7 @@ func workingConfigPath() (string, error) {
 	if root == "" {
 		dir, err := os.Getwd()
 		if err != nil {
-			return "", rejected("read the working directory: " + err.Error())
+			return "", cli.Rejected("read the working directory: "+err.Error(), "")
 		}
 		root = dir
 	}
@@ -332,7 +333,7 @@ var configGetCmd = &cobra.Command{
 			}
 			rows := configRows(keyPrefix + key + "_")
 			if len(rows) == 0 {
-				return rejected("no setting or part is called " + args[0] + ", the parts are " + strings.Join(settingParts(), ", "))
+				return cli.Rejected("no setting or part is called "+args[0]+", the parts are "+strings.Join(settingParts(), ", "), "")
 			}
 			return printValue(cmd.OutOrStdout(), rows)
 		}
@@ -386,24 +387,24 @@ var configPutCmd = &cobra.Command{
 		if _, statErr := os.Stat(path); statErr == nil {
 			values, err = godotenv.Read(path)
 			if err != nil {
-				return rejected("read " + path + ": " + err.Error())
+				return cli.Rejected("read "+path+": "+err.Error(), "")
 			}
 		}
 
 		for _, entry := range args {
 			key, value, found := strings.Cut(entry, "=")
 			if !found || key == "" {
-				return rejected("entries look like KEY=value, got " + entry)
+				return cli.Rejected("entries look like KEY=value, got "+entry, "")
 			}
 			key = strings.ToUpper(strings.TrimSpace(key))
 			if !strings.HasPrefix(key, keyPrefix) {
 				key = keyPrefix + key
 			}
 			if _, known := settingFor(key); !known {
-				return rejected("unknown key " + key + ", use one of " + strings.Join(SettingKeys(), ", "))
+				return cli.Rejected("unknown key "+key+", use one of "+strings.Join(SettingKeys(), ", "), "")
 			}
 			if configProject && secretKey(key) {
-				return refused(key + " never goes in the project file, because that file is committed. Write it without --project or set it in the environment")
+				return cli.Refused(key+" never goes in the project file, because that file is committed. Write it without --project or set it in the environment", "")
 			}
 			values[key] = value
 		}

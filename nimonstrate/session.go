@@ -15,6 +15,7 @@ import (
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/cdproto/target"
 	"github.com/chromedp/chromedp"
+	"github.com/nimling/nimbody/cli"
 )
 
 const (
@@ -112,7 +113,7 @@ func newSession(parent context.Context, options serveOptions) (*Session, error) 
 	}
 	if err := chromedp.Run(ctx); err != nil {
 		session.cancel()
-		return nil, &codedError{code: exitFailure, message: "could not attach to the browser", cause: err}
+		return nil, &cli.Error{Code: cli.ExitFailure, Message: "could not attach to the browser", Cause: err}
 	}
 	session.listen()
 	if launched == nil {
@@ -133,7 +134,7 @@ func newSession(parent context.Context, options serveOptions) (*Session, error) 
 		page.SetLifecycleEventsEnabled(true),
 	)...); err != nil {
 		session.cancel()
-		return nil, &codedError{code: exitFailure, message: "could not prepare the page", cause: err}
+		return nil, &cli.Error{Code: cli.ExitFailure, Message: "could not prepare the page", Cause: err}
 	}
 	if err := session.ensureWorld(); err != nil {
 		session.cancel()
@@ -289,13 +290,13 @@ func (s *Session) ensureWorld() error {
 	executor := cdp.WithExecutor(s.ctx, chromedp.FromContext(s.ctx).Target)
 	id, err := page.CreateIsolatedWorld(frame).WithWorldName(worldName).WithGrantUniveralAccess(true).Do(executor)
 	if err != nil {
-		return &codedError{code: exitFailure, message: "could not create the overlay world", cause: err}
+		return &cli.Error{Code: cli.ExitFailure, Message: "could not create the overlay world", Cause: err}
 	}
 	s.mu.Lock()
 	s.world = id
 	s.mu.Unlock()
 	if _, err := s.eval(overlayBootstrap()); err != nil {
-		return &codedError{code: exitFailure, message: "could not inject the overlay", cause: err}
+		return &cli.Error{Code: cli.ExitFailure, Message: "could not inject the overlay", Cause: err}
 	}
 	return nil
 }
@@ -305,7 +306,7 @@ func (s *Session) eval(expression string) (json.RawMessage, error) {
 	world := s.world
 	s.mu.Unlock()
 	if world == 0 {
-		return nil, refused("the overlay world is not ready")
+		return nil, cli.Refused("the overlay world is not ready", "")
 	}
 	executor := cdp.WithExecutor(s.ctx, chromedp.FromContext(s.ctx).Target)
 	result, exception, err := runtime.Evaluate(expression).WithContextID(world).WithReturnByValue(true).WithAwaitPromise(true).Do(executor)
@@ -317,7 +318,7 @@ func (s *Session) eval(expression string) (json.RawMessage, error) {
 		if exception.Exception != nil && exception.Exception.Description != "" {
 			text = exception.Exception.Description
 		}
-		return nil, &codedError{code: exitFailure, message: "overlay: " + text}
+		return nil, &cli.Error{Code: cli.ExitFailure, Message: "overlay: " + text}
 	}
 	if result == nil {
 		return nil, nil

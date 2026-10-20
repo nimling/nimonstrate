@@ -2,8 +2,8 @@ package nimonstrate
 
 import (
 	"os"
-	"strings"
 
+	"github.com/nimling/nimbody/cli"
 	"golang.org/x/term"
 )
 
@@ -18,21 +18,7 @@ const (
 	ansiLogo   = "\033[38;2;153;112;255m"
 )
 
-var styled = colorAllowed()
-
-func colorAllowed() bool {
-	if noColorFlag || os.Getenv("NO_COLOR") != "" {
-		return false
-	}
-	if strings.EqualFold(os.Getenv("TERM"), "dumb") {
-		return false
-	}
-	info, err := os.Stdout.Stat()
-	if err != nil {
-		return false
-	}
-	return info.Mode()&os.ModeCharDevice != 0
-}
+var styled = cli.Colour(os.Stdout)
 
 func terminalWidth() (int, bool) {
 	width, _, err := term.GetSize(int(os.Stdout.Fd()))

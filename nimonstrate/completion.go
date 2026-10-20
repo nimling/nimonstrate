@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -36,10 +37,10 @@ fish loads from its own completions directory and needs no rc change.
 
 		if !completionAuto {
 			if completionSkill {
-				return rejected("--skill installs alongside --auto")
+				return cli.Rejected("--skill installs alongside --auto", "")
 			}
 			if shell == "" {
-				return rejected("name a shell (bash, zsh, fish, powershell) or pass --auto")
+				return cli.Rejected("name a shell (bash, zsh, fish, powershell) or pass --auto", "")
 			}
 			return writeCompletionScript(cmd.Root(), shell, cmd.OutOrStdout())
 		}
@@ -48,7 +49,7 @@ fish loads from its own completions directory and needs no rc change.
 			return err
 		}
 		if completionSkill {
-			return installSkills(cmd, true)
+			return installSkills(cmd, false)
 		}
 		return nil
 	},
@@ -65,7 +66,7 @@ func writeCompletionScript(root *cobra.Command, shell string, out io.Writer) err
 	case "powershell":
 		return root.GenPowerShellCompletionWithDesc(out)
 	default:
-		return rejected("unsupported shell " + shell + ", use bash, zsh, fish, or powershell")
+		return cli.Rejected("unsupported shell "+shell+", use bash, zsh, fish, or powershell", "")
 	}
 }
 
@@ -87,7 +88,7 @@ func installCompletion(cmd *cobra.Command, shell string) error {
 		shell = detectShell()
 	}
 	if shell == "" {
-		return rejected("could not detect the shell from $SHELL, name it: nimon completion <shell> --auto")
+		return cli.Rejected("could not detect the shell from $SHELL, name it: nimon completion <shell> --auto", "")
 	}
 
 	home, err := os.UserHomeDir()
@@ -115,7 +116,7 @@ func installCompletion(cmd *cobra.Command, shell string) error {
 	}
 
 	if shell != "bash" && shell != "zsh" {
-		return rejected("auto install covers bash, zsh, and fish, for " + shell + " run: nimon completion " + shell)
+		return cli.Rejected("auto install covers bash, zsh, and fish, for "+shell+" run: nimon completion "+shell, "")
 	}
 
 	own, err := homeDir()

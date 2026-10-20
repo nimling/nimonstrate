@@ -213,7 +213,7 @@ A key ending in `_SECRET`, `_TOKEN`, `_KEY` or `_PASSWORD` is refused in the pro
 ## Tooling
 
 ```
-doctor | skill get|install | plugin install | mcp | completion --auto | version | help
+doctor | skill get|install | plugin install|desktop|status | mcp | completion --auto | version | help
 ```
 
-`--json` prints json; `--no-banner`, `--no-color`, `--verbose`. Exit 3 is refused, 2 rejected, 1 failed. Every output of a page lands under `<store>/<host>/`: `recordings`, `shots`, `chart`, `features`; `NIMON_STORE` moves the root. Through the mcp every command is a tool; `run` is the one to reach for.
+`--json` prints json; `--no-banner`, `--no-color`, `--verbose`. Exit 4 is not authenticated, 3 refused, 2 rejected or an unknown command, 1 failed, 130 interrupted. In a pipe output is tab separated plain lines with no colour. Every output of a page lands under `<store>/<host>/`: `recordings`, `shots`, `chart`, `features`; `NIMON_STORE` moves the root. Through the mcp every command but the tooling is a tool; `run` is the one to reach for.

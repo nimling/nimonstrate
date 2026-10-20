@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -50,7 +51,7 @@ The run stops at the first command that fails and exits with its code, unless --
 			}
 			if len(parts) > 0 && parts[0] == "run" {
 				steps = append(steps, runStep{Step: index + 1, Command: line, Output: "run does not nest"})
-				failed = rejected("run does not nest")
+				failed = cli.Rejected("run does not nest", "")
 				break
 			}
 			text, err := runOwn(parts...)
@@ -81,7 +82,7 @@ The run stops at the first command that fails and exits with its code, unless --
 			}
 		}
 		if failed != nil {
-			return &codedError{code: ExitCode(failed), message: "step " + strconv.Itoa(len(steps)) + " failed"}
+			return &cli.Error{Code: cli.ExitCode(failed), Message: "step " + strconv.Itoa(len(steps)) + " failed"}
 		}
 		return nil
 	},

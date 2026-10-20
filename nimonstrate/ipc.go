@@ -12,6 +12,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/nimling/nimbody/cli"
 )
 
 type Envelope struct {
@@ -82,14 +84,14 @@ func listenIPC(path string, handle func(Envelope) Reply) (*ipcServer, error) {
 	if _, statErr := os.Stat(path); statErr == nil {
 		if conn, dialErr := net.DialTimeout("unix", path, 300*time.Millisecond); dialErr == nil {
 			_ = conn.Close()
-			return nil, refused("a session is already open on " + path)
+			return nil, cli.Refused("a session is already open on "+path, "")
 		}
 		_ = os.Remove(path)
 	}
 
 	listener, err := net.Listen("unix", path)
 	if err != nil {
-		return nil, &codedError{code: exitFailure, message: "could not open " + path, cause: err}
+		return nil, &cli.Error{Code: cli.ExitFailure, Message: "could not open " + path, Cause: err}
 	}
 	if err := os.Chmod(path, 0o600); err != nil {
 		_ = listener.Close()
@@ -131,7 +133,7 @@ func (s *ipcServer) serve(conn net.Conn) {
 
 	var envelope Envelope
 	if err := json.Unmarshal(line, &envelope); err != nil {
-		_ = json.NewEncoder(conn).Encode(Reply{Error: "unreadable request", Code: exitRejected})
+		_ = json.NewEncoder(conn).Encode(Reply{Error: "unreadable request", Code: cli.ExitRejected})
 		return
 	}
 	_ = json.NewEncoder(conn).Encode(s.handle(envelope))
@@ -158,7 +160,7 @@ func call(command string, payload any, result any) error {
 	}
 	conn, err := net.DialTimeout("unix", path, time.Second)
 	if err != nil {
-		return refused("no browser session is open here, run nimon open [route]")
+		return cli.Refused("no browser session is open here, run nimon open [route]", "")
 	}
 	defer conn.Close()
 
@@ -176,14 +178,14 @@ func call(command string, payload any, result any) error {
 
 	var reply Reply
 	if err := json.NewDecoder(bufio.NewReaderSize(conn, 1<<20)).Decode(&reply); err != nil {
-		return &codedError{code: exitFailure, message: "the session closed while answering " + command, cause: err}
+		return &cli.Error{Code: cli.ExitFailure, Message: "the session closed while answering " + command, Cause: err}
 	}
 	if !reply.OK {
 		code := reply.Code
 		if code == 0 {
-			code = exitFailure
+			code = cli.ExitFailure
 		}
-		return &codedError{code: code, message: reply.Error}
+		return &cli.Error{Code: code, Message: reply.Error}
 	}
 	if result != nil && len(reply.Payload) > 0 {
 		return json.Unmarshal(reply.Payload, result)
@@ -192,7 +194,7 @@ func call(command string, payload any, result any) error {
 }
 
 func replyError(err error) Reply {
-	return Reply{Error: err.Error(), Code: ExitCode(err)}
+	return Reply{Error: err.Error(), Code: cli.ExitCode(err)}
 }
 
 func replyValue(value any) Reply {

@@ -13,6 +13,7 @@ import (
 	"github.com/chromedp/cdproto/input"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
+	"github.com/nimling/nimbody/cli"
 )
 
 const moveHz = 60
@@ -285,7 +286,7 @@ var modifierLabels = map[input.Modifier]string{
 func parseKeys(text string) (string, []input.Modifier, string, error) {
 	parts := splitKeys(text)
 	if len(parts) == 0 {
-		return "", nil, "", rejected("name a key such as Enter, Tab or Meta+K")
+		return "", nil, "", cli.Rejected("name a key such as Enter, Tab or Meta+K", "")
 	}
 	var modifiers []input.Modifier
 	var labels []string
@@ -307,10 +308,10 @@ func parseKeys(text string) (string, []input.Modifier, string, error) {
 			labels = append(labels, strings.ToUpper(part))
 			continue
 		}
-		return "", nil, "", rejected("unknown key " + part)
+		return "", nil, "", cli.Rejected("unknown key "+part, "")
 	}
 	if key == "" {
-		return "", nil, "", rejected("a chord ends with a key, got " + text)
+		return "", nil, "", cli.Rejected("a chord ends with a key, got "+text, "")
 	}
 	return key, modifiers, strings.Join(labels, " "), nil
 }
@@ -350,7 +351,7 @@ func (s *Session) selectOption(target string, value string) error {
 		return err
 	}
 	if outcome != "" {
-		return refused(outcome)
+		return cli.Refused(outcome, "")
 	}
 	_, _ = s.overlay("caption", value, 900)
 	s.afterAction()
@@ -394,7 +395,7 @@ func (s *Session) upload(target string, files []string) error {
 		return err
 	}
 	if err := dom.SetFileInputFiles(files).WithBackendNodeID(backend).Do(executor); err != nil {
-		return refused("the target is not a file input: " + err.Error())
+		return cli.Refused("the target is not a file input: "+err.Error(), "")
 	}
 	_, _ = s.overlay("caption", strings.Join(files, ", "), 1200)
 	s.afterAction()

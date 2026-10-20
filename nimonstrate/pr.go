@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -62,7 +63,7 @@ func ghJSON(args []string, into any) error {
 		if exit, ok := err.(*exec.ExitError); ok {
 			detail = strings.TrimSpace(string(exit.Stderr))
 		}
-		return refused("gh " + strings.Join(args, " ") + " failed: " + detail)
+		return cli.Refused("gh "+strings.Join(args, " ")+" failed: "+detail, "")
 	}
 	return json.Unmarshal(raw, into)
 }
@@ -72,7 +73,7 @@ func gitLines(args ...string) ([]string, error) {
 	cmd.Dir = workDir()
 	raw, err := cmd.Output()
 	if err != nil {
-		return nil, refused("git " + strings.Join(args, " ") + " failed in " + workDir())
+		return nil, cli.Refused("git "+strings.Join(args, " ")+" failed in "+workDir(), "")
 	}
 	var lines []string
 	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {

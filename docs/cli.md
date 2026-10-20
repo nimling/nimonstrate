@@ -53,7 +53,7 @@ nimon
   mode [read|write]                                              read refuses everything that changes state
   pr prepare <n|sha|from..to>                                    context.md, surface.md and proposed stories under .nimon/pr/<key>/
   config get [KEY|part] | put KEY=value... [--project] (alias set) | path
-  plugin install [--project]   skill get|install [--project]   mcp   completion   version   help
+  plugin install [--project]|desktop|status   skill get|install [--project]   mcp   completion   version   help
 ```
 
 `help` with no arguments prints the embedded skill as the manual, as `nimp help` does.
@@ -125,11 +125,11 @@ Keys:
 
 ## Plugin install
 
-As `samna plugin install`:
+`plugin` is `cli.PluginCommand` from `github.com/nimling/nimbody/cli`; `plugin install`:
 
 1. Writes `~/.nimon/plugin/.claude-plugin/plugin.json` and `marketplace.json`, and `skills/nimon/SKILL.md` and `skills/nimon-pr/SKILL.md`.
-2. Version is the build version plus a sha of the manifest and skills.
+2. Version is the build version plus a sha of the manifest and the nimon skill; `plugin status` compares it with the installed copy, `plugin desktop` adds the mcp server to Claude Desktop.
 3. `mcpServers.nimon = {command: <own resolved executable>, args: ["mcp"]}`.
 4. Runs `claude plugin marketplace add|update` and `claude plugin install|update nimon@nimon --scope user|project`.
 
-`skill get|install [--project]` embeds the skills with `//go:embed`. `nimon mcp` serves every command as one generic tool over stdio, taking args and flags, as tide's `mcp.go`.
+`skill get` prints the nimon skill to stdout and `skill install [--project]` writes both, embedded with `//go:embed`. `nimon mcp` is `cli.MCPCommand` from the same module: every leaf command is a tool taking args and flags, annotated read or write from its verb or its `mcp` annotation, linked to the live run view `ui://nimon/run`. Tooling commands (`config`, `login`, `skill`, `plugin`, `mcp`, `completion`, `version`, `help`) are never tools.

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -366,7 +367,7 @@ var securityShowCmd = &cobra.Command{
 			return err
 		}
 		if count == 0 {
-			return refused("no findings on record for " + args[0] + "; nimon security page " + args[0] + " writes them")
+			return cli.Refused("no findings on record for "+args[0]+"; nimon security page "+args[0]+" writes them", "")
 		}
 		cmd.Print(text)
 		return nil
@@ -387,7 +388,7 @@ var securityExportCmd = &cobra.Command{
 			return err
 		}
 		if count == 0 {
-			return refused("no findings on record")
+			return cli.Refused("no findings on record", "")
 		}
 		if featuresOut == "" {
 			cmd.Print(text)

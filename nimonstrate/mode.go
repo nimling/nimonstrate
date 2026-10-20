@@ -7,6 +7,7 @@ import (
 
 	"github.com/chromedp/cdproto/input"
 	"github.com/chromedp/chromedp/kb"
+	"github.com/nimling/nimbody/cli"
 
 	"github.com/spf13/cobra"
 )
@@ -34,12 +35,12 @@ func (s *Session) guardClick(found hit) error {
 	}
 	name := strings.TrimSpace(found.Name)
 	if found.Role == "" && found.Tag == "" {
-		return refused("read mode: a click at coordinates cannot be checked; name the control, or nimon mode write lifts the guard")
+		return cli.Refused("read mode: a click at coordinates cannot be checked; name the control, or nimon mode write lifts the guard", "")
 	}
 	switch found.Role {
 	case "link":
 		if mutatingHref.MatchString(found.Href) || mutatingName.MatchString(name) {
-			return refused("read mode: the link " + controlName(name) + " looks like it changes something; nimon mode write lifts the guard")
+			return cli.Refused("read mode: the link "+controlName(name)+" looks like it changes something; nimon mode write lifts the guard", "")
 		}
 		return nil
 	case "button", "menuitem", "switch", "checkbox", "radio", "option", "menuitemcheckbox", "menuitemradio":
@@ -47,7 +48,7 @@ func (s *Session) guardClick(found hit) error {
 			return nil
 		}
 		if mutatingName.MatchString(name) || found.Tag == "button" || found.Tag == "input" {
-			return refused("read mode: clicking " + controlName(name) + " may change something; nimon mode write lifts the guard")
+			return cli.Refused("read mode: clicking "+controlName(name)+" may change something; nimon mode write lifts the guard", "")
 		}
 	}
 	return nil
@@ -64,7 +65,7 @@ func (s *Session) guardInput(what string) error {
 	if !s.readOnly() {
 		return nil
 	}
-	return refused("read mode: " + what + " changes page state; nimon mode write lifts the guard")
+	return cli.Refused("read mode: "+what+" changes page state; nimon mode write lifts the guard", "")
 }
 
 type modeRequest struct {
@@ -80,7 +81,7 @@ var modeCmd = &cobra.Command{
 		request := modeRequest{}
 		if len(args) == 1 {
 			if args[0] != modeRead && args[0] != modeWrite {
-				return rejected("the modes are read and write")
+				return cli.Rejected("the modes are read and write", "")
 			}
 			request.Mode = args[0]
 		}
@@ -112,5 +113,5 @@ func (s *Session) guardKey(key string, modifiers []input.Modifier, label string)
 	if len(modifiers) == 0 && (key == kb.Tab || key == kb.Escape || key == kb.ArrowUp || key == kb.ArrowDown || key == kb.ArrowLeft || key == kb.ArrowRight || key == kb.Home || key == kb.End || key == kb.PageUp || key == kb.PageDown) {
 		return nil
 	}
-	return refused("read mode: pressing " + label + " may act on the page; Tab, Escape, the arrows, Home, End, PageUp and PageDown are allowed, nimon mode write lifts the guard")
+	return cli.Refused("read mode: pressing "+label+" may act on the page; Tab, Escape, the arrows, Home, End, PageUp and PageDown are allowed, nimon mode write lifts the guard", "")
 }

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -240,7 +241,7 @@ var dataShowCmd = &cobra.Command{
 			return err
 		}
 		if count == 0 {
-			return refused("no data on record for " + args[0] + "; nimon collect page " + args[0] + " writes it")
+			return cli.Refused("no data on record for "+args[0]+"; nimon collect page "+args[0]+" writes it", "")
 		}
 		cmd.Print(text)
 		return nil
@@ -261,7 +262,7 @@ var dataExportCmd = &cobra.Command{
 			return err
 		}
 		if count == 0 {
-			return refused("no data on record")
+			return cli.Refused("no data on record", "")
 		}
 		if featuresOut == "" {
 			cmd.Print(text)

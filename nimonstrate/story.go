@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -72,7 +73,7 @@ func storyPath(name string) string {
 func parseStory(path string) (story, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return story{}, refused("no story called " + path + "; nimon story list shows them")
+		return story{}, cli.Refused("no story called "+path+"; nimon story list shows them", "")
 	}
 	result := story{Name: strings.TrimSuffix(filepath.Base(path), ".md"), Path: path}
 	head := frontmatter(path)
@@ -237,7 +238,7 @@ func splitCommand(line string) ([]string, error) {
 		}
 	}
 	if quote != 0 {
-		return nil, rejected("unclosed quote in: " + line)
+		return nil, cli.Rejected("unclosed quote in: "+line, "")
 	}
 	if pending {
 		args = append(args, current.String())
@@ -246,7 +247,7 @@ func splitCommand(line string) ([]string, error) {
 }
 
 func runOwn(args ...string) (string, error) {
-	executable, err := resolvedExecutable()
+	executable, err := cli.Executable()
 	if err != nil {
 		return "", err
 	}
@@ -263,7 +264,7 @@ func runOwn(args ...string) (string, error) {
 		if text == "" {
 			text = err.Error()
 		}
-		return text, &codedError{code: exitFailure, message: text}
+		return text, &cli.Error{Code: cli.ExitFailure, Message: text}
 	}
 	return text, nil
 }
@@ -291,7 +292,7 @@ var storyNewCmd = &cobra.Command{
 	Args:  cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if existing := storyPath(args[0]); strings.HasSuffix(existing, ".md") {
-			return refused(existing + " already exists, edit it or pick another name")
+			return cli.Refused(existing+" already exists, edit it or pick another name", "")
 		}
 		home, err := storyHome(storyStart)
 		if err != nil {
@@ -345,9 +346,10 @@ var storyListCmd = &cobra.Command{
 }
 
 var storyResolveCmd = &cobra.Command{
-	Use:   "resolve <name>",
-	Short: "Print the next prose only step and the elements on its page, so the agent writes its commands back",
-	Args:  cobra.ExactArgs(1),
+	Use:         "resolve <name>",
+	Annotations: map[string]string{"mcp": "read"},
+	Short:       "Print the next prose only step and the elements on its page, so the agent writes its commands back",
+	Args:        cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		sc, err := parseStory(storyPath(args[0]))
 		if err != nil {
@@ -536,7 +538,7 @@ var storyRunCmd = &cobra.Command{
 			}
 			if every == 0 {
 				if failed {
-					return &codedError{code: exitFailure, message: "a story failed, see the detail above"}
+					return &cli.Error{Code: cli.ExitFailure, Message: "a story failed, see the detail above"}
 				}
 				return nil
 			}
@@ -620,7 +622,7 @@ var storyCheckCmd = &cobra.Command{
 		if err := printValue(cmd.OutOrStdout(), stale); err != nil {
 			return err
 		}
-		return &codedError{code: exitFailure, message: strconv.Itoa(len(stale)) + " targets no longer resolve"}
+		return &cli.Error{Code: cli.ExitFailure, Message: strconv.Itoa(len(stale)) + " targets no longer resolve"}
 	},
 }
 

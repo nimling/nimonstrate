@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os/exec"
 
+	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -21,9 +22,10 @@ const (
 )
 
 var doctorCmd = &cobra.Command{
-	Use:   "doctor",
-	Short: "Whether this machine can drive, record and publish: the browser, ffmpeg, claude, gh and the config files",
-	Args:  cobra.NoArgs,
+	Use:         "doctor",
+	Annotations: map[string]string{"mcp": "read"},
+	Short:       "Whether this machine can drive, record and publish: the browser, ffmpeg, claude, gh and the config files",
+	Args:        cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		rows := []checkRow{
 			checkBrowser(),
@@ -55,7 +57,7 @@ var doctorCmd = &cobra.Command{
 			}
 		}
 		if broken > 0 {
-			return &codedError{code: exitFailure, message: "the machine is not ready, see the broken checks above"}
+			return &cli.Error{Code: cli.ExitFailure, Message: "the machine is not ready, see the broken checks above"}
 		}
 		return nil
 	},

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/chromedp/cdproto/input"
+	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -73,7 +74,7 @@ func mouseButton(name string) (input.MouseButton, error) {
 	case "middle":
 		return input.Middle, nil
 	}
-	return input.None, rejected("a button is left, right or middle")
+	return input.None, cli.Rejected("a button is left, right or middle", "")
 }
 
 func init() {
@@ -256,7 +257,7 @@ func init() {
 		rec := s.recorder
 		s.mu.Unlock()
 		if rec == nil {
-			return nil, refused("no recording is running")
+			return nil, cli.Refused("no recording is running", "")
 		}
 		reply := recordReply{Name: rec.name, Dir: rec.dir}
 		if err := s.recordStop(); err != nil {
@@ -385,7 +386,7 @@ var scrollCmd = &cobra.Command{
 			target = args[0]
 		}
 		if scrollBy == 0 {
-			return rejected("scroll needs --by <dy>, positive scrolls down")
+			return cli.Rejected("scroll needs --by <dy>, positive scrolls down", "")
 		}
 		return remote("scroll", scrollRequest{Target: target, By: scrollBy})(cmd, args)
 	},
@@ -443,10 +444,11 @@ var uploadCmd = &cobra.Command{
 }
 
 var waitCmd = &cobra.Command{
-	Use:     "wait [target]",
-	Short:   "Wait for a target, --text, --url, --gone or --idle",
-	GroupID: groupBrowser,
-	Args:    cobra.MaximumNArgs(1),
+	Use:         "wait [target]",
+	Annotations: map[string]string{"mcp": "read"},
+	Short:       "Wait for a target, --text, --url, --gone or --idle",
+	GroupID:     groupBrowser,
+	Args:        cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		request := waitRequest{Text: waitText, URL: waitURL, Idle: waitIdle, Gone: waitGone, Timeout: waitTimeout}
 		if len(args) == 1 {
@@ -457,10 +459,11 @@ var waitCmd = &cobra.Command{
 }
 
 var expectCmd = &cobra.Command{
-	Use:     "expect <target> <visible|hidden|text:<str>|value:<str>|url:<str>|count<op><n>>",
-	Short:   "Assert on a target, non zero when it does not hold",
-	GroupID: groupBrowser,
-	Args:    cobra.ExactArgs(2),
+	Use:         "expect <target> <visible|hidden|text:<str>|value:<str>|url:<str>|count<op><n>>",
+	Annotations: map[string]string{"mcp": "read"},
+	Short:       "Assert on a target, non zero when it does not hold",
+	GroupID:     groupBrowser,
+	Args:        cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		kind, arg, _ := strings.Cut(args[1], ":")
 		if strings.HasPrefix(args[1], "count") {
@@ -515,7 +518,7 @@ var overlayCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		on, err := strconv.ParseBool(strings.NewReplacer("on", "true", "off", "false").Replace(args[1]))
 		if err != nil {
-			return rejected("say on or off")
+			return cli.Rejected("say on or off", "")
 		}
 		return remote("overlay", overlayRequest{What: args[0], On: on})(cmd, args)
 	},
@@ -629,7 +632,7 @@ var testsRunCmd = &cobra.Command{
 		}
 		for _, outcome := range outcomes {
 			if !outcome.Passed {
-				return &codedError{code: exitFailure, message: outcome.ID + " failed: " + outcome.Detail}
+				return &cli.Error{Code: cli.ExitFailure, Message: outcome.ID + " failed: " + outcome.Detail}
 			}
 		}
 		return nil

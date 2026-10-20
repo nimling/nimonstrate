@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -92,10 +93,11 @@ var paceCmd = &cobra.Command{
 }
 
 var stillCmd = &cobra.Command{
-	Use:     "still [--for 4s]",
-	Short:   "Wait until animations, transitions, spinners, busy regions, images and fonts have finished and the layout holds",
-	GroupID: groupBrowser,
-	Args:    cobra.NoArgs,
+	Use:         "still [--for 4s]",
+	Annotations: map[string]string{"mcp": "read"},
+	Short:       "Wait until animations, transitions, spinners, busy regions, images and fonts have finished and the layout holds",
+	GroupID:     groupBrowser,
+	Args:        cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return remote("still", paceRequest{Settle: stillFor})(cmd, args)
 	},
@@ -118,12 +120,12 @@ func init() {
 			s.instant = false
 		case "":
 		default:
-			return nil, rejected("--instant is on or off")
+			return nil, cli.Rejected("--instant is on or off", "")
 		}
 		if request.Cursor != "" {
 			speed, err := strconv.ParseFloat(request.Cursor, 64)
 			if err != nil || speed <= 0 {
-				return nil, rejected("--cursor is a multiplier above zero, such as 0.5 or 2")
+				return nil, cli.Rejected("--cursor is a multiplier above zero, such as 0.5 or 2", "")
 			}
 			s.speed = speed
 		}

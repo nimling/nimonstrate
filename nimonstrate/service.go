@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -49,15 +50,15 @@ func readServices() ([]service, error) {
 	path := servicesPath()
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return nil, refused("no services list at " + path + ", write one as a json array of {name, command, cwd, env, ready, timeout} where ready is an http url or log:<regex>")
+		return nil, cli.Refused("no services list at "+path+", write one as a json array of {name, command, cwd, env, ready, timeout} where ready is an http url or log:<regex>", "")
 	}
 	var services []service
 	if err := json.Unmarshal(raw, &services); err != nil {
-		return nil, rejected(path + " is not a json array of services: " + err.Error())
+		return nil, cli.Rejected(path+" is not a json array of services: "+err.Error(), "")
 	}
 	for index, entry := range services {
 		if entry.Name == "" || entry.Command == "" || entry.Ready == "" {
-			return nil, rejected(path + " entry " + strconv.Itoa(index+1) + " needs name, command and ready")
+			return nil, cli.Rejected(path+" entry "+strconv.Itoa(index+1)+" needs name, command and ready", "")
 		}
 	}
 	return services, nil
@@ -81,7 +82,7 @@ func pickServices(names []string) ([]service, error) {
 			}
 		}
 		if !found {
-			return nil, rejected("no service is called " + name + " in " + servicesPath())
+			return nil, cli.Rejected("no service is called "+name+" in "+servicesPath(), "")
 		}
 	}
 	return picked, nil
@@ -158,11 +159,11 @@ func serviceUp(entry service) (serviceRow, error) {
 			return row, nil
 		}
 		if !alive(row.PID) {
-			return row, refused(entry.Name + " exited before it was ready, read " + row.Log)
+			return row, cli.Refused(entry.Name+" exited before it was ready, read "+row.Log, "")
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
-	return row, refused(entry.Name + " was not ready within " + timeout.String() + ", read " + row.Log)
+	return row, cli.Refused(entry.Name+" was not ready within "+timeout.String()+", read "+row.Log, "")
 }
 
 func startService(entry service) (int, error) {
@@ -193,7 +194,7 @@ func startService(entry service) (int, error) {
 	cmd.Stderr = logFile
 	cmd.SysProcAttr = detachAttr()
 	if err := cmd.Start(); err != nil {
-		return 0, &codedError{code: exitFailure, message: "could not start " + entry.Name, cause: err}
+		return 0, &cli.Error{Code: cli.ExitFailure, Message: "could not start " + entry.Name, Cause: err}
 	}
 	go func() { _ = cmd.Wait() }()
 	if err := os.WriteFile(filepath.Join(dir, entry.Name+".pid"), []byte(strconv.Itoa(cmd.Process.Pid)), 0o644); err != nil {
@@ -289,16 +290,17 @@ var serviceStatusCmd = &cobra.Command{
 }
 
 var serviceLogsCmd = &cobra.Command{
-	Use:   "logs <name>",
-	Short: "Print the log of a service this cli started",
-	Args:  cobra.ExactArgs(1),
+	Use:         "logs <name>",
+	Annotations: map[string]string{"mcp": "read"},
+	Short:       "Print the log of a service this cli started",
+	Args:        cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if _, err := pickServices(args); err != nil {
 			return err
 		}
 		raw, err := os.ReadFile(serviceLog(args[0]))
 		if err != nil {
-			return refused("no log for " + args[0] + " yet")
+			return cli.Refused("no log for "+args[0]+" yet", "")
 		}
 		cmd.Print(string(raw))
 		return nil

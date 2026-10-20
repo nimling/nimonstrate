@@ -1,14 +1,11 @@
 package nimonstrate
 
 import (
-	"context"
-	"fmt"
 	"io"
 	"os"
-	"os/signal"
 	"strings"
-	"syscall"
 
+	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
@@ -43,7 +40,10 @@ var rootCmd = &cobra.Command{
 		noBannerFlag = SettingBool("NIMON_NO_BANNER")
 		noColorFlag = SettingBool("NIMON_NO_COLOR")
 		verboseFlag = SettingBool("NIMON_VERBOSE")
-		styled = colorAllowed()
+		if noColorFlag {
+			os.Setenv("NO_COLOR", "1")
+		}
+		styled = cli.Colour(os.Stdout)
 		traceConfig()
 		if noBannerFlag || jsonFlag {
 			bannerSuppressed.Store(true)
@@ -174,9 +174,6 @@ func resetFlags(cmd *cobra.Command) {
 }
 
 func Run(args []string, out io.Writer, errOut io.Writer) int {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
 	resetFlags(rootCmd)
 	bannerSuppressed.Store(false)
 	defer resetFlags(rootCmd)
@@ -186,25 +183,11 @@ func Run(args []string, out io.Writer, errOut io.Writer) int {
 	rootCmd.SetErr(errOut)
 	traceOut = errOut
 
-	cmd, err := rootCmd.ExecuteContextC(ctx)
-	if err == nil {
-		journalCommand(cmd, args)
-		return exitOK
+	code := cli.Execute(rootCmd)
+	if code == cli.ExitOK {
+		if cmd, _, err := rootCmd.Find(args); err == nil {
+			journalCommand(cmd, args)
+		}
 	}
-	if incomplete(cmd) {
-		cmd.SetOut(errOut)
-		defer cmd.SetOut(nil)
-		_ = cmd.Help()
-		return exitRejected
-	}
-
-	fmt.Fprintln(errOut, fail(err.Error()))
-	return ExitCode(err)
-}
-
-func incomplete(cmd *cobra.Command) bool {
-	if cmd == nil || cmd.Args == nil || len(cmd.Flags().Args()) > 0 {
-		return false
-	}
-	return cmd.Args(cmd, nil) != nil
+	return code
 }

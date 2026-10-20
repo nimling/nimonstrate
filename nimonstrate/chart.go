@@ -251,9 +251,10 @@ func arrive(args []string) error {
 }
 
 var chartPageCmd = &cobra.Command{
-	Use:   "page [route|url]",
-	Short: "The open page, or the route given, as text",
-	Args:  cobra.MaximumNArgs(1),
+	Use:         "page [route|url]",
+	Annotations: map[string]string{"mcp": "read"},
+	Short:       "The open page, or the route given, as text",
+	Args:        cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if err := arrive(args); err != nil {
 			return err

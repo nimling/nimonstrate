@@ -9,6 +9,7 @@ import (
 
 	"github.com/chromedp/cdproto/browser"
 	"github.com/chromedp/cdproto/input"
+	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -92,7 +93,7 @@ func (s *Session) triggerDownload(target string) (*downloadRecord, error) {
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
-	return nil, refused("clicked " + target + " but no download began within 20s; it may not be a download trigger")
+	return nil, cli.Refused("clicked "+target+" but no download began within 20s; it may not be a download trigger", "")
 }
 
 type downloadRequest struct {
@@ -110,10 +111,11 @@ var downloadCmd = &cobra.Command{
 }
 
 var downloadsCmd = &cobra.Command{
-	Use:     "downloads",
-	Short:   "The files the session has downloaded, saved under <store>/<host>/downloads",
-	GroupID: groupBrowser,
-	Args:    cobra.NoArgs,
+	Use:         "downloads",
+	Annotations: map[string]string{"mcp": "read"},
+	Short:       "The files the session has downloaded, saved under <store>/<host>/downloads",
+	GroupID:     groupBrowser,
+	Args:        cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return remote("downloads", nil)(cmd, args)
 	},

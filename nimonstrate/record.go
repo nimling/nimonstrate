@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/chromedp/cdproto/page"
+	"github.com/nimling/nimbody/cli"
 )
 
 type frameRef struct {
@@ -87,7 +88,7 @@ type recordReply struct {
 
 func (s *Session) recordStart(name string) (recordReply, error) {
 	if s.recorder != nil {
-		return recordReply{}, refused("a recording named " + s.recorder.name + " is already running, stop it first")
+		return recordReply{}, cli.Refused("a recording named "+s.recorder.name+" is already running, stop it first", "")
 	}
 	if name == "" {
 		_, title := s.pageInfo()
@@ -120,7 +121,7 @@ func (s *Session) recordStart(name string) (recordReply, error) {
 		s.mu.Lock()
 		s.recorder = nil
 		s.mu.Unlock()
-		return recordReply{}, &codedError{code: exitFailure, message: "could not start the screencast", cause: err}
+		return recordReply{}, &cli.Error{Code: cli.ExitFailure, Message: "could not start the screencast", Cause: err}
 	}
 	rec.redact(s)
 	return recordReply{Name: name, Dir: dir}, nil
@@ -204,7 +205,7 @@ func (s *Session) recordStop() error {
 	s.recorder = nil
 	s.mu.Unlock()
 	if rec == nil {
-		return refused("no recording is running")
+		return cli.Refused("no recording is running", "")
 	}
 	_ = page.StopScreencast().Do(s.executor())
 	rec.writes.Wait()

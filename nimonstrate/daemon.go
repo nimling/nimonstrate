@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -39,7 +40,7 @@ var serveCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		var options serveOptions
 		if err := json.Unmarshal([]byte(args[0]), &options); err != nil {
-			return rejected("unreadable serve options")
+			return cli.Rejected("unreadable serve options", "")
 		}
 		return serveSession(cmd.Context(), options)
 	},
@@ -55,7 +56,7 @@ func decode[T any](payload json.RawMessage) (T, error) {
 		return value, nil
 	}
 	if err := json.Unmarshal(payload, &value); err != nil {
-		return value, rejected("unreadable payload: " + err.Error())
+		return value, cli.Rejected("unreadable payload: "+err.Error(), "")
 	}
 	return value, nil
 }
@@ -82,7 +83,7 @@ func serveSession(ctx context.Context, options serveOptions) error {
 		}
 		handler, found := ops[envelope.Command]
 		if !found {
-			return replyError(rejected("no operation is called " + envelope.Command))
+			return replyError(cli.Rejected("no operation is called "+envelope.Command, ""))
 		}
 		value, err := handler(session, envelope.Payload)
 		if err != nil {
@@ -155,7 +156,7 @@ func daemonPid(session string) int {
 }
 
 func spawnDaemon(ctx context.Context, options serveOptions) error {
-	executable, err := resolvedExecutable()
+	executable, err := cli.Executable()
 	if err != nil {
 		return err
 	}
@@ -182,7 +183,7 @@ func spawnDaemon(ctx context.Context, options serveOptions) error {
 	cmd.Stderr = logFile
 	cmd.SysProcAttr = detachAttr()
 	if err := cmd.Start(); err != nil {
-		return &codedError{code: exitFailure, message: "could not start the session", cause: err}
+		return &cli.Error{Code: cli.ExitFailure, Message: "could not start the session", Cause: err}
 	}
 	go func() { _ = cmd.Wait() }()
 
@@ -211,7 +212,7 @@ func spawnDaemon(ctx context.Context, options serveOptions) error {
 	if len(lines) > 5 {
 		lines = lines[len(lines)-5:]
 	}
-	return &codedError{code: exitFailure, message: "the session did not come up: " + strings.Join(lines, " | ")}
+	return &cli.Error{Code: cli.ExitFailure, Message: "the session did not come up: " + strings.Join(lines, " | ")}
 }
 
 type statusReply struct {
@@ -268,7 +269,7 @@ var openCmd = &cobra.Command{
 			}
 			scale, err := strconv.ParseFloat(openScale, 64)
 			if err != nil || scale <= 0 {
-				return rejected("NIMON_BROWSER_SCALE is " + openScale + ", which is not a number above zero")
+				return cli.Rejected("NIMON_BROWSER_SCALE is "+openScale+", which is not a number above zero", "")
 			}
 			if _, err := browserExecutable(); err != nil {
 				return err

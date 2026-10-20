@@ -11,12 +11,14 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/nimling/nimbody/cli"
 )
 
 func browserExecutable() (string, error) {
 	path, _, _ := chosenBrowser()
 	if path == "" {
-		return "", refused("no Chromium browser found; set NIMON_BROWSER to a .app or an executable")
+		return "", cli.Refused("no Chromium browser found; set NIMON_BROWSER to a .app or an executable", "")
 	}
 	return resolveExecutable(path)
 }
@@ -29,16 +31,16 @@ func resolveExecutable(path string) (string, error) {
 	if !strings.Contains(path, string(os.PathSeparator)) {
 		found, err := exec.LookPath(path)
 		if err != nil {
-			return "", refused("no browser called " + path + " on the path, set NIMON_BROWSER to a .app or an executable")
+			return "", cli.Refused("no browser called "+path+" on the path, set NIMON_BROWSER to a .app or an executable", "")
 		}
 		path = found
 	}
 	info, err := os.Stat(path)
 	if err != nil {
-		return "", refused("no browser at " + path + ", set NIMON_BROWSER to a .app or an executable")
+		return "", cli.Refused("no browser at "+path+", set NIMON_BROWSER to a .app or an executable", "")
 	}
 	if info.IsDir() || info.Mode()&0o111 == 0 {
-		return "", refused(path + " is not an executable")
+		return "", cli.Refused(path+" is not an executable", "")
 	}
 	return path, nil
 }
@@ -58,15 +60,15 @@ func profileDir(profile string) (string, error) {
 func parseViewport(text string) (int, int, error) {
 	w, h, found := strings.Cut(strings.ToLower(text), "x")
 	if !found {
-		return 0, 0, rejected("a viewport looks like 1440x900, got " + text)
+		return 0, 0, cli.Rejected("a viewport looks like 1440x900, got "+text, "")
 	}
 	width, err := strconv.Atoi(strings.TrimSpace(w))
 	if err != nil || width <= 0 {
-		return 0, 0, rejected("a viewport looks like 1440x900, got " + text)
+		return 0, 0, cli.Rejected("a viewport looks like 1440x900, got "+text, "")
 	}
 	height, err := strconv.Atoi(strings.TrimSpace(h))
 	if err != nil || height <= 0 {
-		return 0, 0, rejected("a viewport looks like 1440x900, got " + text)
+		return 0, 0, cli.Rejected("a viewport looks like 1440x900, got "+text, "")
 	}
 	return width, height, nil
 }
@@ -107,7 +109,7 @@ func launchBrowser(ctx context.Context, profile string, headless bool, width int
 			break
 		}
 	}
-	return nil, refused("no browser came up: " + strings.Join(failures, "; "))
+	return nil, cli.Refused("no browser came up: "+strings.Join(failures, "; "), "")
 }
 
 func launchExecutable(ctx context.Context, executable string, profile string, headless bool, width int, height int) (*launch, error) {
@@ -144,7 +146,7 @@ func launchExecutable(ctx context.Context, executable string, profile string, he
 		cmd.SysProcAttr = detachAttr()
 	}
 	if err := cmd.Start(); err != nil {
-		return nil, &codedError{code: exitFailure, message: "could not start " + executable, cause: err}
+		return nil, &cli.Error{Code: cli.ExitFailure, Message: "could not start " + executable, Cause: err}
 	}
 
 	wsURL, err := waitDevTools(ctx, dir, cmd, 12*time.Second)
@@ -170,7 +172,7 @@ func waitDevTools(ctx context.Context, dir string, cmd *exec.Cmd, patience time.
 			if err == nil {
 				err = errors.New("exited")
 			}
-			return "", refused("the browser " + err.Error() + " before it opened its DevTools port; it hands a second launch to its running instance, or another browser holds the profile")
+			return "", cli.Refused("the browser "+err.Error()+" before it opened its DevTools port; it hands a second launch to its running instance, or another browser holds the profile", "")
 		case <-ctx.Done():
 			return "", ctx.Err()
 		case <-time.After(100 * time.Millisecond):
@@ -189,5 +191,5 @@ func waitDevTools(ctx context.Context, dir string, cmd *exec.Cmd, patience time.
 	if cmd.Process != nil {
 		_ = cmd.Process.Kill()
 	}
-	return "", refused("the browser did not open its DevTools port within " + patience.String())
+	return "", cli.Refused("the browser did not open its DevTools port within "+patience.String(), "")
 }

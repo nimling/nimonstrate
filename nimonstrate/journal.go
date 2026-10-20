@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -120,7 +121,7 @@ var storyStartCmd = &cobra.Command{
 			return err
 		}
 		if _, err := os.Stat(path); err == nil {
-			return refused("a story is already being recorded in this session; nimon story stop writes it")
+			return cli.Refused("a story is already being recorded in this session; nimon story stop writes it", "")
 		}
 		raw, err := json.Marshal(journalEntry{Kind: "story", Name: args[0], Start: status.URL, Video: storyRecordVideo || storyRecordGIF})
 		if err != nil {
@@ -150,7 +151,7 @@ var storyStopCmd = &cobra.Command{
 		}
 		file, err := os.Open(path)
 		if err != nil {
-			return refused("no story is being recorded in this session; nimon story start <name> begins one")
+			return cli.Refused("no story is being recorded in this session; nimon story start <name> begins one", "")
 		}
 		var head journalEntry
 		var steps []storyStep

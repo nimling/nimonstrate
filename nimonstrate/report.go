@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -119,7 +120,7 @@ var reportCmd = &cobra.Command{
 		host := hostSlug(pageURL)
 		items := reportItems(host)
 		if len(items) == 0 {
-			return refused("nothing on record for " + host + "; nimon explore site, collect site, prep site or security site writes it")
+			return cli.Refused("nothing on record for "+host+"; nimon explore site, collect site, prep site or security site writes it", "")
 		}
 
 		routes := map[string]bool{}
