@@ -9,3 +9,4 @@ The `nimon` cli: one Go binary in `nimonstrate/` that drives a real browser, the
 ## Index
 
 1. `.claude/rules/surfaces.md`: how a command, a flag or a check is added or changed so the cli, the mcp server, the plugin, the skills and the docs stay in step, and how the installed copy is refreshed.
+2. `.claude/rules/cli.md`: what a change to the `nimon` cli must update, against the shared `cli` formula and `github.com/nimling/nimbody/cli`.

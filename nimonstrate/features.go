@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -179,7 +180,7 @@ var featuresShowCmd = &cobra.Command{
 			return err
 		}
 		if count == 0 {
-			return refused("no features on record for " + args[0] + "; nimon explore page " + args[0] + " writes them")
+			return cli.Refused("no features on record for "+args[0]+"; nimon explore page "+args[0]+" writes them", "")
 		}
 		cmd.Print(text)
 		return nil
@@ -200,7 +201,7 @@ var featuresExportCmd = &cobra.Command{
 			return err
 		}
 		if count == 0 {
-			return refused("no features on record")
+			return cli.Refused("no features on record", "")
 		}
 		if featuresOut == "" {
 			cmd.Print(text)
@@ -272,7 +273,7 @@ var bugsShowCmd = &cobra.Command{
 			return err
 		}
 		if count == 0 {
-			return refused("no bugs on record for " + args[0] + "; nimon review page " + args[0] + " writes them")
+			return cli.Refused("no bugs on record for "+args[0]+"; nimon review page "+args[0]+" writes them", "")
 		}
 		cmd.Print(text)
 		return nil
@@ -293,7 +294,7 @@ var bugsExportCmd = &cobra.Command{
 			return err
 		}
 		if count == 0 {
-			return refused("no bugs on record")
+			return cli.Refused("no bugs on record", "")
 		}
 		if featuresOut == "" {
 			cmd.Print(text)

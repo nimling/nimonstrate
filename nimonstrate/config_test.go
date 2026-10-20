@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/nimling/nimbody/cli"
 )
 
 func TestConfigLayers(t *testing.T) {
@@ -52,7 +54,7 @@ func TestConfigLayers(t *testing.T) {
 func TestConfigRefusals(t *testing.T) {
 	home := pinHome(t)
 
-	if code, _, errOut := runCLI(t, "config", "put", "NIMON_NOPE=1"); code != exitRejected || !strings.Contains(errOut, "unknown key") {
+	if code, _, errOut := runCLI(t, "config", "put", "NIMON_NOPE=1"); code != cli.ExitRejected || !strings.Contains(errOut, "unknown key") {
 		t.Fatalf("an unknown key is not rejected: %d %s", code, errOut)
 	}
 
@@ -63,7 +65,7 @@ func TestConfigRefusals(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(project, "config.env"), []byte("NIMON_API_KEY=abc\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if code, _, errOut := runCLI(t, "config", "get"); code != exitRefused || !strings.Contains(errOut, "NIMON_API_KEY") {
+	if code, _, errOut := runCLI(t, "config", "get"); code != cli.ExitRefused || !strings.Contains(errOut, "NIMON_API_KEY") {
 		t.Fatalf("a secret in the project file is not refused: %d %s", code, errOut)
 	}
 }
@@ -77,7 +79,10 @@ func TestManualAndVersion(t *testing.T) {
 	if out := okCLI(t, "help"); !strings.Contains(out, "nimon run") || strings.Contains(out, "```") {
 		t.Fatalf("the manual is not the skill body: %s", out)
 	}
-	if out := okCLI(t, "skill", "get", "nimon-pr"); !strings.HasPrefix(out, "---\nname: nimon-pr") {
+	if out := okCLI(t, "skill", "get"); !strings.HasPrefix(out, "---\nname: nimon\n") {
+		t.Fatalf("skill get does not print the cli skill: %s", out[:40])
+	}
+	if out := okCLI(t, "skill", "get", "nimon-pr/SKILL.md"); !strings.HasPrefix(out, "---\nname: nimon-pr") {
 		t.Fatalf("the pr skill is not embedded: %s", out[:40])
 	}
 }
@@ -86,15 +91,15 @@ func TestMCPTools(t *testing.T) {
 	pinHome(t)
 
 	names := map[string]bool{}
-	for _, tool := range mcpTools(rootCmd) {
+	for _, tool := range cli.Tools(rootCmd, pluginName) {
 		names[tool.Name] = true
 	}
-	for _, want := range []string{"config_get", "config_put", "doctor", "version", "run", "look", "look_marks", "chart_page", "explore_site"} {
+	for _, want := range []string{"doctor", "run", "look", "look_marks", "chart_page", "explore_site"} {
 		if !names[want] {
 			t.Fatalf("no tool %s in %v", want, names)
 		}
 	}
-	for _, outside := range []string{"mcp", "plugin_install", "skill_install", "completion"} {
+	for _, outside := range []string{"mcp", "plugin_install", "skill_install", "skill_get", "completion", "config_get", "config_put", "config_path", "login", "version"} {
 		if names[outside] {
 			t.Fatalf("%s is served as a tool", outside)
 		}

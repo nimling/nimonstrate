@@ -13,6 +13,13 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - name: Private module access
+        env:
+          GH_REPO_TOKEN: ${{ secrets.DOCKER_PACKAGE_READ }}
+        run: |
+          git config --global url."https://${GH_REPO_TOKEN}@github.com/".insteadOf "https://github.com/"
+          go env -w GOPRIVATE="github.com/nimling/*"
+          go mod download
       - uses: pnpm/action-setup@v4
         with:
           version: 10

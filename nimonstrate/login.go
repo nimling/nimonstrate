@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/chromedp/cdproto/input"
+	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -40,11 +41,11 @@ func (s *Session) login(request loginRequest) (any, error) {
 	delay := settingDuration("NIMON_TYPING_DELAY", 40*time.Millisecond)
 	if request.User != "" {
 		if err := s.typeText(userTarget, request.User, delay); err != nil {
-			return nil, refused("could not fill the username field; name it with --user-field css=...: " + err.Error())
+			return nil, cli.Refused("could not fill the username field; name it with --user-field css=...: "+err.Error(), "")
 		}
 	}
 	if err := s.typeText(passTarget, request.Pass, delay); err != nil {
-		return nil, refused("could not fill the password field; name it with --pass-field css=...: " + err.Error())
+		return nil, cli.Refused("could not fill the password field; name it with --pass-field css=...: "+err.Error(), "")
 	}
 	if request.Submit != "" {
 		if _, err := s.click(request.Submit, input.Left, 1); err != nil {
@@ -75,7 +76,7 @@ var loginCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		pass := os.Getenv(loginPassEnv)
 		if loginPassEnv == "" || pass == "" {
-			return rejected("set --pass-env to the name of an environment variable holding the password, so it never appears on the command line")
+			return cli.Rejected("set --pass-env to the name of an environment variable holding the password, so it never appears on the command line", "")
 		}
 		user := loginUser
 		if loginUserEnv != "" {

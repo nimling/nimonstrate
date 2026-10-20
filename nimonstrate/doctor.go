@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os/exec"
 
+	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -21,9 +22,10 @@ const (
 )
 
 var doctorCmd = &cobra.Command{
-	Use:   "doctor",
-	Short: "Whether this machine can drive, record and publish: the browser, ffmpeg, claude, gh and the config files",
-	Args:  cobra.NoArgs,
+	Use:         "doctor",
+	Annotations: map[string]string{"mcp": "read"},
+	Short:       "Whether this machine can drive, record and publish: the browser, ffmpeg, claude, gh and the config files",
+	Args:        cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		rows := []checkRow{
 			checkBrowser(),
@@ -41,21 +43,21 @@ var doctorCmd = &cobra.Command{
 		out := cmd.OutOrStdout()
 		broken := 0
 		for _, row := range rows {
-			mark := good
+			mark := style.Green
 			switch row.State {
 			case stateWarn:
-				mark = warn
+				mark = style.Warn
 			case stateBroken:
-				mark = fail
+				mark = style.Red
 				broken++
 			}
-			fmt.Fprintf(out, "  %s %s\n", mark(pad(row.Check, 10)), dim(row.Detail))
+			fmt.Fprintf(out, "  %s %s\n", mark(pad(row.Check, 10)), style.Dim(row.Detail))
 			if row.Fix != "" && row.State != stateOK {
-				fmt.Fprintln(out, "    "+dim(row.Fix))
+				fmt.Fprintln(out, "    "+style.Dim(row.Fix))
 			}
 		}
 		if broken > 0 {
-			return &codedError{code: exitFailure, message: "the machine is not ready, see the broken checks above"}
+			return &cli.Error{Code: cli.ExitFailure, Message: "the machine is not ready, see the broken checks above"}
 		}
 		return nil
 	},

@@ -10,6 +10,7 @@ import (
 
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
+	"github.com/nimling/nimbody/cli"
 )
 
 type navigateRequest struct {
@@ -28,7 +29,7 @@ func resolveRoute(target string) (string, error) {
 	}
 	base := strings.TrimRight(Setting("NIMON_BASE_URL"), "/")
 	if base == "" {
-		return "", refused("a route needs NIMON_BASE_URL, set it with nimon config put --project NIMON_BASE_URL=http://localhost:4200 or pass a full url")
+		return "", cli.Refused("a route needs NIMON_BASE_URL, set it with nimon config put --project NIMON_BASE_URL=http://localhost:4200 or pass a full url", "")
 	}
 	if !strings.HasPrefix(target, "/") {
 		target = "/" + target
@@ -43,7 +44,7 @@ func (s *Session) navigate(target string) (navigateReply, error) {
 	}
 	s.step("go", target, "")
 	if err := chromedp.Run(s.ctx, chromedp.Navigate(url)); err != nil {
-		return navigateReply{}, &codedError{code: exitFailure, message: "could not open " + url, cause: err}
+		return navigateReply{}, &cli.Error{Code: cli.ExitFailure, Message: "could not open " + url, Cause: err}
 	}
 	s.settle(500 * time.Millisecond)
 	if err := s.ensureWorld(); err != nil {
@@ -103,14 +104,14 @@ func (s *Session) wait(request waitRequest) (any, error) {
 	case request.Gone != "":
 		for time.Now().Before(deadline) {
 			if _, err := s.resolve(request.Gone); err != nil {
-				if ExitCode(err) == exitRejected {
+				if cli.ExitCode(err) == cli.ExitRejected {
 					return nil, err
 				}
 				return map[string]string{"gone": request.Gone}, nil
 			}
 			time.Sleep(150 * time.Millisecond)
 		}
-		return nil, refused(request.Gone + " is still on the page after " + timeout.String())
+		return nil, cli.Refused(request.Gone+" is still on the page after "+timeout.String(), "")
 	case request.Text != "":
 		for time.Now().Before(deadline) {
 			var present bool
@@ -120,7 +121,7 @@ func (s *Session) wait(request waitRequest) (any, error) {
 			}
 			time.Sleep(150 * time.Millisecond)
 		}
-		return nil, refused("the text " + strconv.Quote(request.Text) + " did not appear within " + timeout.String())
+		return nil, cli.Refused("the text "+strconv.Quote(request.Text)+" did not appear within "+timeout.String(), "")
 	case request.URL != "":
 		for time.Now().Before(deadline) {
 			location, _ := s.pageInfo()
@@ -130,12 +131,12 @@ func (s *Session) wait(request waitRequest) (any, error) {
 			time.Sleep(150 * time.Millisecond)
 		}
 		location, _ := s.pageInfo()
-		return nil, refused("the url is " + location + ", not " + request.URL + ", after " + timeout.String())
+		return nil, cli.Refused("the url is "+location+", not "+request.URL+", after "+timeout.String(), "")
 	case request.Idle:
 		s.settle(700 * time.Millisecond)
 		return map[string]bool{"idle": true}, nil
 	}
-	return nil, rejected("wait needs a target, --text, --url, --gone or --idle")
+	return nil, cli.Rejected("wait needs a target, --text, --url, --gone or --idle", "")
 }
 
 func (s *Session) screenshot(file string, hideOverlay bool) (string, error) {
@@ -280,7 +281,7 @@ type zoomRequest struct {
 
 func (s *Session) zoom(request zoomRequest) (any, error) {
 	if s.recorder == nil {
-		return nil, refused("zoom is applied when the recording is composed, start one with nimon record start")
+		return nil, cli.Refused("zoom is applied when the recording is composed, start one with nimon record start", "")
 	}
 	duration, err := parseDuration(request.Duration, 0)
 	if err != nil {
@@ -302,13 +303,13 @@ func (s *Session) zoom(request zoomRequest) (any, error) {
 	if request.Rect != "" {
 		parts := strings.Split(request.Rect, ",")
 		if len(parts) != 4 {
-			return nil, rejected("a rect looks like x,y,w,h, got " + request.Rect)
+			return nil, cli.Rejected("a rect looks like x,y,w,h, got "+request.Rect, "")
 		}
 		values := make([]float64, 4)
 		for index, part := range parts {
 			value, err := strconv.ParseFloat(strings.TrimSpace(part), 64)
 			if err != nil {
-				return nil, rejected("a rect looks like x,y,w,h, got " + request.Rect)
+				return nil, cli.Rejected("a rect looks like x,y,w,h, got "+request.Rect, "")
 			}
 			values[index] = value
 		}
@@ -346,7 +347,7 @@ func (s *Session) overlayToggle(request overlayRequest) error {
 		_, err := s.overlay("show", request.On)
 		return err
 	}
-	return rejected("overlay toggles keys, cursor or all")
+	return cli.Rejected("overlay toggles keys, cursor or all", "")
 }
 
 type inspectRequest struct {
@@ -375,7 +376,7 @@ func (s *Session) inspect(request inspectRequest) (any, error) {
 		s.mu.Unlock()
 		return map[string]bool{"cleared": true}, nil
 	}
-	return nil, rejected("inspect console, network, a11y or clear")
+	return nil, cli.Rejected("inspect console, network, a11y or clear", "")
 }
 
 type expectRequest struct {
@@ -406,7 +407,7 @@ func (s *Session) expect(request expectRequest) (any, error) {
 			return nil, err
 		}
 		if !strings.Contains(text, request.Arg) {
-			return nil, refused(request.Target + " reads " + strconv.Quote(strings.TrimSpace(text)) + ", not " + strconv.Quote(request.Arg))
+			return nil, cli.Refused(request.Target+" reads "+strconv.Quote(strings.TrimSpace(text))+", not "+strconv.Quote(request.Arg), "")
 		}
 		return map[string]string{"text": text}, nil
 	case "value":
@@ -419,7 +420,7 @@ func (s *Session) expect(request expectRequest) (any, error) {
 			return nil, err
 		}
 		if value != request.Arg {
-			return nil, refused(request.Target + " holds " + strconv.Quote(value) + ", not " + strconv.Quote(request.Arg))
+			return nil, cli.Refused(request.Target+" holds "+strconv.Quote(value)+", not "+strconv.Quote(request.Arg), "")
 		}
 		return map[string]string{"value": value}, nil
 	case "count":
@@ -429,18 +430,18 @@ func (s *Session) expect(request expectRequest) (any, error) {
 		}
 		selector := strings.TrimPrefix(request.Target, "css=")
 		if selector == request.Target {
-			return nil, rejected("count expects a css= target")
+			return nil, cli.Rejected("count expects a css= target", "")
 		}
 		var count int
 		if err := chromedp.Run(s.ctx, chromedp.Evaluate("document.querySelectorAll("+strconv.Quote(selector)+").length", &count)); err != nil {
 			return nil, err
 		}
 		if !compare(count, op, number) {
-			return nil, refused(selector + " matches " + strconv.Itoa(count) + " elements, expected " + op + " " + strconv.Itoa(number))
+			return nil, cli.Refused(selector+" matches "+strconv.Itoa(count)+" elements, expected "+op+" "+strconv.Itoa(number), "")
 		}
 		return map[string]int{"count": count}, nil
 	}
-	return nil, rejected("expect visible, hidden, text:<str>, value:<str>, url:<str> or count<op><n>")
+	return nil, cli.Rejected("expect visible, hidden, text:<str>, value:<str>, url:<str> or count<op><n>", "")
 }
 
 func pointScript(x float64, y float64, property string) string {
@@ -453,7 +454,7 @@ func parseCount(text string) (string, int, error) {
 		if strings.HasPrefix(text, op) {
 			number, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(text, op)))
 			if err != nil {
-				return "", 0, rejected("count looks like count>=3, got " + text)
+				return "", 0, cli.Rejected("count looks like count>=3, got "+text, "")
 			}
 			if op == "=" {
 				op = "=="
@@ -463,7 +464,7 @@ func parseCount(text string) (string, int, error) {
 	}
 	number, err := strconv.Atoi(text)
 	if err != nil {
-		return "", 0, rejected("count looks like count>=3, got " + text)
+		return "", 0, cli.Rejected("count looks like count>=3, got "+text, "")
 	}
 	return "==", number, nil
 }
@@ -495,7 +496,7 @@ func (s *Session) handleDialog(accept bool, text string) error {
 		params = params.WithPromptText(text)
 	}
 	if err := params.Do(s.executor()); err != nil {
-		return refused("no dialog is open")
+		return cli.Refused("no dialog is open", "")
 	}
 	s.mu.Lock()
 	s.dialog = ""

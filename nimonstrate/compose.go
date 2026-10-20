@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nimling/nimbody/cli"
 	"golang.org/x/image/draw"
 )
 
@@ -43,7 +44,7 @@ func readRecording(dir string) ([]frameRef, timeline, error) {
 	var tl timeline
 	raw, err := os.ReadFile(filepath.Join(dir, "frames.json"))
 	if err != nil {
-		return nil, tl, refused(dir + " holds no frames.json, it is not a finished recording")
+		return nil, tl, cli.Refused(dir+" holds no frames.json, it is not a finished recording", "")
 	}
 	if err := json.Unmarshal(raw, &frames); err != nil {
 		return nil, tl, err
@@ -60,14 +61,14 @@ func readRecording(dir string) ([]frameRef, timeline, error) {
 
 func compose(dir string, options composeOptions) (composeResult, error) {
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
-		return composeResult{}, refused("ffmpeg is not on the path, the recording stays as frames under " + dir)
+		return composeResult{}, cli.Refused("ffmpeg is not on the path, the recording stays as frames under "+dir, "")
 	}
 	frames, tl, err := readRecording(dir)
 	if err != nil {
 		return composeResult{}, err
 	}
 	if len(frames) == 0 {
-		return composeResult{}, refused("the recording holds no frames")
+		return composeResult{}, cli.Refused("the recording holds no frames", "")
 	}
 	fps, _ := strconv.Atoi(Setting("NIMON_RECORD_FPS"))
 	if fps <= 0 {
@@ -96,7 +97,7 @@ func compose(dir string, options composeOptions) (composeResult, error) {
 	}
 	_ = stdin.Close()
 	if err := ffmpeg.Wait(); err != nil {
-		return composeResult{}, &codedError{code: exitFailure, message: "ffmpeg failed: " + strings.TrimSpace(stderr.String())}
+		return composeResult{}, &cli.Error{Code: cli.ExitFailure, Message: "ffmpeg failed: " + strings.TrimSpace(stderr.String())}
 	}
 
 	addChapters(mp4, tl)
@@ -278,7 +279,7 @@ func renderGIF(dir string, name string, mp4 string) (string, error) {
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		return "", &codedError{code: exitFailure, message: "ffmpeg gif failed: " + strings.TrimSpace(stderr.String())}
+		return "", &cli.Error{Code: cli.ExitFailure, Message: "ffmpeg gif failed: " + strings.TrimSpace(stderr.String())}
 	}
 	return gif, nil
 }

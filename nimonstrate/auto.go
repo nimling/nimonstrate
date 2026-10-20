@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -37,7 +38,7 @@ var autoCmd = &cobra.Command{
 func claudePath() (string, error) {
 	path, err := exec.LookPath("claude")
 	if err != nil {
-		return "", refused("the claude cli is not on the path, auto and chart --describe run through it: https://claude.com/claude-code")
+		return "", cli.Refused("the claude cli is not on the path, auto and chart --describe run through it: https://claude.com/claude-code", "")
 	}
 	return path, nil
 }
@@ -54,7 +55,7 @@ func runClaudePrint(cmd *cobra.Command, prompt string, tools []string, live bool
 	}
 	run := exec.CommandContext(cmd.Context(), path, argv...)
 	run.Dir = workDir()
-	own, err := resolvedExecutable()
+	own, err := cli.Executable()
 	if err != nil {
 		return "", err
 	}
@@ -68,7 +69,7 @@ func runClaudePrint(cmd *cobra.Command, prompt string, tools []string, live bool
 	}
 	run.Stderr = cmd.ErrOrStderr()
 	if err := run.Run(); err != nil {
-		return out.String(), &codedError{code: exitFailure, message: "claude -p failed", cause: err}
+		return out.String(), &cli.Error{Code: cli.ExitFailure, Message: "claude -p failed", Cause: err}
 	}
 	return out.String(), nil
 }

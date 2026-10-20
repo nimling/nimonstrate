@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/nimling/nimbody/cli"
 )
 
 func pinHome(t *testing.T) string {
@@ -43,7 +45,7 @@ func okCLI(t *testing.T, args ...string) string {
 	t.Helper()
 
 	code, out, errOut := runCLI(t, args...)
-	if code != exitOK {
+	if code != cli.ExitOK {
 		t.Fatalf("nimon %v exited %d: %s%s", args, code, out, errOut)
 	}
 	return out

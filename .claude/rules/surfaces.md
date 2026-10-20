@@ -13,10 +13,10 @@ paths:
 ## What is derived and what is written
 
 1. **cli**: the cobra commands and flags, one file per area (`prep.go`, `security.go`, `review.go`). The `Short` line and the flag usage strings are the text every other surface shows.
-2. **mcp server**: `nimon mcp` (`mcp.go`) serves every cobra command as a tool, its `Short` as the description and its flags as the input schema. A new command or flag needs no mcp code; a vague `Short` or flag usage is a vague tool.
+2. **mcp server**: `nimon mcp` (`mcp.go`, `cli.MCPCommand` from `github.com/nimling/nimbody/cli`) serves every leaf command but the tooling as a tool, its `Short` as the description and its flags as the input schema. A command that only observes and its verb does not say so carries `Annotations: map[string]string{"mcp": "read"}`. A new command or flag needs no other mcp code; a vague `Short` or flag usage is a vague tool.
 3. **daemon ops**: a command that works on the open page registers an op in `ops["<name>"]` inside the area file's `init`, called from the cli with `call("<name>", payload, &result)`. The daemon is the running binary, so a changed op only takes effect after the session is closed and reopened on the new build.
-4. **skills**: `nimonstrate/skill/nimon/SKILL.md` and `nimonstrate/skill/nimon-pr/SKILL.md`, embedded into the binary by `skill.go`. They are written by hand: the command list line and the paragraph that explains the command.
-5. **plugin**: `nimon plugin install` (`plugin.go`) writes the plugin manifest, both skills from the embedded copies and the mcp server entry, then registers it with `claude`. It carries what the binary carries, nothing more.
+4. **skills**: `nimonstrate/skill/nimon/SKILL.md` and `nimonstrate/skill/nimon-pr/SKILL.md`, embedded into the binary by `skill.go` as one tree served by `cli.SkillTreeCommand`. They are written by hand: the command list line and the paragraph that explains the command.
+5. **plugin**: `nimon plugin install|desktop|status` (`plugin.go`, `cli.PluginCommand` with `Tree`) writes the plugin manifest, every skill under `nimonstrate/skill/` and the mcp server entry, and registers it with `claude`; the plugin version hashes the whole skill tree. It carries what the binary carries, nothing more.
 6. **docs**: `docs/cli.md` holds the command reference lines, `README.md` the feature list. Both are written by hand.
 
 ## Changing a command, a flag or a check

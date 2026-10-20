@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -106,7 +107,7 @@ var noauthCmd = &cobra.Command{
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if !noauthAuthorized {
-			return refused("this sends requests to the app; run it only against a site you own or are authorized to test, and pass --authorized")
+			return cli.Refused("this sends requests to the app; run it only against a site you own or are authorized to test, and pass --authorized", "")
 		}
 		var status statusReply
 		if err := call("status", nil, &status); err != nil {
@@ -151,9 +152,10 @@ var noauthCmd = &cobra.Command{
 }
 
 var apisCmd = &cobra.Command{
-	Use:   "apis",
-	Short: "The same-origin API calls the session has seen",
-	Args:  cobra.NoArgs,
+	Use:         "apis",
+	Annotations: map[string]string{"mcp": "read"},
+	Short:       "The same-origin API calls the session has seen",
+	Args:        cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return remote("apis", nil)(cmd, args)
 	},

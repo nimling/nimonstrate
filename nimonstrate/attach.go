@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -78,7 +79,7 @@ func kindOf(command string) *browserKind {
 func browserProcesses() ([]browserProcess, error) {
 	raw, err := exec.Command("ps", "-axo", "pid=,command=").Output()
 	if err != nil {
-		return nil, &codedError{code: exitFailure, message: "could not list processes", cause: err}
+		return nil, &cli.Error{Code: cli.ExitFailure, Message: "could not list processes", Cause: err}
 	}
 	home, _ := os.UserHomeDir()
 	var out []browserProcess
@@ -274,7 +275,7 @@ func relaunch(ctx context.Context, name string, processes []browserProcess, want
 		}
 	}
 	if target == nil {
-		return nil, refused("no running " + name + " without a DevTools port to relaunch")
+		return nil, cli.Refused("no running "+name+" without a DevTools port to relaunch", "")
 	}
 	var kind browserKind
 	for _, candidate := range browserKinds {
@@ -292,17 +293,17 @@ func relaunch(ctx context.Context, name string, processes []browserProcess, want
 		time.Sleep(300 * time.Millisecond)
 	}
 	if alive(target.PID) {
-		return nil, refused(name + " did not quit; close it yourself, then run nimon attach again")
+		return nil, cli.Refused(name+" did not quit; close it yourself, then run nimon attach again", "")
 	}
 	_ = os.Remove(filepath.Join(target.DataDir, "DevToolsActivePort"))
 	cmd := exec.Command(target.Path, "--remote-debugging-port=0", "--user-data-dir="+target.DataDir, "--restore-last-session", wanted)
 	cmd.SysProcAttr = detachAttr()
 	if err := cmd.Start(); err != nil {
-		return nil, &codedError{code: exitFailure, message: "could not relaunch " + name, cause: err}
+		return nil, &cli.Error{Code: cli.ExitFailure, Message: "could not relaunch " + name, Cause: err}
 	}
 	go func() { _ = cmd.Wait() }()
 	if _, err := waitDevTools(ctx, target.DataDir, cmd, 30*time.Second); err != nil {
-		return nil, refused(name + " came back without a DevTools port, which Chrome refuses on its default profile since version 136; open the url in a profile started with --remote-debugging-port, or let nimon open launch its own")
+		return nil, cli.Refused(name+" came back without a DevTools port, which Chrome refuses on its default profile since version 136; open the url in a profile started with --remote-debugging-port, or let nimon open launch its own", "")
 	}
 	deadline = time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
@@ -312,7 +313,7 @@ func relaunch(ctx context.Context, name string, processes []browserProcess, want
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
-	return nil, refused(name + " is back with a DevTools port but no tab shows " + wanted + " yet; run nimon attach again")
+	return nil, cli.Refused(name+" is back with a DevTools port but no tab shows "+wanted+" yet; run nimon attach again", "")
 }
 
 var attachRelaunch bool
@@ -334,7 +335,7 @@ named as holding the url, nothing more.`,
 		wanted := args[0]
 		var status statusReply
 		if err := call("status", nil, &status); err == nil {
-			return refused("a session named " + status.Session + " is already open here; close it, or pick another with --session")
+			return cli.Refused("a session named "+status.Session+" is already open here; close it, or pick another with --session", "")
 		}
 		found, processes, err := findTab(wanted)
 		if err != nil {
@@ -351,16 +352,16 @@ named as holding the url, nothing more.`,
 				if err := printValue(cmd.OutOrStdout(), holders); err != nil {
 					return err
 				}
-				return refused("the url is open but not reachable over the DevTools protocol, see the drive column")
+				return cli.Refused("the url is open but not reachable over the DevTools protocol, see the drive column", "")
 			} else {
 				var names []string
 				for _, process := range processes {
 					names = appendUnique(names, process.Name)
 				}
 				if len(names) == 0 {
-					return refused("no browser is running; nimon open launches one")
+					return cli.Refused("no browser is running; nimon open launches one", "")
 				}
-				return refused("no tab in " + strings.Join(names, ", ") + " shows " + wanted + "; open it there, or nimon open " + wanted)
+				return cli.Refused("no tab in "+strings.Join(names, ", ")+" shows "+wanted+"; open it there, or nimon open "+wanted, "")
 			}
 		}
 		options := serveOptions{Session: sessionName(), Attach: found.WSURL, Target: found.Tab.ID, Browser: found.Browser}
@@ -375,10 +376,11 @@ named as holding the url, nothing more.`,
 }
 
 var browsersCmd = &cobra.Command{
-	Use:     "browsers",
-	Short:   "Every running browser, its pid, DevTools port and profile folder; remembered in ~/" + projectDirName + "/" + browserCacheName + " so attach finds it faster",
-	GroupID: groupBrowser,
-	Args:    cobra.NoArgs,
+	Use:         "browsers",
+	Annotations: map[string]string{"mcp": "read"},
+	Short:       "Every running browser, its pid, DevTools port and profile folder; remembered in ~/" + projectDirName + "/" + browserCacheName + " so attach finds it faster",
+	GroupID:     groupBrowser,
+	Args:        cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		processes, err := browserProcesses()
 		if err != nil {

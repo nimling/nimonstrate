@@ -4,6 +4,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/nimling/nimbody/cli"
 )
 
 type box struct {
@@ -43,20 +45,20 @@ func parsePoint(target string) (float64, float64, bool) {
 func (s *Session) resolve(target string) (hit, error) {
 	target = strings.TrimSpace(target)
 	if target == "" {
-		return hit{}, rejected("a target is needed, such as role=button[name=\"Save\"], text=\"Apply\", nim=handle, css=.foo, ref=3 or @x,y")
+		return hit{}, cli.Rejected("a target is needed, such as role=button[name=\"Save\"], text=\"Apply\", nim=handle, css=.foo, ref=3 or @x,y", "")
 	}
 	if x, y, ok := parsePoint(target); ok {
 		return hit{Box: box{X: x, Y: y}, CX: x, CY: y}, nil
 	}
 	if strings.HasPrefix(target, "@") {
-		return hit{}, rejected("coordinates look like @640,312, got " + target)
+		return hit{}, cli.Rejected("coordinates look like @640,312, got "+target, "")
 	}
 	var found *hit
 	if err := s.overlayInto(&found, "resolve", target); err != nil {
 		return hit{}, err
 	}
 	if found == nil {
-		return hit{}, &codedError{code: exitRefused, message: "nothing on the page matches " + target + ", run nimon snapshot --a11y to see what is there"}
+		return hit{}, &cli.Error{Code: cli.ExitRefused, Message: "nothing on the page matches " + target + ", run nimon snapshot --a11y to see what is there"}
 	}
 	return *found, nil
 }
@@ -65,7 +67,7 @@ func (s *Session) resolveWithin(target string, timeout time.Duration) (hit, erro
 	deadline := time.Now().Add(timeout)
 	for {
 		found, err := s.resolve(target)
-		if err == nil || ExitCode(err) == exitRejected || time.Now().After(deadline) {
+		if err == nil || cli.ExitCode(err) == cli.ExitRejected || time.Now().After(deadline) {
 			return found, err
 		}
 		time.Sleep(150 * time.Millisecond)
@@ -81,7 +83,7 @@ func parseDuration(text string, fallback time.Duration) (time.Duration, error) {
 	}
 	parsed, err := time.ParseDuration(text)
 	if err != nil {
-		return 0, rejected(text + " is not a duration like 800ms or 2s")
+		return 0, cli.Rejected(text+" is not a duration like 800ms or 2s", "")
 	}
 	return parsed, nil
 }

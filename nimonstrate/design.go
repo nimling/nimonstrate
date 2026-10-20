@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/chromedp/cdproto/page"
+	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -52,7 +53,7 @@ func (s *Session) styleAt(cx float64, cy float64) (designTokens, error) {
 
 func (s *Session) shotClip(b box, file string) error {
 	if b.W < 1 || b.H < 1 {
-		return refused("the element has no size to capture")
+		return cli.Refused("the element has no size to capture", "")
 	}
 	clip := &page.Viewport{X: b.X, Y: b.Y, Width: b.W, Height: b.H, Scale: 1}
 	raw, err := page.CaptureScreenshot().WithFormat(page.CaptureScreenshotFormatPng).WithClip(clip).Do(s.executor())
@@ -226,7 +227,7 @@ var designElementCmd = &cobra.Command{
 			return err
 		}
 		if !design.Tokens.Found {
-			return refused("nothing resolved for " + args[0])
+			return cli.Refused("nothing resolved for "+args[0], "")
 		}
 		name := slugify(args[0])
 		if len(name) > 50 {

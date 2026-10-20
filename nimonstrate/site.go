@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -266,7 +267,7 @@ var siteShowCmd = &cobra.Command{
 			return err
 		}
 		if len(model.Pages) == 0 {
-			return refused("nothing learned about " + hostSlug(pageURL) + " yet; nimon site learn, explore scan or chart site teach it")
+			return cli.Refused("nothing learned about "+hostSlug(pageURL)+" yet; nimon site learn, explore scan or chart site teach it", "")
 		}
 		if jsonFlag {
 			return printValue(cmd.OutOrStdout(), model)
@@ -338,23 +339,24 @@ var siteDiffCmd = &cobra.Command{
 		}
 		cmd.Println(change.Route + ": " + change.State + orDefault(prefixed(", regions ", strings.Join(change.Changed, ", ")), ""))
 		for _, line := range change.Diff {
-			mark := good
+			mark := style.Green
 			if strings.HasPrefix(line, "- ") {
-				mark = fail
+				mark = style.Red
 			}
 			cmd.Println(mark(line))
 		}
 		if len(change.Diff) == 0 && change.State != "new" {
-			cmd.Println(dim("no line differs from the cached chart"))
+			cmd.Println(style.Dim("no line differs from the cached chart"))
 		}
 		return nil
 	},
 }
 
 var siteSelectorsCmd = &cobra.Command{
-	Use:   "selectors [url]",
-	Short: "The stable selector learned for every named control on the host",
-	Args:  cobra.MaximumNArgs(1),
+	Use:         "selectors [url]",
+	Annotations: map[string]string{"mcp": "read"},
+	Short:       "The stable selector learned for every named control on the host",
+	Args:        cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		pageURL := ""
 		if len(args) == 1 {
