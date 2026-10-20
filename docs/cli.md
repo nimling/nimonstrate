@@ -43,13 +43,13 @@ nimon
   resize <WxH|mobile|tablet|desktop|wide>                         set the viewport so the page relayouts
   download <target>   downloads                                  save a triggered download under <store>/<host>/downloads, and list them
   login --pass-env VAR [--user --user-env --user-field --pass-field --submit]   sign a test account in, password from the environment
-  prep page|site [route|url] [--viewport mobile,tablet,desktop]   readiness, optionally across named viewports
+  prep page|site [route|url] [--viewport mobile,tablet,desktop]   readiness, optionally across named viewports; --a11y lists every accessibility finding, --previews=false skips the share preview render
   routes                                                         the urls behind the page's tab bar buttons
   page show|files [route|url]                                    everything stored about a page, as one document or a file list
   story start|stop|new|list|resolve|run|check                    repeatable flows per host, recorded by doing them
   pace [--cursor --typing --settle --hold]   still [--for]       cursor and typing speed, waiting for the page to go still
   site show|learn|diff|selectors [url]                           the host model: fingerprints, shared regions, class census, selectors, versions, cached diff
-  prep page|site [route|url]                                     search, embed, app and content readiness, scored, with version detection
+  prep page|site [route|url]                                     search, share preview, embed, AI, app, accessibility and content readiness, scored, with a preview image per platform and version detection
   mode [read|write]                                              read refuses everything that changes state
   pr prepare <n|sha|from..to>                                    context.md, surface.md and proposed stories under .nimon/pr/<key>/
   config get [KEY|part] | put KEY=value... [--project] (alias set) | path

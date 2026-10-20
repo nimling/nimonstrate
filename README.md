@@ -38,6 +38,8 @@ It is different from the browser-agent and scraping tools it sits beside in thre
 
 6. **Attaches, or launches your default browser**. `attach <url>` drives a tab you already have open; otherwise it launches the machine's default browser, or the first Chromium one, on its own profile, and routes any triggered download into the store instead of a native save dialog.
 
+7. **Preps a page for search, sharing, AI and everyone**. `prep` scores search metadata and keywords, what link unfurlers and AI crawlers read without javascript, the share image against each platform's limits, json-ld, llms.txt and robots.txt verdicts per bot, and accessibility and aria with a selector per finding, and renders the link as it unfurls on Google, Slack, Facebook, X, LinkedIn, Discord, iMessage and WhatsApp.
+
 ## Installation
 
 Clone and build. `just build` builds the embedded overlay with pnpm, compiles the Go binary and puts `nimon` on your `PATH`; `nimon plugin install` registers the Claude Code plugin with its two skills and the mcp server.
