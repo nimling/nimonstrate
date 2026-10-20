@@ -82,8 +82,8 @@ func TestManualAndVersion(t *testing.T) {
 	if out := okCLI(t, "skill", "get"); !strings.HasPrefix(out, "---\nname: nimon\n") {
 		t.Fatalf("skill get does not print the cli skill: %s", out[:40])
 	}
-	if !strings.HasPrefix(PRSkillDocument, "---\nname: nimon-pr") {
-		t.Fatalf("the pr skill is not embedded: %s", PRSkillDocument[:40])
+	if out := okCLI(t, "skill", "get", "nimon-pr/SKILL.md"); !strings.HasPrefix(out, "---\nname: nimon-pr") {
+		t.Fatalf("the pr skill is not embedded: %s", out[:40])
 	}
 }
 
@@ -94,7 +94,7 @@ func TestMCPTools(t *testing.T) {
 	for _, tool := range cli.Tools(rootCmd, pluginName) {
 		names[tool.Name] = true
 	}
-	for _, want := range []string{"doctor", "run", "look_marks", "chart_page", "explore_site"} {
+	for _, want := range []string{"doctor", "run", "look", "look_marks", "chart_page", "explore_site"} {
 		if !names[want] {
 			t.Fatalf("no tool %s in %v", want, names)
 		}

@@ -27,7 +27,7 @@ func artWidth() int {
 }
 
 func tagline() string {
-	return dim("  visual pr test and demo tool ") + bold(Version()) + "\n\n"
+	return style.Dim("  visual pr test and demo tool ") + style.Bold(Version()) + "\n\n"
 }
 
 func printBanner(out io.Writer) {

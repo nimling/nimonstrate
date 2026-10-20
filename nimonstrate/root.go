@@ -44,6 +44,7 @@ var rootCmd = &cobra.Command{
 			os.Setenv("NO_COLOR", "1")
 		}
 		styled = cli.Colour(os.Stdout)
+		style = cli.StyleFor(os.Stdout)
 		traceConfig()
 		if noBannerFlag || jsonFlag {
 			bannerSuppressed.Store(true)
@@ -56,29 +57,29 @@ var rootCmd = &cobra.Command{
 }
 
 func usageTemplate() string {
-	return bold("Usage:") + `{{if .Runnable}}
+	return style.Bold("Usage:") + `{{if .Runnable}}
   {{.UseLine}}{{end}}{{if .HasAvailableSubCommands}}
   {{.CommandPath}} [command]{{end}}{{if gt (len .Aliases) 0}}
 
-` + bold("Aliases:") + `
+` + style.Bold("Aliases:") + `
   {{.NameAndAliases}}{{end}}{{if .HasExample}}
 
-` + bold("Examples:") + `
+` + style.Bold("Examples:") + `
 {{.Example}}{{end}}{{if .HasAvailableSubCommands}}{{$root := .}}{{range $group := .Groups}}
 
-` + bold("{{.Title}}") + `{{range $c := $root.Commands}}{{if (and (eq $c.GroupID $group.ID) (or $c.IsAvailableCommand (eq $c.Name "help")))}}
-  ` + accent("{{rpad $c.Name $c.NamePadding }}") + ` {{$c.Short}}{{end}}{{end}}{{end}}{{if not .AllChildCommandsHaveGroup}}
+` + style.Bold("{{.Title}}") + `{{range $c := $root.Commands}}{{if (and (eq $c.GroupID $group.ID) (or $c.IsAvailableCommand (eq $c.Name "help")))}}
+  ` + style.Accent("{{rpad $c.Name $c.NamePadding }}") + ` {{$c.Short}}{{end}}{{end}}{{end}}{{if not .AllChildCommandsHaveGroup}}
 
-` + bold("Commands:") + `{{range $c := .Commands}}{{if (and (eq $c.GroupID "") (or $c.IsAvailableCommand (eq $c.Name "help")))}}
-  ` + accent("{{rpad $c.Name $c.NamePadding }}") + ` {{$c.Short}}{{end}}{{end}}{{end}}{{end}}{{if .HasAvailableLocalFlags}}
+` + style.Bold("Commands:") + `{{range $c := .Commands}}{{if (and (eq $c.GroupID "") (or $c.IsAvailableCommand (eq $c.Name "help")))}}
+  ` + style.Accent("{{rpad $c.Name $c.NamePadding }}") + ` {{$c.Short}}{{end}}{{end}}{{end}}{{end}}{{if .HasAvailableLocalFlags}}
 
-` + bold("Flags:") + `
+` + style.Bold("Flags:") + `
 {{.LocalFlags.FlagUsages | trimTrailingWhitespaces}}{{end}}{{if .HasAvailableInheritedFlags}}
 
-` + bold("Global flags:") + `
+` + style.Bold("Global flags:") + `
 {{.InheritedFlags.FlagUsages | trimTrailingWhitespaces}}{{end}}{{if .HasAvailableSubCommands}}
 
-` + dim(`Run "{{.CommandPath}} [command] -h" for one command, "nimon help" for the manual.`) + `{{end}}
+` + style.Dim(`Run "{{.CommandPath}} [command] -h" for one command, "nimon help" for the manual.`) + `{{end}}
 `
 }
 
@@ -94,7 +95,7 @@ var helpCmd = &cobra.Command{
 
 		target, _, err := rootCmd.Find(args)
 		if err != nil || target == nil {
-			cmd.Println(warn("unknown command " + strings.Join(args, " ")))
+			cmd.Println(style.Warn("unknown command " + strings.Join(args, " ")))
 			return
 		}
 		target.InitDefaultHelpFlag()
@@ -116,9 +117,9 @@ func manual() string {
 		case strings.HasPrefix(line, "```"):
 			continue
 		case strings.HasPrefix(line, "## "):
-			out.WriteString("\n" + bold(strings.TrimPrefix(line, "## ")) + "\n")
+			out.WriteString("\n" + style.Bold(strings.TrimPrefix(line, "## ")) + "\n")
 		case strings.HasPrefix(line, "# "):
-			out.WriteString(bold(accent(strings.TrimPrefix(line, "# "))) + "\n")
+			out.WriteString(style.Bold(style.Accent(strings.TrimPrefix(line, "# "))) + "\n")
 		default:
 			out.WriteString(line + "\n")
 		}

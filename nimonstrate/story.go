@@ -371,8 +371,8 @@ var storyResolveCmd = &cobra.Command{
 		if jsonFlag {
 			return printValue(cmd.OutOrStdout(), map[string]any{"story": sc.Name, "step": step, "hits": reply.Hits})
 		}
-		cmd.Println(bold("Step "+strconv.Itoa(step.Number)) + "  " + step.Prose)
-		cmd.Println(dim("write its commands in a fenced block under the step in " + sc.Path))
+		cmd.Println(style.Bold("Step "+strconv.Itoa(step.Number)) + "  " + step.Prose)
+		cmd.Println(style.Dim("write its commands in a fenced block under the step in " + sc.Path))
 		return printValue(cmd.OutOrStdout(), reply.Hits)
 	},
 }
@@ -542,7 +542,7 @@ var storyRunCmd = &cobra.Command{
 				}
 				return nil
 			}
-			cmd.Println(dim("round " + strconv.Itoa(round) + " done, next in " + every.String()))
+			cmd.Println(style.Dim("round " + strconv.Itoa(round) + " done, next in " + every.String()))
 			select {
 			case <-cmd.Context().Done():
 				return nil

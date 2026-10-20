@@ -43,17 +43,17 @@ var doctorCmd = &cobra.Command{
 		out := cmd.OutOrStdout()
 		broken := 0
 		for _, row := range rows {
-			mark := good
+			mark := style.Green
 			switch row.State {
 			case stateWarn:
-				mark = warn
+				mark = style.Warn
 			case stateBroken:
-				mark = fail
+				mark = style.Red
 				broken++
 			}
-			fmt.Fprintf(out, "  %s %s\n", mark(pad(row.Check, 10)), dim(row.Detail))
+			fmt.Fprintf(out, "  %s %s\n", mark(pad(row.Check, 10)), style.Dim(row.Detail))
 			if row.Fix != "" && row.State != stateOK {
-				fmt.Fprintln(out, "    "+dim(row.Fix))
+				fmt.Fprintln(out, "    "+style.Dim(row.Fix))
 			}
 		}
 		if broken > 0 {

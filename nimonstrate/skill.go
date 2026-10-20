@@ -1,45 +1,28 @@
 package nimonstrate
 
 import (
-	_ "embed"
+	"embed"
 	"fmt"
+	"io/fs"
 
 	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
 )
 
+//go:embed skill
+var skillFiles embed.FS
+
+var skillTree, _ = fs.Sub(skillFiles, "skill")
+
 //go:embed skill/nimon/SKILL.md
 var SkillDocument string
 
-//go:embed skill/nimon-pr/SKILL.md
-var PRSkillDocument string
-
-var skillDocuments = map[string]string{
-	pluginName:         SkillDocument,
-	pluginName + "-pr": PRSkillDocument,
-}
-
-var skillCmd = cli.SkillCommand(pluginName, SkillDocument)
+var skillCmd = cli.SkillTreeCommand(pluginName, skillTree)
 
 func installSkills(cmd *cobra.Command, project bool) error {
-	for name, body := range skillDocuments {
-		path, err := cli.InstallSkill(name, body, project)
-		if err != nil {
-			return err
-		}
-		fmt.Fprintln(cmd.ErrOrStderr(), "wrote "+path)
+	written, err := cli.InstallSkillTree(skillTree, project)
+	for _, dir := range written {
+		fmt.Fprintln(cmd.ErrOrStderr(), "wrote "+dir)
 	}
-	return nil
-}
-
-func init() {
-	install, _, _ := skillCmd.Find([]string{verbInstall})
-	install.Short = "Install both skills under ~/.claude/skills, or into the current project with --project"
-	install.RunE = func(cmd *cobra.Command, args []string) error {
-		project, err := cmd.Flags().GetBool("project")
-		if err != nil {
-			return err
-		}
-		return installSkills(cmd, project)
-	}
+	return err
 }

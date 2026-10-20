@@ -423,7 +423,7 @@ func crawl(cmd *cobra.Command, first chartOutput) ([]chartOutput, error) {
 			}
 			seen[href] = true
 			queue = append(queue, pending{route: href, depth: depth})
-			cmd.Println(dim("found " + href + " behind the button " + strconv.Quote(route.Button)))
+			cmd.Println(style.Dim("found " + href + " behind the button " + strconv.Quote(route.Button)))
 		}
 	}
 	enqueue(first.Chart, 1)
@@ -436,7 +436,7 @@ func crawl(cmd *cobra.Command, first chartOutput) ([]chartOutput, error) {
 			continue
 		}
 		if err := call("go", navigateRequest{Target: origin + next.route}, nil); err != nil {
-			cmd.PrintErrln(warn("skip " + next.route + ": " + err.Error()))
+			cmd.PrintErrln(style.Warn("skip " + next.route + ": " + err.Error()))
 			continue
 		}
 		entry, err := chartNow(cmd, false)

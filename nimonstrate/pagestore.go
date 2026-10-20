@@ -201,7 +201,7 @@ var pageFilesCmd = &cobra.Command{
 		if jsonFlag {
 			return printValue(cmd.OutOrStdout(), record)
 		}
-		cmd.Println(bold(orDefault(record.Title, record.Route)) + dim("  "+record.Host+" "+record.Route))
+		cmd.Println(style.Bold(orDefault(record.Title, record.Route)) + style.Dim("  "+record.Host+" "+record.Route))
 		return printValue(cmd.OutOrStdout(), record.Files)
 	},
 }

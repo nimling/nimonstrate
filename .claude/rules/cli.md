@@ -11,4 +11,4 @@ The cli is built to the `cli` skill in `~/.claude/skills/cli`. This file is what
 3. Output, exit codes, config, credentials and the MCP server come from the shared module. A change to any of them is made there, released, and pinned here; never patched locally.
 4. Release: `just deploy` (sbump). The plugin version moves with it; `nimon plugin status` reads clean after install.
 5. Check: `~/.claude/skills/cli/scripts/audit.sh nimon` passes before the release.
-   5.1. 2026-10-20 on nimbody v1.7.0: every audit rule passes. Still off the formula: `look` is not a tool because `cli.Tools` skips a runnable command that has children (`look marks`); `skill get` prints only the nimon skill and the plugin hash covers only it, the nimon-pr skill rides in through the install hooks in `plugin.go` and `skill.go`; `cli.Style` has no accent, warn or logo colour so `style.go` keeps its own; there is no `just deploy` recipe.
+   5.1. 2026-10-20 on nimbody v1.8.0: every audit rule passes. Still off the formula: `style.go` keeps `logo`, the banner truecolour `cli.Style` does not carry; there is no `just deploy` recipe.

@@ -339,14 +339,14 @@ var siteDiffCmd = &cobra.Command{
 		}
 		cmd.Println(change.Route + ": " + change.State + orDefault(prefixed(", regions ", strings.Join(change.Changed, ", ")), ""))
 		for _, line := range change.Diff {
-			mark := good
+			mark := style.Green
 			if strings.HasPrefix(line, "- ") {
-				mark = fail
+				mark = style.Red
 			}
 			cmd.Println(mark(line))
 		}
 		if len(change.Diff) == 0 && change.State != "new" {
-			cmd.Println(dim("no line differs from the cached chart"))
+			cmd.Println(style.Dim("no line differs from the cached chart"))
 		}
 		return nil
 	},
