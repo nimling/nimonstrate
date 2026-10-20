@@ -50,7 +50,7 @@ const a11yScript = `(() => {
 	for (const el of q('[id]')) if (ids[el.id] > 1) flag('unique ids', el, 'id "' + el.id + '" is used ' + ids[el.id] + ' times');
 	const nameOf = (el) => {
 		const labelledby = (el.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)).filter(Boolean).map((n) => n.textContent || '').join(' ').trim();
-		return labelledby || (el.getAttribute('aria-label') || '').trim() || (el.textContent || '').trim() || (el.getAttribute('title') || '').trim() || ((el.querySelector && el.querySelector('img[alt]')) ? el.querySelector('img[alt]').getAttribute('alt') : '');
+		return labelledby || (el.getAttribute('aria-label') || '').trim() || (el.textContent || '').trim() || (el.getAttribute('title') || '').trim() || ((el.querySelector && el.querySelector('img[alt]')) ? el.querySelector('img[alt]').getAttribute('alt') : '') || ((el.querySelector && el.querySelector('[aria-label]:not([aria-hidden="true"])')) ? el.querySelector('[aria-label]:not([aria-hidden="true"])').getAttribute('aria-label') : '');
 	};
 	for (const el of q('button, a[href], [role="button"], [role="link"], [role="tab"], [role="menuitem"]')) if (!nameOf(el)) flag('buttons have a name', el, el.outerHTML.slice(0, 120));
 	const labelled = (el) => {
