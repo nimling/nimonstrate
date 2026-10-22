@@ -91,3 +91,26 @@ func TestDetectVersion(t *testing.T) {
 		t.Fatalf("no version gives %q", v)
 	}
 }
+
+func TestPostModeGuard(t *testing.T) {
+	s := &Session{mode: modePost}
+	for _, name := range []string{"Save", "Submit", "Send message", "Apply"} {
+		if err := s.guardClick(hit{Role: "button", Name: name, Tag: "button"}); err != nil {
+			t.Fatalf("post mode refuses %s: %v", name, err)
+		}
+	}
+	for _, name := range []string{"Delete account", "Pay now", "Log out", "Place order"} {
+		if err := s.guardClick(hit{Role: "button", Name: name, Tag: "button"}); err == nil {
+			t.Fatalf("post mode allows %s", name)
+		}
+	}
+	if err := s.guardClick(hit{Role: "link", Name: "Account", Href: "https://x/logout"}); err == nil {
+		t.Fatal("post mode allows a logout link")
+	}
+	if err := s.guardInput("type"); err != nil {
+		t.Fatal("post mode refuses typing")
+	}
+	if err := s.guardKey("\r", nil, "Enter"); err != nil {
+		t.Fatal("post mode refuses Enter")
+	}
+}

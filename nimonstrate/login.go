@@ -19,17 +19,15 @@ type loginRequest struct {
 }
 
 func (s *Session) login(request loginRequest) (any, error) {
-	wasRead := s.readOnly()
-	if wasRead {
+	was := s.currentMode()
+	s.mu.Lock()
+	s.mode = modeWrite
+	s.mu.Unlock()
+	defer func() {
 		s.mu.Lock()
-		s.mode = modeWrite
+		s.mode = was
 		s.mu.Unlock()
-		defer func() {
-			s.mu.Lock()
-			s.mode = modeRead
-			s.mu.Unlock()
-		}()
-	}
+	}()
 	userTarget := request.UserTarget
 	if userTarget == "" {
 		userTarget = "css=input[type=email], input[name=email], input[name=username], input[autocomplete=username], input[type=text]"

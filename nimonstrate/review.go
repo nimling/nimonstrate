@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -166,6 +167,7 @@ var (
 	reviewDesign bool
 	reviewNoShot bool
 	reviewWrite  bool
+	reviewPost   bool
 	reviewGlobal bool
 	reviewOut    string
 	reviewDepth  int
@@ -223,9 +225,15 @@ func review(cmd *cobra.Command, args []string, site bool) error {
 	if err != nil {
 		return err
 	}
+	if reviewWrite && reviewPost {
+		return cli.Rejected("--write and --post are two modes; pick one", "")
+	}
 	mode := modeRead
 	if reviewWrite {
 		mode = modeWrite
+	}
+	if reviewPost {
+		mode = modePost
 	}
 	if err := call("mode", modeRequest{Mode: mode}, nil); err != nil {
 		return err
@@ -287,6 +295,13 @@ func review(cmd *cobra.Command, args []string, site bool) error {
 		guard := "The session is in read mode: it refuses typing, selecting, uploading and any click that looks like it saves, creates, deletes or sends; never try to lift it."
 		if reviewWrite {
 			guard = "The session is in write mode: you may fill forms and submit, but create nothing a person would have to clean up and delete nothing."
+		}
+		if reviewPost {
+			networkDir, err := storePath(false, entry.Chart.URL, "network")
+			if err != nil {
+				return err
+			}
+			guard = postGuard(filepath.Join(networkDir, routeSlug(entry.Chart.Route)))
 		}
 		prompt := reviewPrompt
 		for _, value := range []string{guard, shot, filepath.Join(featuresRoot, routeSlug(entry.Chart.Route)), pageDir, evidence, model.trim(entry.Chart).markdown() + changeNote(model.learn(entry.Chart))} {
@@ -407,9 +422,14 @@ func init() {
 		sub.Flags().BoolVar(&reviewDesign, "design", false, "capture the element of each bug: a clipped image and its computed tokens")
 		sub.Flags().BoolVar(&reviewNoShot, "no-shot", false, "no screenshots as evidence")
 		sub.Flags().BoolVar(&reviewWrite, "write", false, "test in write mode: forms may be filled and submitted")
+		sub.Flags().BoolVar(&reviewPost, "post", false, "test in post mode: every form is filled and submitted, and each submit is written with what was sent and received to <store>/<host>/network")
 		sub.Flags().BoolVar(&reviewGlobal, "global", false, "write under ~/"+projectDirName+"/<host> even inside a project")
 		sub.Flags().StringVar(&reviewOut, "out", "", "the folder for features and bugs, default <store>/<host>")
 	}
 	reviewCmd.AddCommand(reviewPageCmd, reviewSiteCmd)
 	rootCmd.AddCommand(reviewCmd)
+}
+
+func postGuard(dir string) string {
+	return "The session is in post mode: fill every form with realistic values and submit it, and try one wrong value to see the validation; anything that deletes, pays or signs out is refused, never try to lift it. Each submit waits for the page to answer and writes a post record, with what was sent and received and how the page answered, under " + dir + "; Read each one after a submit and write a bug when a request failed, the answer is wrong, or the page did not tell the person what happened."
 }

@@ -35,7 +35,7 @@ ref=12                        a ref from the last look
 
 6. Never post, publish or push anything. Recordings and reports stay under `.nimon/` until a person moves them.
 
-7. Poke around in read mode. When the ask is to look, learn or document, `mode read` first: the session then refuses typing, selecting, uploading, dragging, Enter and Space, a click at coordinates, and any click on a control whose name reads like save, create, delete, send or log out, while menus, tabs, links, disclosure controls and the navigation keys stay open. `mode write` only when the person asks for a change to be made.
+7. Poke around in read mode. When the ask is to look, learn or document, `mode read` first: the session then refuses typing, selecting, uploading, dragging, Enter and Space, a click at coordinates, and any click on a control whose name reads like save, create, delete, send or log out, while menus, tabs, links, disclosure controls and the navigation keys stay open. `mode post` when the ask is to fill forms and test them: typing, selecting, Enter and submitting are allowed, anything that reads like delete, pay, place order, sign out or deploy is refused, and each click or Enter that sends a non GET request or trips form validation waits for the page to answer and writes a post record to `<store>/<host>/network/<route>/post-<control>.md`, the click or press reply naming it. `mode write` only when the person asks for a change to be made.
 
 ## Session
 
@@ -91,7 +91,7 @@ A story is `.nimon/stories/<name>.md`: a title, `Start:`, `Services:`, numbered 
 ## Charting and exploring
 
 ```
-mode [read|write]                           read refuses everything that changes state, write allows all; bare, the current mode
+mode [read|post|write]                      read refuses everything that changes state, post fills and submits forms and records each submit, write allows all; bare, the current mode
 chart page [route|url]                      the page as text: regions, forms, controls, links, outline, measured design
 chart site [route|url] [--depth --max --out]  every linked page too, one file each plus index.md under .nimon/chart
 chart describe [route|url]                  the page as text, then Features and Design prose by the claude cli
@@ -104,7 +104,7 @@ prep page|site [route|url] [--a11y] [--previews=false]  how ready a page is to b
 features list [route|url]                   every feature on record, or those of one page
 features show <route|url>                   the feature files of one page in full: description, how to, notes
 features export [route|url] [--out <file>]  one markdown document of them all, or of one page
-review page [route|url] [--gif --no-shot --write]   tester mode: the features, then one bug file per defect with evidence
+review page [route|url] [--gif --no-shot --write|--post]   tester mode: the features, then one bug file per defect with evidence
 review site [route|url] [--depth --max]     the same across every linked page
 bugs list|show|export [route|url]           the bug files on record, severity first
 ```
@@ -181,6 +181,17 @@ security list|show|export [route|url]                     the findings on record
 security noauth [--authorized]                            refetch the seen API calls with no credentials
 ```
 
+## Network
+
+```
+network log [--since <seq>] [--match /api] [--full]   the requests the open session saw; --full prints headers and bodies sent and received
+network clear                                      forget them
+network page [route|url] [--global]                load a page and write every request it makes to <store>/<host>/network/<route>/page.md
+network list|show|export [route|url] [--out]       the page traffic and post records on record
+```
+
+The session keeps the last 400 fetch, xhr, beacon and document requests: method, url, headers, body sent, status, headers and body received for text types, time. `Authorization`, `Cookie`, `Set-Cookie`, api key and csrf headers, and body fields named like password, secret, token, api key, card number, cvc or pin are replaced with `<redacted>` when captured, so nothing secret reaches a record. A record is markdown with frontmatter `network`, `kind` (page or post), `host`, `page`, `route`, `url`, `requests`, and for a post `control` and `result` (sent, failed or invalid), then Steps, Sent and received, one heading per request, and for a post the Page response: the url, the title, every alert, status, toast or dialog text and every invalid field with its validation message. `index.md` lists them.
+
 For auditing a site you own or are authorized to test, before an attacker does. It detects and reports, with no model: it never logs in as another user or replays a request with a swapped id. It flags secrets a script can read (JWTs, bearer tokens, API keys in `localStorage`, `sessionStorage`, JS-readable cookies, `window` globals and the DOM), access-control risks (object ids in links and forms, each with the verify step that only the server refusing the object is a control; privileged UI hidden only in the browser), missing response headers (CSP, HSTS, X-Frame-Options, nosniff) and `Set-Cookie` without HttpOnly, Secure or SameSite, and exposures (forms over http, source maps). A finding is `<store>/<host>/security/<route>/<name>.md` with frontmatter `finding`, `severity`, `area`, `host`, `page`, `route`, `url`, `where`, then What and Verify and fix; `index.md` ranks them. `explore --security` audits along the way. `page show` includes them.
 
 `security noauth` is the one active check, gated behind `--authorized`: it refetches each same-origin API call the session has captured with every credential omitted, and reports any that still return data, which means the endpoint is not behind authentication. It never swaps an id and never reads another user's object. To test authorization between two accounts, `login` as one, note an object's id, `login` as the other, and request that id by hand.
@@ -191,15 +202,15 @@ Every walk teaches a site model, `<store>/<host>/site.json`, with no model call:
 
 `prep` scores a page for the outside world with no model, in seven areas. Search: title 30 to 60 and description 70 to 160 characters, lang, one h1, canonical, robots meta and X-Robots-Tag, max-image-preview, meta keywords found in the page text, title terms in the h1, description or first 100 words, top terms and keyword density, crawlable links and generic link text, robots.txt with a Sitemap line, sitemap.xml and whether the page is listed in it, hreflang with x-default, http status and redirects. Share preview: what unfurlers see in the server html without javascript, og:title, og:description, og:image, og:url, og:type and og:site_name, share title and description length, og:url against canonical, the share image fetched and measured, absolute https, 1200x630 at 1.91, png, jpeg or webp, under 600 KB for WhatsApp and 5 MB for X and LinkedIn, alt and declared dimensions, twitter:card, theme color; it renders the link as it unfurls on Google, Slack, Facebook, X, LinkedIn, Discord, iMessage and WhatsApp into `prep/previews/<route>.png`, `--previews=false` skips it. Embed: iframe policy from X-Frame-Options and frame-ancestors, open graph, oembed discovery and its response, json-ld blocks, their types and the fields Google requires per type. AI: llms.txt with one h1, a summary and links, llms-full.txt, robots.txt verdicts per bot for search crawlers, preview bots, answer engines and training crawlers, words readable without javascript, the head in the server html, ai.txt, tdmrep.json and noai. App: manifest and icons, favicon, apple touch icon, theme color, viewport, charset. Accessibility: unique ids, names on buttons and links, labels on fields, aria references that resolve, valid roles, no focus inside aria-hidden, no positive tabindex, alt on images and svg, titles on frames, heading levels that do not skip, lists that hold items, text contrast against WCAG AA on solid backgrounds, autoplay with sound, zoom, lang, landmarks and a skip link; each rule names its first element by selector, and `--a11y` lists every finding with its selector. Content: alt attributes with decorative images counted apart, word count, iframes, version. One file per page under `<store>/<host>/prep/` and `index.md`; `prep site` adds the titles, descriptions and share images shared between pages.
 
-`review` is the tester mode. It writes the features as `explore` does, then for every page: clears the logs, loads it, runs the mechanical checks, console errors, failed requests, controls without a name, images without alt text, unlabelled fields, sideways scrolling, a missing title, language or h1, each becoming a bug file with a clean screenshot as evidence; then the claude cli tests the page like a person in read mode, `--write` lifts it, confirms the mechanical bugs, adds the visual, functional, text and state defects it finds with steps, expected, actual and evidence, a png by default or a gif per bug with `--gif`, none with `--no-shot`. A bug file is `<store>/<host>/bugs/<route>/<bug>.md` with frontmatter `bug`, `severity`, `kind`, `route`, `url`, `where`, `evidence`; `evaluation.md` beside them is the page by page summary. `bugs list|show|export` reads them like `features`.
+`review` is the tester mode. It writes the features as `explore` does, then for every page: clears the logs, loads it, runs the mechanical checks, console errors, failed requests, controls without a name, images without alt text, unlabelled fields, sideways scrolling, a missing title, language or h1, each becoming a bug file with a clean screenshot as evidence; then the claude cli tests the page like a person in read mode, `--write` lifts it, `--post` fills and submits every form, tries a wrong value, and reads the post record of each submit to file the requests that failed or answered wrong, confirms the mechanical bugs, adds the visual, functional, text and state defects it finds with steps, expected, actual and evidence, a png by default or a gif per bug with `--gif`, none with `--no-shot`. A bug file is `<store>/<host>/bugs/<route>/<bug>.md` with frontmatter `bug`, `severity`, `kind`, `route`, `url`, `where`, `evidence`; `evaluation.md` beside them is the page by page summary. `bugs list|show|export` reads them like `features`.
 
 ## Model driven
 
 ```
-auto "<goal>" [--max-steps 25] [--model] [--record]
+auto "<goal>" [--max-steps 25] [--model] [--record] [--post]
 ```
 
-`auto` hands the goal to the claude cli in print mode with this skill, allowed to run `nimon` and to Read screenshots. The claude cli is a dependency; it carries the login. Prefer a story when the steps are known.
+`auto` hands the goal to the claude cli in print mode with this skill, allowed to run `nimon` and to Read screenshots. The claude cli is a dependency; it carries the login. Prefer a story when the steps are known. `--post` runs it in post mode and points the model at the post records.
 
 ## Configuration
 

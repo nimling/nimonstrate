@@ -23,6 +23,7 @@ var (
 	autoMaxSteps int
 	autoModel    string
 	autoRecord   bool
+	autoPost     bool
 )
 
 var autoCmd = &cobra.Command{
@@ -85,6 +86,17 @@ func runAuto(cmd *cobra.Command, goal string) error {
 		}
 	}
 	prompt := fmt.Sprintf(autoPrompt, goal, sessionName(), autoMaxSteps)
+	if autoPost {
+		if err := call("mode", modeRequest{Mode: modePost}, nil); err != nil {
+			return err
+		}
+		defer func() { _ = call("mode", modeRequest{Mode: status.Mode}, nil) }()
+		networkDir, err := storePath(false, status.URL, "network")
+		if err != nil {
+			return err
+		}
+		prompt += "\n\n" + postGuard(networkDir)
+	}
 	_, err := runClaudePrint(cmd, prompt, []string{"Bash(nimon:*)", "Read"}, true)
 	if autoRecord {
 		text, stopErr := runOwn("record", "stop")
@@ -102,5 +114,6 @@ func init() {
 	autoCmd.Flags().IntVar(&autoMaxSteps, "max-steps", 25, "ask claude to stop after this many commands")
 	autoCmd.Flags().StringVar(&autoModel, "model", "", "the claude model, passed to claude --model")
 	autoCmd.Flags().BoolVar(&autoRecord, "record", false, "record the run and compose it at the end")
+	autoCmd.Flags().BoolVar(&autoPost, "post", false, "run in post mode: forms are filled and submitted, and each submit is written with what was sent and received to <store>/<host>/network")
 	rootCmd.AddCommand(autoCmd)
 }

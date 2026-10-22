@@ -1,0 +1,615 @@
+package nimonstrate
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/chromedp/cdproto/network"
+	"github.com/nimling/nimbody/cli"
+	"github.com/spf13/cobra"
+)
+
+const (
+	exchangeCeiling = 400
+	bodyCeiling     = 64 << 10
+	bodyShown       = 4000
+	redacted        = "<redacted>"
+)
+
+var (
+	sensitiveHeader = regexp.MustCompile(`(?i)^(authorization|proxy-authorization|cookie|set-cookie|x-api-key|api-key|x-auth-token|x-csrf-token|x-xsrf-token)$`)
+	sensitiveField  = regexp.MustCompile(`(?i)(pass(word|wd)?|secret|token|api[-_]?key|authorization|credential|cvc|cvv|card[-_]?number|ssn|^pin$)`)
+	quietHeader     = regexp.MustCompile(`(?i)^(sec-.*|user-agent|accept-encoding|accept-language|connection|referer|origin|date|server|vary|keep-alive|transfer-encoding|content-length|priority|alt-svc|report-to|nel|cf-.*|x-powered-by|etag|last-modified|access-control-.*|strict-transport-security|x-frame-options|x-content-type-options|content-security-policy|referrer-policy|permissions-policy|cross-origin-.*|expires|pragma|age|via|x-cache.*)$`)
+	textualMime     = regexp.MustCompile(`(?i)(json|text/|xml|x-www-form-urlencoded|graphql)`)
+)
+
+type exchange struct {
+	Seq             int               `json:"seq"`
+	At              time.Time         `json:"at"`
+	Type            string            `json:"type"`
+	Method          string            `json:"method"`
+	URL             string            `json:"url"`
+	RequestHeaders  map[string]string `json:"request_headers,omitempty"`
+	RequestBody     string            `json:"request_body,omitempty"`
+	Status          int               `json:"status,omitempty"`
+	StatusText      string            `json:"status_text,omitempty"`
+	MimeType        string            `json:"mime_type,omitempty"`
+	ResponseHeaders map[string]string `json:"response_headers,omitempty"`
+	ResponseBody    string            `json:"response_body,omitempty"`
+	Failed          string            `json:"failed,omitempty"`
+	Millis          int64             `json:"ms,omitempty"`
+	Pending         bool              `json:"pending,omitempty"`
+	id              network.RequestID
+	hasPost         bool
+}
+
+func captured(kind network.ResourceType) bool {
+	return kind == network.ResourceTypeXHR || kind == network.ResourceTypeFetch || kind == network.ResourceTypeDocument || kind == network.ResourceTypePing
+}
+
+func (s *Session) onRequest(event *network.EventRequestWillBeSent) {
+	if !captured(event.Type) || event.Request == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if event.RedirectResponse != nil {
+		if previous := s.pendingExchange(event.RequestID); previous != nil {
+			previous.Status, previous.StatusText = int(event.RedirectResponse.Status), event.RedirectResponse.StatusText
+			previous.ResponseHeaders = headerMap(event.RedirectResponse.Headers)
+			previous.Millis = time.Since(previous.At).Milliseconds()
+			previous.Pending = false
+		}
+	}
+	s.exchangeSeq++
+	s.exchanges = append(s.exchanges, &exchange{
+		Seq:            s.exchangeSeq,
+		At:             time.Now(),
+		Type:           strings.ToLower(string(event.Type)),
+		Method:         event.Request.Method,
+		URL:            event.Request.URL,
+		RequestHeaders: headerMap(event.Request.Headers),
+		RequestBody:    redactBody(postEntries(event.Request.PostDataEntries), headerValue(event.Request.Headers, "content-type")),
+		Pending:        true,
+		id:             event.RequestID,
+		hasPost:        event.Request.HasPostData,
+	})
+	if len(s.exchanges) > exchangeCeiling {
+		s.exchanges = s.exchanges[len(s.exchanges)-exchangeCeiling:]
+	}
+}
+
+func (s *Session) pendingExchange(id network.RequestID) *exchange {
+	for index := len(s.exchanges) - 1; index >= 0; index-- {
+		if s.exchanges[index].id == id && s.exchanges[index].Pending {
+			return s.exchanges[index]
+		}
+	}
+	return nil
+}
+
+func (s *Session) onResponse(event *network.EventResponseReceived) {
+	if event.Response == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if ex := s.pendingExchange(event.RequestID); ex != nil {
+		ex.Status, ex.StatusText, ex.MimeType = int(event.Response.Status), event.Response.StatusText, event.Response.MimeType
+		ex.ResponseHeaders = headerMap(event.Response.Headers)
+	}
+}
+
+func (s *Session) onFinished(event *network.EventLoadingFinished) {
+	s.mu.Lock()
+	ex := s.pendingExchange(event.RequestID)
+	if ex == nil {
+		s.mu.Unlock()
+		return
+	}
+	needPost := ex.hasPost && ex.RequestBody == ""
+	needBody := ex.Type != "document" && textualMime.MatchString(ex.MimeType)
+	contentType := ex.RequestHeaders["content-type"]
+	mime := ex.MimeType
+	s.mu.Unlock()
+	go func() {
+		requestBody, responseBody := "", ""
+		if needPost {
+			if data, err := network.GetRequestPostData(event.RequestID).Do(s.executor()); err == nil {
+				requestBody = redactBody(data, contentType)
+			}
+		}
+		if needBody {
+			if data, err := network.GetResponseBody(event.RequestID).Do(s.executor()); err == nil {
+				responseBody = redactBody(string(data), mime)
+			}
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if requestBody != "" {
+			ex.RequestBody = requestBody
+		}
+		ex.ResponseBody = responseBody
+		ex.Millis = time.Since(ex.At).Milliseconds()
+		ex.Pending = false
+	}()
+}
+
+func (s *Session) onFailed(event *network.EventLoadingFailed) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if ex := s.pendingExchange(event.RequestID); ex != nil {
+		ex.Failed = event.ErrorText
+		if event.Canceled {
+			ex.Failed = "canceled"
+		}
+		ex.Millis = time.Since(ex.At).Milliseconds()
+		ex.Pending = false
+	}
+}
+
+func (s *Session) exchangesSince(seq int) []exchange {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []exchange
+	for _, ex := range s.exchanges {
+		if ex.Seq > seq {
+			out = append(out, *ex)
+		}
+	}
+	return out
+}
+
+func postEntries(entries []*network.PostDataEntry) string {
+	var out strings.Builder
+	for _, entry := range entries {
+		if raw, err := base64.StdEncoding.DecodeString(entry.Bytes); err == nil {
+			out.Write(raw)
+		}
+	}
+	return out.String()
+}
+
+func headerValue(headers network.Headers, name string) string {
+	for key, value := range headers {
+		if strings.EqualFold(key, name) {
+			return fmt.Sprint(value)
+		}
+	}
+	return ""
+}
+
+func headerMap(headers network.Headers) map[string]string {
+	out := map[string]string{}
+	for key, value := range headers {
+		name := strings.ToLower(key)
+		if sensitiveHeader.MatchString(name) {
+			out[name] = redacted
+			continue
+		}
+		out[name] = fmt.Sprint(value)
+	}
+	return out
+}
+
+func redactValue(value any) any {
+	switch typed := value.(type) {
+	case map[string]any:
+		for key, inner := range typed {
+			if sensitiveField.MatchString(key) {
+				typed[key] = redacted
+				continue
+			}
+			typed[key] = redactValue(inner)
+		}
+		return typed
+	case []any:
+		for index, inner := range typed {
+			typed[index] = redactValue(inner)
+		}
+		return typed
+	}
+	return value
+}
+
+func redactBody(body string, contentType string) string {
+	if body == "" {
+		return ""
+	}
+	if len(body) > bodyCeiling {
+		body = body[:bodyCeiling]
+	}
+	var parsed any
+	if err := json.Unmarshal([]byte(body), &parsed); err == nil {
+		var pretty bytes.Buffer
+		encoder := json.NewEncoder(&pretty)
+		encoder.SetEscapeHTML(false)
+		encoder.SetIndent("", "  ")
+		if err := encoder.Encode(redactValue(parsed)); err == nil {
+			return strings.TrimRight(pretty.String(), "\n")
+		}
+	}
+	if strings.Contains(strings.ToLower(contentType), "x-www-form-urlencoded") {
+		if values, err := url.ParseQuery(body); err == nil {
+			keys := make([]string, 0, len(values))
+			for key := range values {
+				keys = append(keys, key)
+			}
+			sort.Strings(keys)
+			var out []string
+			for _, key := range keys {
+				for _, value := range values[key] {
+					if sensitiveField.MatchString(key) {
+						value = redacted
+					}
+					out = append(out, key+"="+value)
+				}
+			}
+			return strings.Join(out, "\n")
+		}
+	}
+	return body
+}
+
+func (e exchange) target() string {
+	parsed, err := url.Parse(e.URL)
+	if err != nil || parsed.Path == "" {
+		return e.URL
+	}
+	if parsed.RawQuery != "" {
+		return parsed.Path + "?" + parsed.RawQuery
+	}
+	return parsed.Path
+}
+
+func (e exchange) outcome() string {
+	switch {
+	case e.Failed != "":
+		return "failed: " + e.Failed
+	case e.Pending:
+		return "no response yet"
+	case e.Status == 0:
+		return "no status"
+	}
+	return strings.TrimSpace(strconv.Itoa(e.Status) + " " + e.StatusText)
+}
+
+func (e exchange) bad() bool {
+	return e.Failed != "" && e.Failed != "canceled" || e.Status >= 400
+}
+
+func fence(body string) string {
+	lang := "text"
+	if json.Valid([]byte(body)) {
+		lang = "json"
+	}
+	if runes := []rune(body); len(runes) > bodyShown {
+		body = string(runes[:bodyShown]) + "\n… clipped at " + strconv.Itoa(bodyShown) + " characters"
+	}
+	return "```" + lang + "\n" + body + "\n```\n"
+}
+
+func headerLines(headers map[string]string) string {
+	keys := make([]string, 0, len(headers))
+	for key := range headers {
+		if !quietHeader.MatchString(key) {
+			keys = append(keys, key)
+		}
+	}
+	sort.Strings(keys)
+	var out strings.Builder
+	for _, key := range keys {
+		out.WriteString("- `" + key + "`: " + headers[key] + "\n")
+	}
+	return out.String()
+}
+
+func (e exchange) markdown(number int) string {
+	var out strings.Builder
+	out.WriteString("### " + strconv.Itoa(number) + ". " + e.Method + " " + e.target() + " → " + e.outcome())
+	if e.Millis > 0 {
+		out.WriteString(", " + strconv.FormatInt(e.Millis, 10) + " ms")
+	}
+	out.WriteString("\n\n" + e.URL + ", " + e.Type + "\n\n**Sent**\n\n")
+	out.WriteString(headerLines(e.RequestHeaders))
+	if e.RequestBody != "" {
+		out.WriteString("\n" + fence(e.RequestBody))
+	}
+	out.WriteString("\n**Received**\n\n")
+	out.WriteString(headerLines(e.ResponseHeaders))
+	if e.ResponseBody != "" {
+		out.WriteString("\n" + fence(e.ResponseBody))
+	}
+	out.WriteString("\n")
+	return out.String()
+}
+
+func exchangesMarkdown(exchanges []exchange) string {
+	if len(exchanges) == 0 {
+		return "No request.\n\n"
+	}
+	var out strings.Builder
+	for index, e := range exchanges {
+		out.WriteString(e.markdown(index + 1))
+	}
+	return out.String()
+}
+
+func networkPageMarkdown(status statusReply, exchanges []exchange) string {
+	route := routeOfURL(status.URL)
+	failed := 0
+	for _, e := range exchanges {
+		if e.bad() {
+			failed++
+		}
+	}
+	var out strings.Builder
+	out.WriteString("---\n")
+	out.WriteString("network: " + yamlString("Traffic of "+route) + "\n")
+	out.WriteString("kind: page\n")
+	out.WriteString("host: " + yamlString(hostSlug(status.URL)) + "\n")
+	out.WriteString("page: " + yamlString(status.Title) + "\n")
+	out.WriteString("route: " + yamlString(route) + "\n")
+	out.WriteString("url: " + yamlString(status.URL) + "\n")
+	out.WriteString("requests: " + strconv.Itoa(len(exchanges)) + "\n")
+	out.WriteString("failed: " + strconv.Itoa(failed) + "\n")
+	out.WriteString("at: " + time.Now().Format(time.RFC3339) + "\n")
+	out.WriteString("---\n\n## Sent and received\n\n")
+	out.WriteString(exchangesMarkdown(exchanges))
+	return out.String()
+}
+
+func writeNetworkIndex(dir string) error {
+	rows, err := readStore(dir)
+	if err != nil {
+		return err
+	}
+	sort.Slice(rows, func(i, j int) bool { return rows[i].File < rows[j].File })
+	var out strings.Builder
+	out.WriteString("# Network\n\n")
+	for index, row := range rows {
+		head := frontmatter(row.File)
+		rel, _ := filepath.Rel(dir, row.File)
+		detail := head["requests"] + " requests"
+		if head["result"] != "" {
+			detail = head["result"] + ", " + detail
+		}
+		out.WriteString(strconv.Itoa(index+1) + ". [" + head["kind"] + "] " + head["network"] + " `" + head["route"] + "`, " + detail + " ([" + filepath.Base(row.File) + "](" + rel + "))\n")
+	}
+	return os.WriteFile(filepath.Join(dir, "index.md"), []byte(out.String()), 0o644)
+}
+
+type networkRequest struct {
+	Since int  `json:"since,omitempty"`
+	Clear bool `json:"clear,omitempty"`
+}
+
+type networkRow struct {
+	Seq    int    `json:"seq"`
+	Method string `json:"method"`
+	Status string `json:"status"`
+	Ms     int64  `json:"ms"`
+	Type   string `json:"type"`
+	URL    string `json:"url"`
+}
+
+var (
+	networkSince  int
+	networkMatch  string
+	networkFull   bool
+	networkGlobal bool
+	networkOut    string
+)
+
+var networkCmd = &cobra.Command{
+	Use:     "network",
+	Short:   "Network insight: every fetch, xhr, form post and document request the session saw, with what was sent and received, and the traffic of a page as markdown in <store>/<host>/network",
+	GroupID: groupProject,
+}
+
+var networkLogCmd = &cobra.Command{
+	Use:         "log",
+	Annotations: map[string]string{"mcp": "read"},
+	Short:       "The requests the open session saw: method, status, time and url, or in full as markdown with --full",
+	Example:     "  nimon network log --match /api --full",
+	Args:        cobra.NoArgs,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		var exchanges []exchange
+		if err := call("network", networkRequest{Since: networkSince}, &exchanges); err != nil {
+			return err
+		}
+		var kept []exchange
+		for _, e := range exchanges {
+			if networkMatch == "" || strings.Contains(e.URL, networkMatch) || strings.EqualFold(e.Method, networkMatch) {
+				kept = append(kept, e)
+			}
+		}
+		if networkFull {
+			cmd.Print(exchangesMarkdown(kept))
+			return nil
+		}
+		rows := make([]networkRow, 0, len(kept))
+		for _, e := range kept {
+			rows = append(rows, networkRow{Seq: e.Seq, Method: e.Method, Status: e.outcome(), Ms: e.Millis, Type: e.Type, URL: e.URL})
+		}
+		return printValue(cmd.OutOrStdout(), rows)
+	},
+}
+
+var networkClearCmd = &cobra.Command{
+	Use:   "clear",
+	Short: "Forget the requests the open session saw",
+	Args:  cobra.NoArgs,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return remote("network", networkRequest{Clear: true})(cmd, args)
+	},
+}
+
+var networkPageCmd = &cobra.Command{
+	Use:   "page [route|url]",
+	Short: "Load a page and write every request it makes, sent and received, to <store>/<host>/network/<route>/page.md",
+	Args:  cobra.MaximumNArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		target, err := pageTarget(args)
+		if err != nil {
+			return err
+		}
+		if err := call("network", networkRequest{Clear: true}, nil); err != nil {
+			return err
+		}
+		if err := call("go", navigateRequest{Target: target}, nil); err != nil {
+			return err
+		}
+		if err := call("wait", waitRequest{Idle: true, Timeout: "10s"}, nil); err != nil {
+			return err
+		}
+		_ = call("still", paceRequest{}, nil)
+		var exchanges []exchange
+		if err := call("network", networkRequest{}, &exchanges); err != nil {
+			return err
+		}
+		var status statusReply
+		if err := call("status", nil, &status); err != nil {
+			return err
+		}
+		dir, err := storePath(networkGlobal, status.URL, "network")
+		if err != nil {
+			return err
+		}
+		pageDir := filepath.Join(dir, routeSlug(routeOfURL(status.URL)))
+		if err := os.MkdirAll(pageDir, 0o755); err != nil {
+			return err
+		}
+		file := filepath.Join(pageDir, "page.md")
+		if err := os.WriteFile(file, []byte(networkPageMarkdown(status, exchanges)), 0o644); err != nil {
+			return err
+		}
+		if err := writeNetworkIndex(dir); err != nil {
+			return err
+		}
+		failed := 0
+		for _, e := range exchanges {
+			if e.bad() {
+				failed++
+			}
+		}
+		cmd.Println(file + ": " + strconv.Itoa(len(exchanges)) + " requests, " + strconv.Itoa(failed) + " failed")
+		return nil
+	},
+}
+
+var networkListCmd = &cobra.Command{
+	Use:   "list [route|url]",
+	Short: "Every network record, page traffic and post, or those of one route",
+	Args:  cobra.MaximumNArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		wanted := ""
+		if len(args) == 1 {
+			wanted = args[0]
+		}
+		type row struct {
+			Kind     string `json:"kind"`
+			Result   string `json:"result"`
+			Network  string `json:"network"`
+			Requests string `json:"requests"`
+			Route    string `json:"route"`
+			File     string `json:"file"`
+		}
+		var rows []row
+		for _, dir := range storeKinds("network") {
+			found, err := readStore(dir)
+			if err != nil {
+				return err
+			}
+			for _, entry := range found {
+				head := frontmatter(entry.File)
+				if matchRoute(wanted, head["route"], entry.File) {
+					rows = append(rows, row{Kind: head["kind"], Result: head["result"], Network: head["network"], Requests: head["requests"], Route: head["route"], File: entry.File})
+				}
+			}
+		}
+		sort.Slice(rows, func(i, j int) bool { return rows[i].File < rows[j].File })
+		return printValue(cmd.OutOrStdout(), rows)
+	},
+}
+
+var networkShowCmd = &cobra.Command{
+	Use:   "show <route|url>",
+	Short: "The network records of one page in full",
+	Args:  cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		text, count, err := bundle(storeKinds("network"), args[0])
+		if err != nil {
+			return err
+		}
+		if count == 0 {
+			return cli.Refused("no network records for "+args[0]+"; nimon network page "+args[0]+" writes one", "")
+		}
+		cmd.Print(text)
+		return nil
+	},
+}
+
+var networkExportCmd = &cobra.Command{
+	Use:   "export [route|url]",
+	Short: "Every network record, or those of one route, as one markdown document, to stdout or --out",
+	Args:  cobra.MaximumNArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		wanted := ""
+		if len(args) == 1 {
+			wanted = args[0]
+		}
+		text, count, err := bundle(storeKinds("network"), wanted)
+		if err != nil {
+			return err
+		}
+		if count == 0 {
+			return cli.Refused("no network records", "")
+		}
+		if networkOut == "" {
+			cmd.Print(text)
+			return nil
+		}
+		if err := os.MkdirAll(filepath.Dir(networkOut), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(networkOut, []byte(text), 0o644); err != nil {
+			return err
+		}
+		cmd.Println("wrote " + networkOut + ", " + strconv.Itoa(count) + " records")
+		return nil
+	},
+}
+
+func init() {
+	ops["network"] = func(s *Session, payload json.RawMessage) (any, error) {
+		request, err := decode[networkRequest](payload)
+		if err != nil {
+			return nil, err
+		}
+		if request.Clear {
+			s.mu.Lock()
+			s.exchanges = nil
+			s.mu.Unlock()
+			return map[string]bool{"cleared": true}, nil
+		}
+		return s.exchangesSince(request.Since), nil
+	}
+	networkLogCmd.Flags().IntVar(&networkSince, "since", 0, "only the requests after this sequence number")
+	networkLogCmd.Flags().StringVar(&networkMatch, "match", "", "only the requests whose url contains this, or whose method is this")
+	networkLogCmd.Flags().BoolVar(&networkFull, "full", false, "every request as markdown: headers and bodies sent and received, credentials redacted")
+	networkPageCmd.Flags().BoolVar(&networkGlobal, "global", false, "write under ~/"+projectDirName+"/<host> even inside a project")
+	networkExportCmd.Flags().StringVar(&networkOut, "out", "", "write the document here instead of stdout")
+	networkCmd.AddCommand(networkLogCmd, networkClearCmd, networkPageCmd, networkListCmd, networkShowCmd, networkExportCmd)
+	rootCmd.AddCommand(networkCmd)
+}
