@@ -15,14 +15,9 @@ func pinHome(t *testing.T) string {
 
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	for _, key := range SettingKeys() {
-		if err := os.Unsetenv(key); err != nil {
-			t.Fatal(err)
-		}
-	}
+	clearSettings(t)
 	t.Setenv("NIMON_NO_BANNER", "true")
 	t.Setenv("NIMON_NO_COLOR", "true")
-	loadedConfigFiles = nil
 
 	work := filepath.Join(home, "work")
 	if err := os.MkdirAll(filepath.Join(work, ".git"), 0o755); err != nil {
@@ -57,5 +52,18 @@ func jsonCLI(t *testing.T, v any, args ...string) {
 	out := okCLI(t, append(append([]string{}, args...), "--json")...)
 	if err := json.Unmarshal([]byte(out), v); err != nil {
 		t.Fatalf("nimon %v printed something that is not json: %s: %v", args, out, err)
+	}
+}
+
+func clearSettings(t *testing.T) {
+	t.Helper()
+
+	for _, key := range SettingKeys() {
+		if key == "NIMON_NO_BANNER" || key == "NIMON_NO_COLOR" {
+			continue
+		}
+		if err := os.Unsetenv(key); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

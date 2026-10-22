@@ -52,7 +52,7 @@ nimon
   prep page|site [route|url]                                     search, share preview, embed, AI, app, accessibility and content readiness, scored, with a preview image per platform and version detection
   mode [read|write]                                              read refuses everything that changes state
   pr prepare <n|sha|from..to>                                    context.md, surface.md and proposed stories under .nimon/pr/<key>/
-  config get [KEY|part] | put KEY=value... [--project] (alias set) | path
+  config get | list | set [--to <name>|--local] key=value... | use <name> | init [name] | local on|off | path
   plugin install [--project]|desktop|status   skill get [file]|install [--project]   mcp   completion   version   help
 ```
 
@@ -75,13 +75,14 @@ One resolver in the overlay, tried in this order:
 
 ## Config
 
-Dotenv, the same shape as `~/.config/nimp/config.env` and `.nimployer.env`.
+`cli.Settings` from `github.com/nimling/nimbody/cli`, wired in `nimonstrate/config.go`. Yaml, the same shape as every other Nimtech and Samna cli.
 
-1. Global: `~/.nimon/config.env`, mode 600, may hold secrets.
-2. Project: `<repo>/.nimon/config.env`, committed, found by walking up to the git root. Secret keys are refused there with a non zero exit naming the file and the key.
-3. Precedence: flag, then `NIMON_*` env, then `--env` file, then project, then global, then the built in default.
-4. `config get` prints setting, value and source; `config get KEY` prints the bare value. `config put KEY=value [--project]`, alias `set`.
-5. `.nimon/run/`, `.nimon/pr/`, `.nimon/*/recordings/` and `.nimon/*/shots/` are added to `.gitignore` on first write; `config.env`, `stories/`, `<host>/chart/` and `<host>/features/` stay tracked.
+1. Home: `~/.nimon/config.yaml`, mode 600, one block per named config under `configs:` and the `default:` name.
+2. Local: `.nimon/config.yaml`, found by walking up from the working directory, takes over with its values and its `use:` config until `--global` or `config local off`. A secret is refused there.
+3. Precedence: flag, then `NIMON_*` env, then `--env <file>` layers (repeatable, every key loaded), then local, then the named config picked by `--config`, `NIMON_CONFIG`, `use:`, `default:`, then the built in default.
+4. `config get` prints the active config and every value with its layer; `config list`, `config set [--to <name>|--local] key=value`, `config use <name>`, `config init [name]`, `config local on|off`, `config path`. A key is the `NIMON_` name lowercased without the prefix.
+5. A `protected: "true"` config guards every write: the plan is printed and `yes` asked for, `--yes` confirms in a pipe, `--plan` prints and stops.
+6. `.nimon/run/`, `.nimon/pr/`, `.nimon/*/recordings/` and `.nimon/*/shots/` are added to `.gitignore` on first write; `config.yaml`, `stories/`, `<host>/chart/` and `<host>/features/` stay tracked.
 
 Keys:
 

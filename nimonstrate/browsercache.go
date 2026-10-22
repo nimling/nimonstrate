@@ -21,7 +21,7 @@ type knownBrowser struct {
 }
 
 func browserCachePath() (string, error) {
-	dir, err := homeDir()
+	dir, err := settings.Home()
 	if err != nil {
 		return "", err
 	}

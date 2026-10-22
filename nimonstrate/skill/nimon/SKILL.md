@@ -202,13 +202,24 @@ auto "<goal>" [--max-steps 25] [--model] [--record]
 
 ## Configuration
 
-Every setting is `NIMON_<KEY>`: a flag, then the environment, then `--env <file>`, then `<repo>/.nimon/config.env`, then `~/.nimon/config.env`, then the default.
+Everything nimon keeps on the machine lives in `~/.nimon/`: `config.yaml` with one block per named config, the profiles, the run sockets, the plugin and completions. Every setting has a yaml key, the `NIMON_<KEY>` name lowercased without the prefix, `base_url` for `NIMON_BASE_URL`. Values resolve the flag, the process environment, `--env <file>` dotenv layers (every key in the file is loaded), a local `.nimon/config.yaml` found by walking up from the working directory, then the named config, picked by `--config`, `NIMON_CONFIG`, the local `use:`, then `default:`, then the built in default. A local `.nimon/` takes over until `--global` or `nimon config local off`.
+
+```yaml
+default: dev
+configs:
+  dev:
+    base_url: http://localhost:4200
+    viewport: 1440x900
+  prd:
+    base_url: https://me.nim.io
+    protected: "true"
+```
 
 ```
-config get [KEY|part] | put KEY=value [--project] | path [--project]
+config get | list | set [--to <name>|--local] key=value... | use <name> | init [name] | local on|off | path
 ```
 
-A key ending in `_SECRET`, `_TOKEN`, `_KEY` or `_PASSWORD` is refused in the project file. Parts: `browser`, `base`, `routes`, `services`, `cursor`, `keys`, `typing`, `focus`, `zoom`, `caption`, `record`, `gif`, `story`, `tag`, `ai`, `output`.
+`nimon config set --to dev base_url=http://localhost:4200` writes a named config, `nimon config init dev` pins this directory to it, and `nimon config set --local cursor_size=32` writes the local `.nimon/config.yaml`. On a `protected` config every write prints its plan and asks for `yes`, a pipe or an mcp call needs `--yes`, and `--plan` prints the plan and stops.
 
 ## Tooling
 

@@ -2,6 +2,7 @@ package nimonstrate
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
 
 	"github.com/nimling/nimbody/cli"
@@ -64,7 +65,7 @@ var doctorCmd = &cobra.Command{
 }
 
 func checkBrowser() checkRow {
-	row := checkRow{Check: "browser", Fix: "nimon config put NIMON_BROWSER=/Applications/<name>.app"}
+	row := checkRow{Check: "browser", Fix: "nimon config set browser=/Applications/<name>.app"}
 	path, err := browserExecutable()
 	if err != nil {
 		row.State = stateBroken
@@ -93,32 +94,25 @@ func checkTool(name string, role string, fix string, missing string) checkRow {
 }
 
 func checkGlobalConfig() checkRow {
-	row := checkRow{Check: "global", Fix: "nimon config put KEY=value writes it"}
-	path, err := globalConfigPath()
-	if err != nil {
-		row.State = stateBroken
-		row.Detail = err.Error()
+	row := checkRow{Check: "global", Fix: "nimon config set key=value writes it"}
+	path := settings.Loaded.Home
+	if _, err := os.Stat(path); err != nil {
+		row.State = stateWarn
+		row.Detail = "no " + path + ", every setting is at its default"
 		return row
 	}
-	for _, file := range loadedConfigFiles {
-		if file.path == path {
-			row.State = stateOK
-			row.Detail = path
-			row.Fix = ""
-			return row
-		}
-	}
-	row.State = stateWarn
-	row.Detail = "no " + path + ", every setting is at its default"
+	row.State = stateOK
+	row.Detail = path + ", config " + settings.Loaded.Config
+	row.Fix = ""
 	return row
 }
 
 func checkProjectConfig() checkRow {
-	row := checkRow{Check: "project", Fix: "nimon config put --project NIMON_BASE_URL=... writes it at the git root"}
-	path := projectConfigPath()
+	row := checkRow{Check: "project", Fix: "nimon config init, then nimon config set --local base_url=... writes it here"}
+	path := settings.Loaded.Local
 	if path == "" {
 		row.State = stateWarn
-		row.Detail = "no " + projectDirName + "/" + configFileName + " between here and the git root, the cli runs standalone"
+		row.Detail = "no " + projectDirName + "/" + cli.ConfigFile + " in effect between here and the root, the cli runs standalone"
 		return row
 	}
 	row.State = stateOK

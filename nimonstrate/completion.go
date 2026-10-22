@@ -119,7 +119,7 @@ func installCompletion(cmd *cobra.Command, shell string) error {
 		return cli.Rejected("auto install covers bash, zsh, and fish, for "+shell+" run: nimon completion "+shell, "")
 	}
 
-	own, err := homeDir()
+	own, err := settings.Home()
 	if err != nil {
 		return err
 	}

@@ -9,64 +9,98 @@ import (
 	"github.com/nimling/nimbody/cli"
 )
 
+func loadedValues(t *testing.T, args ...string) (cli.Loaded, map[string]cli.Source) {
+	t.Helper()
+
+	clearSettings(t)
+	var loaded cli.Loaded
+	jsonCLI(t, &loaded, append([]string{"config", "get"}, args...)...)
+	values := map[string]cli.Source{}
+	for _, source := range loaded.Values {
+		values[source.Key] = source
+	}
+	return loaded, values
+}
+
 func TestConfigLayers(t *testing.T) {
 	home := pinHome(t)
 
-	okCLI(t, "config", "put", "NIMON_VIEWPORT=1280x720", "CURSOR_SIZE=32")
-	okCLI(t, "config", "put", "--project", "NIMON_VIEWPORT=1920x1080", "BASE_URL=http://localhost:4200")
+	okCLI(t, "config", "set", "--to", "dev", "viewport=1280x720", "CURSOR_SIZE=32")
+	okCLI(t, "config", "init", "dev")
+	okCLI(t, "config", "set", "--local", "viewport=1920x1080", "base_url=http://localhost:4200")
 
-	if _, err := os.Stat(filepath.Join(home, "work", ".nimon", "config.env")); err != nil {
-		t.Fatal("the project file was not written at the git root: " + err.Error())
+	if _, err := os.Stat(filepath.Join(home, ".nimon", cli.ConfigFile)); err != nil {
+		t.Fatal("the home config was not written: " + err.Error())
 	}
 
-	var rows []configRow
-	jsonCLI(t, &rows, "config", "get")
-	source := map[string]configRow{}
-	for _, row := range rows {
-		source[row.Setting] = row
+	loaded, values := loadedValues(t)
+	if loaded.Config != "dev" || !strings.HasSuffix(loaded.Local, filepath.Join("work", ".nimon", cli.ConfigFile)) {
+		t.Fatalf("the local .nimon does not take over: %+v", loaded)
 	}
-	if got := source["NIMON_VIEWPORT"]; got.Value != "1920x1080" || !strings.HasSuffix(got.Source, filepath.Join("work", ".nimon", "config.env")) {
-		t.Fatalf("the project file does not win over the global one: %+v", got)
+	if got := values["viewport"]; got.Value != "1920x1080" || got.Layer != cli.LayerLocal {
+		t.Fatalf("the local file does not win over the named config: %+v", got)
 	}
-	if got := source["NIMON_CURSOR_SIZE"]; got.Value != "32" || !strings.HasPrefix(got.Source, home) {
-		t.Fatalf("the global file is not read: %+v", got)
+	if got := values["cursor_size"]; got.Value != "32" || got.Layer != cli.LayerConfig {
+		t.Fatalf("the named config is not read: %+v", got)
 	}
-	if got := source["NIMON_ZOOM_SCALE"]; got.Value != defaultZoomScale || got.Source != "default" {
+	if got := values["zoom_scale"]; got.Layer != "" || Setting("NIMON_ZOOM_SCALE") != defaultZoomScale {
 		t.Fatalf("an unset key is not at its default: %+v", got)
 	}
+	if got := values["output"]; got.Layer != cli.LayerFlag || Setting("NIMON_OUTPUT") != outputTable {
+		t.Fatalf("the json flag is not the output layer: %+v", got)
+	}
 
+	_, values = loadedValues(t, "--global")
+	if got := values["viewport"]; got.Value != "1280x720" || got.Layer != cli.LayerConfig {
+		t.Fatalf("--global does not skip the local .nimon: %+v", got)
+	}
+
+	okCLI(t, "config", "local", "off")
+	loaded, _ = loadedValues(t)
+	if loaded.Local != "" {
+		t.Fatalf("config local off leaves the local .nimon on: %+v", loaded)
+	}
+	okCLI(t, "config", "local", "on")
+
+	envFile := filepath.Join(home, "work", ".env.test")
+	if err := os.WriteFile(envFile, []byte("NIMON_VIEWPORT=1024x768\nNIMON_TEST_OTHER=loaded\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Unsetenv("NIMON_TEST_OTHER") })
+	_, values = loadedValues(t, "--env", envFile)
+	if got := values["viewport"]; got.Value != "1024x768" || got.Layer != cli.LayerEnvFile || os.Getenv("NIMON_TEST_OTHER") != "loaded" {
+		t.Fatalf("the env file is not a layer over the configs: %+v", got)
+	}
+
+	clearSettings(t)
 	t.Setenv("NIMON_VIEWPORT", "800x600")
-	if got := strings.TrimSpace(okCLI(t, "config", "get", "VIEWPORT")); got != "800x600" {
-		t.Fatalf("the environment does not win over the files: %q", got)
-	}
-	if got := strings.TrimSpace(okCLI(t, "config", "get", "NIMON_OUTPUT", "--json")); got != outputJSON {
-		t.Fatalf("the json flag does not set NIMON_OUTPUT: %q", got)
-	}
-
-	jsonCLI(t, &rows, "config", "get", "cursor")
-	for _, row := range rows {
-		if !strings.HasPrefix(row.Setting, "NIMON_CURSOR_") {
-			t.Fatalf("the cursor part carries %s", row.Setting)
+	var env cli.Loaded
+	jsonCLI(t, &env, "config", "get")
+	for _, source := range env.Values {
+		if source.Key == "viewport" && (source.Value != "800x600" || source.Layer != cli.LayerEnv) {
+			t.Fatalf("the environment does not win over the files: %+v", source)
 		}
 	}
 }
 
 func TestConfigRefusals(t *testing.T) {
-	home := pinHome(t)
+	pinHome(t)
 
-	if code, _, errOut := runCLI(t, "config", "put", "NIMON_NOPE=1"); code != cli.ExitRejected || !strings.Contains(errOut, "unknown key") {
+	if code, _, errOut := runCLI(t, "config", "set", "nope=1"); code != cli.ExitRejected || !strings.Contains(errOut, "unknown key") {
 		t.Fatalf("an unknown key is not rejected: %d %s", code, errOut)
 	}
+	if code, _, errOut := runCLI(t, "--config", "missing", "config", "get"); code != cli.ExitRejected || !strings.Contains(errOut, "no config named") {
+		t.Fatalf("an unknown config is not rejected: %d %s", code, errOut)
+	}
 
-	project := filepath.Join(home, "work", ".nimon")
-	if err := os.MkdirAll(project, 0o755); err != nil {
-		t.Fatal(err)
+	okCLI(t, "config", "set", "--to", "prd", "base_url=https://example.com", "protected=true")
+	clearSettings(t)
+	if code, _, errOut := runCLI(t, "--config", "prd", "close"); code != cli.ExitRefused || !strings.Contains(errOut, "on config prd") {
+		t.Fatalf("a write on a protected config is not refused: %d %s", code, errOut)
 	}
-	if err := os.WriteFile(filepath.Join(project, "config.env"), []byte("NIMON_API_KEY=abc\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if code, _, errOut := runCLI(t, "config", "get"); code != cli.ExitRefused || !strings.Contains(errOut, "NIMON_API_KEY") {
-		t.Fatalf("a secret in the project file is not refused: %d %s", code, errOut)
+	clearSettings(t)
+	if code, _, errOut := runCLI(t, "--config", "prd", "close", "--plan"); code != cli.ExitOK || !strings.Contains(errOut, "plan:") {
+		t.Fatalf("--plan does not print the plan and stop: %d %s", code, errOut)
 	}
 }
 
@@ -99,7 +133,7 @@ func TestMCPTools(t *testing.T) {
 			t.Fatalf("no tool %s in %v", want, names)
 		}
 	}
-	for _, outside := range []string{"mcp", "plugin_install", "skill_install", "skill_get", "completion", "config_get", "config_put", "config_path", "login", "version"} {
+	for _, outside := range []string{"mcp", "plugin_install", "skill_install", "skill_get", "completion", "config_get", "config_set", "config_list", "config_use", "config_path", "login", "version"} {
 		if names[outside] {
 			t.Fatalf("%s is served as a tool", outside)
 		}

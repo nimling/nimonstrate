@@ -18,7 +18,6 @@ const (
 )
 
 var (
-	envFile      string
 	jsonFlag     bool
 	noBannerFlag bool
 	noColorFlag  bool
@@ -33,7 +32,10 @@ var rootCmd = &cobra.Command{
 	SilenceErrors: true,
 	Args:          cobra.NoArgs,
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
-		if err := LoadFiles(); err != nil {
+		if err := settings.Load(cmd); err != nil {
+			return err
+		}
+		if err := settings.Guard(cmd, args); err != nil {
 			return err
 		}
 		jsonFlag = Setting("NIMON_OUTPUT") == outputJSON
@@ -130,7 +132,7 @@ func manual() string {
 func init() {
 	flags := rootCmd.PersistentFlags()
 	rootFlags = flags
-	flags.StringVar(&envFile, "env", "", "dotenv file to load over every other layer")
+	settings.Flags(rootCmd)
 	flags.BoolVar(&jsonFlag, "json", false, "print json instead of a table, NIMON_OUTPUT=json")
 	flags.BoolVar(&noBannerFlag, "no-banner", false, "never print the banner, NIMON_NO_BANNER")
 	flags.BoolVar(&noColorFlag, "no-color", false, "never colour the output, NIMON_NO_COLOR")

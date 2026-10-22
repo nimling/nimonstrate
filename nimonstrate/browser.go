@@ -46,7 +46,7 @@ func resolveExecutable(path string) (string, error) {
 }
 
 func profileDir(profile string) (string, error) {
-	dir, err := homeDir()
+	dir, err := settings.Home()
 	if err != nil {
 		return "", err
 	}

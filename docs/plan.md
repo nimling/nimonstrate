@@ -9,7 +9,7 @@ Working name `nimon`, repo `nimling/nimonstrate`. This folder is the plan; the w
 1. Repo `nimling/nimonstrate`.
 2. On-device browser chosen by env, defaulting to Brave at `/Applications/Brave Browser.app`, with its own profile.
 3. A CLI installed for agents as a Claude Code plugin with skills, the same way `tide`, `nimp`, `samna` and `nimpress` are installed.
-4. `config get` and `config put` with a repo `.nimon/` folder for overrides and a global `~/.nimon/`.
+4. `config get` and `config set` with named configs in `~/.nimon/config.yaml` and a local `.nimon/config.yaml` that takes over.
 5. Opens the browser and runs the service under test.
 6. A cursor that is not the OS mouse, sized as configured, with animated movement.
 7. Click illustrations, keystroke and command illustrations, spotlight dimming and zoom.
@@ -41,11 +41,11 @@ Working name `nimon`, repo `nimling/nimonstrate`. This folder is the plan; the w
 3. The overlay is vanilla TypeScript built with Vite and pnpm, embedded in the binary with `go:embed`, injected into an isolated world the page cannot touch. Its api is [docs/overlay.md](docs/overlay.md).
 4. The cursor follows trusted CDP mouse events, so the drawn cursor and the real event never drift and the OS pointer never moves.
 5. Zoom is applied when the video is composed, never by transforming the live page, so coordinates stay exact.
-6. Config is dotenv, as the other CLIs: `~/.nimon/config.env` and `<repo>/.nimon/config.env`, `NIMON_*` keys, secrets refused in the project file. Not yaml.
+6. Config is `cli.Settings` from `nimbody/cli`, as the other CLIs: named configs in `~/.nimon/config.yaml`, a local `.nimon/config.yaml`, `--env <file>` dotenv layers, `NIMON_*` keys in the environment, secrets refused in the local file.
 7. Test tags in markup are the primary way to find elements; screenshots with numbered marks are the fallback. See [vite-plugin.md](docs/vite-plugin.md).
 8. The PR skill works in the repo's own checkout: `gh pr checkout <n>`, `git merge origin/main`. Never a worktree, never a clone. See [pr-skill.md](docs/pr-skill.md).
 9. Two artifacts, one repo. The Go binary is the whole agent surface: cli, mcp, skills, plugin install, driving and recording. The one npm package is the Vite plugin with the overlay runtime, needed only by a project that wants tags, the clickable index and the manifest. Nothing agent facing is npm: the plugin install hands Claude the binary's own path as the mcp command, and an npm cli would put Node and a registry fetch in that path.
-10. Standalone and project bound are the same binary at two config layers. With no `.nimon/` folder it drives any url with role, text, label, css, marks and coordinates. A repo's `.nimon/config.env` adds the services it starts, the route map and the stories; the Vite plugin adds tags. Nothing in the binary assumes a repo.
+10. Standalone and project bound are the same binary at two config layers. With no `.nimon/` folder it drives any url with role, text, label, css, marks and coordinates. A repo's `.nimon/config.yaml` adds the services it starts, the route map and the stories; the Vite plugin adds tags. Nothing in the binary assumes a repo.
 11. Stories are the test writing surface: `.nimon/stories/<name>.md`, prose steps with the resolved commands under each, replayed without a model by `story run`. See [story.md](docs/story.md).
 
 ## Milestones
