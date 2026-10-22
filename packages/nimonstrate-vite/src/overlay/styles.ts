@@ -27,6 +27,10 @@ export const styles = `
 .caption.top { top: 24px; }
 .caption.on { opacity: 1; }
 .marks { position: absolute; inset: 0; }
+.burst { position: absolute; width: 0; height: 0; }
+.bit { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); will-change: transform, opacity; }
+.bit.confetti { border-radius: 2px; }
+.bit.emoji { line-height: 1; }
 .mark { position: absolute; left: 0; top: 0; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 4px; background: #e11d48; color: #fff; font-size: 12px; font-weight: 700; line-height: 18px; text-align: center; box-shadow: 0 1px 3px rgba(0,0,0,.5); transform: translate(-2px, -2px); }
 .mark-box { position: absolute; left: 0; top: 0; border: 1.5px solid #e11d48; border-radius: 3px; box-sizing: border-box; }
 `

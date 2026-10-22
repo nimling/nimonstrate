@@ -327,8 +327,11 @@ func (s *Session) zoom(request zoomRequest) (any, error) {
 }
 
 type overlayRequest struct {
-	What string `json:"what"`
-	On   bool   `json:"on"`
+	What  string `json:"what"`
+	On    bool   `json:"on"`
+	Burst string `json:"burst,omitempty"`
+	When  string `json:"when,omitempty"`
+	Emoji string `json:"emoji,omitempty"`
 }
 
 func (s *Session) overlayToggle(request overlayRequest) error {
@@ -346,8 +349,18 @@ func (s *Session) overlayToggle(request overlayRequest) error {
 	case "all":
 		_, err := s.overlay("show", request.On)
 		return err
+	case "burst":
+		options := map[string]any{"burst": request.Burst}
+		if request.When != "" {
+			options["burstWhen"] = request.When
+		}
+		if request.Emoji != "" {
+			options["burstEmoji"] = request.Emoji
+		}
+		_, err := s.overlay("configure", options)
+		return err
 	}
-	return cli.Rejected("overlay toggles keys, cursor or all", "")
+	return cli.Rejected("overlay toggles keys, cursor, all or burst", "")
 }
 
 type inspectRequest struct {

@@ -197,6 +197,9 @@ func init() {
 		if err != nil {
 			return nil, err
 		}
+		if request.What == "burst" {
+			return map[string]any{"burst": request.Burst, "when": request.When}, s.overlayToggle(request)
+		}
 		return map[string]any{request.What: request.On}, s.overlayToggle(request)
 	}
 	ops["snapshot"] = func(s *Session, payload json.RawMessage) (any, error) {
@@ -313,6 +316,8 @@ var (
 	zoomDuration  string
 	zoomReset     bool
 	captionFor    string
+	burstWhen     string
+	burstEmoji    string
 	lookClean     bool
 	shotClean     bool
 	shotFile      string
@@ -511,11 +516,19 @@ var captionCmd = &cobra.Command{
 }
 
 var overlayCmd = &cobra.Command{
-	Use:     "overlay <keys|cursor|all> <on|off>",
-	Short:   "Show or hide the keycaps, the cursor or the whole overlay",
+	Use:     "overlay <keys|cursor|all> <on|off> | overlay burst <confetti|emoji|off>",
+	Short:   "Show or hide the keycaps, the cursor or the whole overlay, or set the confetti or emoji burst on clicks and keystrokes",
+	Example: "  nimon overlay keys off\n  nimon overlay burst emoji --when click,keys --emoji 🎉🚀",
 	GroupID: groupBrowser,
 	Args:    cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if args[0] == "burst" {
+			kind := map[string]string{"confetti": "confetti", "emoji": "emoji", "off": "none"}[args[1]]
+			if kind == "" {
+				return cli.Rejected("say confetti, emoji or off", "")
+			}
+			return remote("overlay", overlayRequest{What: "burst", Burst: kind, When: burstWhen, Emoji: burstEmoji})(cmd, args)
+		}
 		on, err := strconv.ParseBool(strings.NewReplacer("on", "true", "off", "false").Replace(args[1]))
 		if err != nil {
 			return cli.Rejected("say on or off", "")
@@ -669,6 +682,8 @@ func init() {
 	zoomCmd.Flags().StringVar(&zoomDuration, "duration", "", "camera move duration, NIMON_ZOOM_DURATION")
 	zoomCmd.Flags().BoolVar(&zoomReset, "reset", false, "move the camera back to the whole page")
 	captionCmd.Flags().StringVar(&captionFor, "for", "", "clear the caption after this long")
+	overlayCmd.Flags().StringVar(&burstWhen, "when", "", "burst on click, keys or click,keys, NIMON_BURST_WHEN")
+	overlayCmd.Flags().StringVar(&burstEmoji, "emoji", "", "the emoji an emoji burst picks from, NIMON_BURST_EMOJI")
 	lookMarksCmd.Flags().BoolVar(&lookClean, "clean", false, "hide the overlay in the screenshot")
 	lookCmd.AddCommand(lookMarksCmd)
 	clickCmd.Flags().StringVar(&clickButton, "button", "left", "left, right or middle")

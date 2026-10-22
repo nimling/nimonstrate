@@ -11,6 +11,9 @@ export interface Options {
   cursorStyle: 'arrow' | 'dot' | 'ring'
   cursorColor: string
   click: 'ripple' | 'pulse' | 'none'
+  burst: 'none' | 'confetti' | 'emoji'
+  burstWhen: string
+  burstEmoji: string
   keysShow: boolean
   keysPosition: 'top' | 'bottom'
   captionPosition: 'top' | 'bottom'
@@ -62,6 +65,9 @@ const options: Options = {
   cursorStyle: 'arrow',
   cursorColor: '#111111',
   click: 'ripple',
+  burst: 'none',
+  burstWhen: 'click',
+  burstEmoji: '🎉✨⭐💥🚀',
   keysShow: true,
   keysPosition: 'bottom',
   captionPosition: 'bottom',
@@ -86,6 +92,8 @@ let keys: HTMLDivElement
 let captionEl: HTMLDivElement
 let marks: HTMLDivElement
 let captionTimer = 0
+let pointX = 0
+let pointY = 0
 let lastSnapshot: Element[] = []
 let focusBox: Box | null = null
 let focusFrame = 0
@@ -204,6 +212,8 @@ function raise(): boolean {
 
 function cursor(x: number, y: number): void {
   if (!attach()) return
+  pointX = x
+  pointY = y
   cursorEl.style.transform = `translate(${x}px, ${y}px)`
 }
 
@@ -211,6 +221,7 @@ function press(x: number, y: number): void {
   if (!attach()) return
   cursor(x, y)
   cursorEl.classList.add('pressed')
+  if (bursts('click')) burst(x, y, 24)
   if (options.click === 'none') return
   const size = Math.max(options.cursorSize * 2, 36)
   const r = el('div', `ripple ${options.click}`, root)
@@ -229,7 +240,65 @@ function release(): void {
   cursorEl.classList.remove('pressed')
 }
 
+const CONFETTI = ['#f43f5e', '#f59e0b', '#22c55e', '#3b82f6', '#a855f7', '#ec4899', '#facc15']
+
+function bursts(on: 'click' | 'keys'): boolean {
+  return options.burst !== 'none' && options.burstWhen.split(',').some((w) => w.trim() === on)
+}
+
+function graphemes(value: string): string[] {
+  return Array.from(new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(value), (s) => s.segment).filter((s) => s.trim())
+}
+
+function burst(x: number, y: number, count: number): void {
+  if (!attach() || options.burst === 'none') return
+  const emoji = options.burst === 'emoji' ? graphemes(options.burstEmoji) : []
+  if (options.burst === 'emoji' && !emoji.length) return
+  const layer = el('div', 'burst', root)
+  layer.style.left = `${x}px`
+  layer.style.top = `${y}px`
+  for (let i = 0; i < count; i++) {
+    const bit = el('span', `bit ${options.burst}`, layer)
+    const angle = -Math.PI / 2 + (Math.random() - 0.5) * (options.burst === 'emoji' ? 1.4 : 2.2)
+    const reach = 60 + Math.random() * 120
+    const dx = Math.cos(angle) * reach
+    const dy = Math.sin(angle) * reach
+    const spin = (Math.random() - 0.5) * 900
+    if (options.burst === 'emoji') {
+      bit.textContent = emoji[Math.floor(Math.random() * emoji.length)]
+      bit.style.fontSize = `${18 + Math.random() * 14}px`
+    } else {
+      bit.style.background = CONFETTI[i % CONFETTI.length]
+      bit.style.width = `${5 + Math.random() * 5}px`
+      bit.style.height = `${8 + Math.random() * 6}px`
+    }
+    if (typeof bit.animate !== 'function') continue
+    const frames =
+      options.burst === 'emoji'
+        ? [
+            { transform: 'translate(-50%, -50%) scale(.4)', opacity: 1 },
+            { transform: `translate(calc(-50% + ${dx * 0.6}px), calc(-50% + ${dy * 0.8}px)) scale(1.1)`, opacity: 1, offset: 0.5 },
+            { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy * 1.6}px)) scale(.9)`, opacity: 0 },
+          ]
+        : [
+            { transform: 'translate(-50%, -50%) rotate(0deg)', opacity: 1 },
+            { transform: `translate(calc(-50% + ${dx * 0.8}px), calc(-50% + ${dy}px)) rotate(${spin / 2}deg)`, opacity: 1, offset: 0.45 },
+            { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy + 160}px)) rotate(${spin}deg)`, opacity: 0 },
+          ]
+    bit.animate(frames, { duration: 900 + Math.random() * 500, easing: 'cubic-bezier(.2,.7,.4,1)', fill: 'forwards' })
+  }
+  setTimeout(() => layer.remove(), 1500)
+}
+
+function keyBurst(count: number) {
+  if (!bursts('keys')) return
+  const b = options.keysShow ? keys.getBoundingClientRect() : null
+  if (b && b.width > 0) burst(b.left + b.width / 2, b.top, count)
+  else burst(pointX, pointY, count)
+}
+
 function cap(label: string, ms: number) {
+  if (!options.keysShow) return
   const c = el('span', 'cap', keys)
   c.textContent = label
   requestAnimationFrame(() => c.classList.add('on'))
@@ -242,11 +311,13 @@ function cap(label: string, ms: number) {
 function key(label: string): void {
   if (!attach()) return
   for (const part of collapse(label).split(' ')) if (part) cap(part, 1200)
+  keyBurst(16)
 }
 
 function typed(char: string): void {
   if (!attach()) return
   cap(char === ' ' ? '␣' : char, 600)
+  keyBurst(6)
 }
 
 function caption(value: string, ms: number): void {
@@ -576,6 +647,7 @@ const api = {
   cursor,
   press,
   release,
+  burst,
   key,
   typed,
   caption,

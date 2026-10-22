@@ -62,10 +62,11 @@ wait [target] | --text <t> | --url <part> | --gone <target> | --idle    [--timeo
 expect <target> visible|hidden|text:<str>|value:<str>|url:<str>|count<op><n>
 look | look marks [--clean]            shot [target] [--pad --clean]   inspect console|network|a11y
 caption <text> [--for 2s]                focus <target|off>      zoom <target|x,y,w,h|reset>      overlay keys|cursor|all on|off
+overlay burst confetti|emoji|off [--when click,keys] [--emoji 🎉🚀]
 run <command>... | -                     the batch; - reads lines from stdin
 ```
 
-`type` with a target clicks it first and types one key at a time. `zoom` writes a camera keyframe applied when the video is composed; the live page never moves.
+`type` with a target clicks it first and types one key at a time. `overlay burst` throws confetti, or emoji rising from the point, on every click, every keystroke, or both with `--when click,keys`, for the open session; `NIMON_BURST`, `NIMON_BURST_WHEN` and `NIMON_BURST_EMOJI` set it for every session. It is off by default. `zoom` writes a camera keyframe applied when the video is composed; the live page never moves.
 
 ## Recording
 

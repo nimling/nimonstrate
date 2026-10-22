@@ -139,3 +139,27 @@ func TestMCPTools(t *testing.T) {
 		}
 	}
 }
+
+func TestOverlayBurst(t *testing.T) {
+	pinHome(t)
+
+	if code, _, errOut := runCLI(t, "overlay", "burst", "fireworks"); code != cli.ExitRejected || !strings.Contains(errOut, "confetti, emoji or off") {
+		t.Fatalf("an unknown burst is not rejected: %d %s", code, errOut)
+	}
+	okCLI(t, "config", "set", "burst=confetti", "burst_when=click,keys")
+	loadedValues(t)
+	if got := overlayOptions(); got["burst"] != "confetti" || got["burstWhen"] != "click,keys" || got["burstEmoji"] != defaults["NIMON_BURST_EMOJI"] {
+		t.Fatalf("the burst settings do not reach the overlay: %v", got)
+	}
+	for _, tool := range cli.Tools(rootCmd, pluginName) {
+		if tool.Name != "overlay" {
+			continue
+		}
+		flags := tool.InputSchema["properties"].(map[string]any)["flags"].(map[string]any)["properties"].(map[string]any)
+		if flags["when"] == nil || flags["emoji"] == nil {
+			t.Fatalf("the overlay tool has no when or emoji flag: %v", flags)
+		}
+		return
+	}
+	t.Fatal("no overlay tool")
+}

@@ -9,12 +9,13 @@ The IIFE sets `globalThis.__nimonstrate`. Every box is viewport css pixels `{x, 
 ```
 version: string
 configure(options)              cursorSize, cursorStyle (arrow|dot|ring), cursorColor, click (ripple|pulse|none),
-                                keysShow, keysPosition, captionPosition, focusDim, focusPad, focusRadius, tagPrefix
+                                burst (none|confetti|emoji), burstWhen (click,keys), burstEmoji, keysShow, keysPosition, captionPosition, focusDim, focusPad, focusRadius, tagPrefix
 show(visible: boolean)          the whole overlay; the Vite runtime starts hidden, the cli shows it
 cursor(x, y)                    draw the cursor at the last trusted mouse position
 press(x, y)                     the click illustration at a point
 release()
-key(label)                      a keycap such as "⌘ K" or "Enter", fades on its own
+burst(x, y, count)              count pieces of confetti or emoji from a point; press, key and typed call it when burstWhen names click or keys
+key(label)                      a keycap such as "⌘ K" or "Enter", fades on its own; keysShow false draws none
 typed(char)                     a keycap for one typed character
 caption(text, ms)               narration; ms 0 keeps it until caption("", 0)
 focus(box | null, {pad, radius, dim})   spotlight dimming with a rounded hole; null clears

@@ -32,7 +32,7 @@ It is different from the browser-agent and scraping tools it sits beside in thre
 
 3. **Audits a frontend you own**. `security` detects readable secrets, access-control risks, missing headers and weak cookies, each with a verify-and-fix step, without exploiting anything; `security noauth` flags unauthenticated endpoints behind an explicit `--authorized`.
 
-4. **Records with a drawn cursor and real intent**. Clicks and keys are trusted events so hover and focus states fire, the OS pointer never moves, zoom and spotlight are applied when the video is composed so coordinates stay exact, and captions become chapter markers in the mp4.
+4. **Records with a drawn cursor and real intent**. Clicks and keys are trusted events so hover and focus states fire, the OS pointer never moves, zoom and spotlight are applied when the video is composed so coordinates stay exact, captions become chapter markers in the mp4, and `overlay burst` throws confetti or a splash of emoji on each click or keystroke.
 
 5. **Learns each host and only re-reads what changed**. A per-host model keeps page fingerprints, shared regions, a css class census and learned selectors, so shared chrome is written once, unchanged pages are skipped, and `report` names what is new or gone since the last run.
 
