@@ -447,18 +447,20 @@ var networkLogCmd = &cobra.Command{
 }
 
 var networkClearCmd = &cobra.Command{
-	Use:   "clear",
-	Short: "Forget the requests the open session saw",
-	Args:  cobra.NoArgs,
+	Use:     "clear",
+	Short:   "Forget the requests the open session saw",
+	Example: "  nimon network clear",
+	Args:    cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return remote("network", networkRequest{Clear: true})(cmd, args)
 	},
 }
 
 var networkPageCmd = &cobra.Command{
-	Use:   "page [route|url]",
-	Short: "Load a page and write every request it makes, sent and received, to <store>/<host>/network/<route>/page.md",
-	Args:  cobra.MaximumNArgs(1),
+	Use:     "page [route|url]",
+	Short:   "Load a page and write every request it makes, sent and received, to <store>/<host>/network/<route>/page.md",
+	Example: "  nimon network page /checkout",
+	Args:    cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		target, err := pageTarget(args)
 		if err != nil {
@@ -509,9 +511,10 @@ var networkPageCmd = &cobra.Command{
 }
 
 var networkListCmd = &cobra.Command{
-	Use:   "list [route|url]",
-	Short: "Every network record, page traffic and post, or those of one route",
-	Args:  cobra.MaximumNArgs(1),
+	Use:     "list [route|url]",
+	Short:   "Every network record, page traffic and post, or those of one route",
+	Example: "  nimon network list /checkout",
+	Args:    cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		wanted := ""
 		if len(args) == 1 {
@@ -544,9 +547,10 @@ var networkListCmd = &cobra.Command{
 }
 
 var networkShowCmd = &cobra.Command{
-	Use:   "show <route|url>",
-	Short: "The network records of one page in full",
-	Args:  cobra.ExactArgs(1),
+	Use:     "show <route|url>",
+	Short:   "The network records of one page in full",
+	Example: "  nimon network show /checkout",
+	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		text, count, err := bundle(storeKinds("network"), args[0])
 		if err != nil {
@@ -561,9 +565,10 @@ var networkShowCmd = &cobra.Command{
 }
 
 var networkExportCmd = &cobra.Command{
-	Use:   "export [route|url]",
-	Short: "Every network record, or those of one route, as one markdown document, to stdout or --out",
-	Args:  cobra.MaximumNArgs(1),
+	Use:     "export [route|url]",
+	Short:   "Every network record, or those of one route, as one markdown document, to stdout or --out",
+	Example: "  nimon network export --out network.md",
+	Args:    cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		wanted := ""
 		if len(args) == 1 {

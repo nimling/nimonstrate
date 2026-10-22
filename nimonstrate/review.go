@@ -181,24 +181,29 @@ var reviewCmd = &cobra.Command{
 }
 
 var reviewPageCmd = &cobra.Command{
-	Use:   "page [route|url]",
-	Short: "Evaluate one page: mechanical checks, then the claude cli tests it like a person and writes the bugs it finds",
-	Args:  cobra.MaximumNArgs(1),
+	Use:     "page [route|url]",
+	Short:   "Evaluate one page: mechanical checks, then the claude cli tests it like a person and writes the bugs it finds",
+	Example: "  nimon review page /checkout --post",
+	Args:    cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return review(cmd, args, false)
 	},
 }
 
 var reviewSiteCmd = &cobra.Command{
-	Use:   "site [route|url]",
-	Short: "Evaluate the page and every page it links to",
-	Args:  cobra.MaximumNArgs(1),
+	Use:     "site [route|url]",
+	Short:   "Evaluate the page and every page it links to",
+	Example: "  nimon review site / --depth 1 --post",
+	Args:    cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return review(cmd, args, true)
 	},
 }
 
 func review(cmd *cobra.Command, args []string, site bool) error {
+	if reviewWrite && reviewPost {
+		return cli.Rejected("--write and --post are two modes; pick one", "")
+	}
 	exploreGlobal = reviewGlobal
 	if reviewOut != "" {
 		exploreOut = filepath.Join(reviewOut, "features")
@@ -224,9 +229,6 @@ func review(cmd *cobra.Command, args []string, site bool) error {
 	featuresRoot, err := featuresDir(reviewGlobal, status.URL)
 	if err != nil {
 		return err
-	}
-	if reviewWrite && reviewPost {
-		return cli.Rejected("--write and --post are two modes; pick one", "")
 	}
 	mode := modeRead
 	if reviewWrite {

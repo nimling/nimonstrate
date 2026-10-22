@@ -29,6 +29,7 @@ var (
 var autoCmd = &cobra.Command{
 	Use:     "auto <goal>",
 	Short:   "Let the claude cli drive the open session toward a goal with the nimon skill",
+	Example: "  nimon auto \"apply the coupon SUMMER25\" --post --record",
 	GroupID: groupBrowser,
 	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
