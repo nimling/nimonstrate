@@ -60,6 +60,9 @@ func readStore(dir string) ([]featureRow, error) {
 				title = head["bug"]
 			}
 			if title == "" {
+				title = head["network"]
+			}
+			if title == "" {
 				title = strings.TrimSuffix(entry.Name(), ".md")
 			}
 			kind := head["kind"]

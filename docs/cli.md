@@ -23,7 +23,7 @@ nimon
   shot [target] [--file --pad --clean]                            a png: the page, or clipped to one element when a target is given
   inspect console|network|a11y|clear
   run <command>... | -                                           several commands in one call, stops at the first failure
-  auto "<goal>" [--max-steps --model --record]                   the claude cli drives the session with the nimon skill
+  auto "<goal>" [--max-steps --model --record --post]            the claude cli drives the session with the nimon skill; --post in post mode
   tests list [--route --file] | tests run <id...>                data-nim tags
   story new <name> [--start] | list [--unresolved] | resolve <name>
            | run <name...> [--strict --mp4 --gif --no-record] | check [name...]     story.md
@@ -31,13 +31,16 @@ nimon
   chart page|site|describe [route|url]                           the page as text; site walks the links; describe adds prose by the claude cli
   explore page|site|list|scan [route|url] [--out --global]            one markdown file per feature with frontmatter, a how to, described by the claude cli in read mode
   features list|show|export [route|url]                          the feature files on record, per page or all, as one document with export
-  review page|site [route|url] [--gif --no-shot --write]         tester mode: features plus one bug file per defect with evidence, and evaluation.md
+  review page|site [route|url] [--gif --no-shot --write|--post]  tester mode: features plus one bug file per defect with evidence, and evaluation.md; --post fills and submits every form
   bugs list|show|export [route|url]                              the bug files on record, severity first
   collect page|site [route|url]                                  tables, definition lists and repeated components as markdown with where each came from
   data list|show|export [route|url]                              the collections on record
   security page|site [route|url]                                  audit your own frontend: readable secrets, access-control risks, missing headers
   security list|show|export [route|url]                           the findings on record, severity first
   security noauth [--authorized]                                  refetch the seen API calls with no credentials, flag any that still return data
+  network log [--since --match --full] | clear                     the requests the session saw, sent and received, credentials redacted
+  network page [route|url] [--global]                             every request a page makes, to <store>/<host>/network/<route>/page.md
+  network list|show|export [route|url]                            the page traffic and post records on record
   design system|element [url|target]                              DESIGN.md from live styles, or one element as image plus tokens
   report [url]                                                    one document of features, data, prep, security and bugs, recurring findings rolled up, changes since last run
   resize <WxH|mobile|tablet|desktop|wide>                         set the viewport so the page relayouts
@@ -50,7 +53,7 @@ nimon
   pace [--cursor --typing --settle --hold]   still [--for]       cursor and typing speed, waiting for the page to go still
   site show|learn|diff|selectors [url]                           the host model: fingerprints, shared regions, class census, selectors, versions, cached diff
   prep page|site [route|url]                                     search, share preview, embed, AI, app, accessibility and content readiness, scored, with a preview image per platform and version detection
-  mode [read|write]                                              read refuses everything that changes state
+  mode [read|post|write]                                         read refuses everything that changes state; post fills and submits forms, refuses deletes, payments and sign outs, and writes each submit with what was sent and received
   pr prepare <n|sha|from..to>                                    context.md, surface.md and proposed stories under .nimon/pr/<key>/
   config get | list | set [--to <name>|--local] key=value... | use <name> | init [name] | local on|off | path
   plugin install [--project]|desktop|status   skill get [file]|install [--project]   mcp   completion   version   help

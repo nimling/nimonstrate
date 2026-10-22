@@ -98,7 +98,18 @@ func init() {
 			request.Count = 1
 		}
 		s.step("click", request.Target, request.Button)
-		return s.click(request.Target, button, request.Count)
+		mark := s.markPost()
+		found, err := s.click(request.Target, button, request.Count)
+		if err != nil {
+			s.mu.Lock()
+			if n := len(s.postSteps); n > 0 {
+				s.postSteps = s.postSteps[:n-1]
+			}
+			s.mu.Unlock()
+			return found, err
+		}
+		found.Post = s.afterPost(mark, strings.TrimSpace(found.Name))
+		return found, nil
 	}
 	ops["hover"] = func(s *Session, payload json.RawMessage) (any, error) {
 		request, err := decode[clickRequest](payload)
@@ -145,8 +156,15 @@ func init() {
 			return nil, err
 		}
 		s.step("press", request.Keys, "")
+		mark := s.markPost()
 		label, err := s.press(request.Keys)
-		return map[string]string{"pressed": label}, err
+		reply := map[string]string{"pressed": label}
+		if err == nil {
+			if post := s.afterPost(mark, label); post != "" {
+				reply["post"] = post
+			}
+		}
+		return reply, err
 	}
 	ops["select"] = func(s *Session, payload json.RawMessage) (any, error) {
 		request, err := decode[selectRequest](payload)

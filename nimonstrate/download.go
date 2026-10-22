@@ -70,18 +70,14 @@ func (s *Session) downloadList() []downloadRecord {
 func (s *Session) triggerDownload(target string) (*downloadRecord, error) {
 	s.armDownloads()
 	before := len(s.downloadList())
-	wasRead := s.readOnly()
-	if wasRead {
-		s.mu.Lock()
-		s.mode = modeWrite
-		s.mu.Unlock()
-	}
+	was := s.currentMode()
+	s.mu.Lock()
+	s.mode = modeWrite
+	s.mu.Unlock()
 	_, err := s.click(target, input.Left, 1)
-	if wasRead {
-		s.mu.Lock()
-		s.mode = modeRead
-		s.mu.Unlock()
-	}
+	s.mu.Lock()
+	s.mode = was
+	s.mu.Unlock()
 	if err != nil {
 		return nil, err
 	}

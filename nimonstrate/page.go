@@ -385,7 +385,7 @@ func (s *Session) inspect(request inspectRequest) (any, error) {
 		return rows, nil
 	case "clear":
 		s.mu.Lock()
-		s.console, s.requests = nil, nil
+		s.console, s.requests, s.exchanges = nil, nil, nil
 		s.mu.Unlock()
 		return map[string]bool{"cleared": true}, nil
 	}
@@ -529,6 +529,7 @@ func (s *Session) step(kind string, target string, detail string) {
 	if s.recorder != nil {
 		s.recorder.step(kind, target, detail)
 	}
+	s.notePost(kind, target, detail)
 }
 
 func rawString(raw json.RawMessage) string {

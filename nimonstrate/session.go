@@ -51,22 +51,25 @@ type Session struct {
 	scale    float64
 	headless bool
 
-	mu        sync.Mutex
-	world     runtime.ExecutionContextID
-	frame     cdp.FrameID
-	cursorX   float64
-	cursorY   float64
-	console   []logLine
-	requests  []logLine
-	apis      []apiCall
-	downloads []downloadRecord
-	beganDL   map[string]downloadRecord
-	dialog    string
-	recorder  *recorder
-	refs      int
-	lastSnap  string
-	snapHits  []hit
-	loaded    chan struct{}
+	mu          sync.Mutex
+	world       runtime.ExecutionContextID
+	frame       cdp.FrameID
+	cursorX     float64
+	cursorY     float64
+	console     []logLine
+	requests    []logLine
+	apis        []apiCall
+	exchanges   []*exchange
+	exchangeSeq int
+	postSteps   []string
+	downloads   []downloadRecord
+	beganDL     map[string]downloadRecord
+	dialog      string
+	recorder    *recorder
+	refs        int
+	lastSnap    string
+	snapHits    []hit
+	loaded      chan struct{}
 }
 
 func newSession(parent context.Context, options serveOptions) (*Session, error) {
@@ -185,14 +188,20 @@ func (s *Session) listen() {
 				text = event.ExceptionDetails.Exception.Description
 			}
 			s.remember(&s.console, logLine{At: time.Now(), Kind: "exception", Text: text, URL: event.ExceptionDetails.URL})
+		case *network.EventRequestWillBeSent:
+			s.onRequest(event)
 		case *network.EventResponseReceived:
+			s.onResponse(event)
 			if event.Response.Status >= 400 {
 				s.remember(&s.requests, logLine{At: time.Now(), Kind: "response", URL: event.Response.URL, Status: int(event.Response.Status), Text: event.Response.StatusText})
 			}
 			if event.Type == network.ResourceTypeXHR || event.Type == network.ResourceTypeFetch {
 				s.rememberAPI(apiCall{URL: event.Response.URL, Status: int(event.Response.Status)})
 			}
+		case *network.EventLoadingFinished:
+			s.onFinished(event)
 		case *network.EventLoadingFailed:
+			s.onFailed(event)
 			if !event.Canceled {
 				s.remember(&s.requests, logLine{At: time.Now(), Kind: "failed", Text: event.ErrorText})
 			}
