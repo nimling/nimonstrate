@@ -76,3 +76,54 @@ func TestPostRecord(t *testing.T) {
 		t.Fatalf("an unknown mode is not rejected: %d %s", code, errOut)
 	}
 }
+
+func TestNetworkTools(t *testing.T) {
+	pinHome(t)
+
+	tools := map[string]map[string]any{}
+	readOnly := map[string]bool{}
+	for _, tool := range cli.Tools(rootCmd, pluginName) {
+		flags := tool.InputSchema["properties"].(map[string]any)["flags"].(map[string]any)["properties"].(map[string]any)
+		tools[tool.Name] = flags
+		readOnly[tool.Name] = tool.Annotations["readOnlyHint"] == true
+	}
+	want := map[string][]string{
+		"network_log":    {"since", "match", "full"},
+		"network_clear":  {},
+		"network_page":   {"global"},
+		"network_list":   {},
+		"network_show":   {},
+		"network_export": {"out"},
+		"review_page":    {"post", "write"},
+		"review_site":    {"post", "write"},
+		"auto":           {"post"},
+		"mode":           {},
+	}
+	for name, flags := range want {
+		got, ok := tools[name]
+		if !ok {
+			t.Fatalf("no tool %s", name)
+		}
+		for _, flag := range flags {
+			if got[flag] == nil {
+				t.Fatalf("the %s tool has no %s flag", name, flag)
+			}
+		}
+	}
+	for _, name := range []string{"network_log", "network_list", "network_show"} {
+		if !readOnly[name] {
+			t.Fatalf("%s is not read only", name)
+		}
+	}
+	for _, name := range []string{"network_page", "network_clear", "mode"} {
+		if readOnly[name] {
+			t.Fatalf("%s is read only", name)
+		}
+	}
+	if code, _, errOut := runCLI(t, "review", "page", "--post", "--write"); code != cli.ExitRejected || !strings.Contains(errOut, "pick one") {
+		t.Fatalf("--post with --write is not refused: %d %s", code, errOut)
+	}
+	if code, _, errOut := runCLI(t, "network", "show", "/nowhere"); code != cli.ExitRefused || !strings.Contains(errOut, "nimon network page") {
+		t.Fatalf("an empty network show does not name the fix: %d %s", code, errOut)
+	}
+}
