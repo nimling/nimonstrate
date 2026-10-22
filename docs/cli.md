@@ -18,7 +18,7 @@ nimon
   expect <target> visible|hidden|text:<str>|value:<str>|url:<str>|count<op><n>   the expect grammar of vite-plugin.md, non zero on failure
   focus <target> [--dim --pad --for] | focus off                 spotlight dimming
   zoom <target|x,y,w,h> [--scale --duration] | zoom reset
-  caption <text> [--for]   overlay keys|cursor|all on|off
+  caption <text> [--for]   overlay keys|cursor|all on|off | overlay burst confetti|emoji|off [--when click,keys --emoji]
   look | look marks [--clean]                                    the clickables as text, marks adds a numbered screenshot
   shot [target] [--file --pad --clean]                            a png: the page, or clipped to one element when a target is given
   inspect console|network|a11y|clear
@@ -103,6 +103,9 @@ Keys:
 | `NIMON_CURSOR_COLOR` | |
 | `NIMON_CURSOR_SPEED` | |
 | `NIMON_CURSOR_CLICK` | `ripple`, `pulse` or `none` |
+| `NIMON_BURST` | `none`, `confetti` or `emoji`; a burst rising from each click or keystroke |
+| `NIMON_BURST_WHEN` | `click`, `keys` or `click,keys`; default `click` |
+| `NIMON_BURST_EMOJI` | the emoji an emoji burst picks from; default `🎉✨⭐💥🚀` |
 | `NIMON_KEYS_SHOW` | `true` |
 | `NIMON_KEYS_POSITION` | |
 | `NIMON_TYPING_DELAY` | |

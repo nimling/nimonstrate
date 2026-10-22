@@ -85,4 +85,15 @@ describe('overlay', () => {
     expect(api.raise()).toBe(true)
     api.clear()
   })
+
+  it('bursts confetti or emoji on clicks and keys, and stays off by default', () => {
+    expect(api.configure({})).toMatchObject({ burst: 'none', burstWhen: 'click' })
+    expect(api.configure({ burst: 'confetti', burstWhen: 'click,keys' })).toMatchObject({ burst: 'confetti', burstWhen: 'click,keys' })
+    api.press(20, 20)
+    api.key('Enter')
+    api.typed('a')
+    expect(api.configure({ burst: 'emoji', burstEmoji: '👍🏽 🎉' })).toMatchObject({ burst: 'emoji', burstEmoji: '👍🏽 🎉' })
+    api.burst(40, 40, 8)
+    api.configure({ burst: 'none' })
+  })
 })

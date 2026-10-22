@@ -221,9 +221,7 @@ func (s *Session) typeText(target string, text string, delay time.Duration) erro
 		if err := input.InsertText(ch).Do(s.executor()); err != nil {
 			return err
 		}
-		if SettingBool("NIMON_KEYS_SHOW") {
-			_, _ = s.overlay("typed", ch)
-		}
+		_, _ = s.overlay("typed", ch)
 		time.Sleep(delay)
 	}
 	s.afterAction()
@@ -324,9 +322,7 @@ func (s *Session) press(text string) (string, error) {
 	if err := s.guardKey(key, modifiers, label); err != nil {
 		return "", err
 	}
-	if SettingBool("NIMON_KEYS_SHOW") {
-		_, _ = s.overlay("key", label)
-	}
+	_, _ = s.overlay("key", label)
 	if err := chromedp.Run(s.ctx, chromedp.KeyEvent(key, chromedp.KeyModifiers(modifiers...))); err != nil {
 		return "", err
 	}
