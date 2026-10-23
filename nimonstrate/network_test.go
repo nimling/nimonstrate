@@ -2,6 +2,7 @@ package nimonstrate
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -125,5 +126,32 @@ func TestNetworkTools(t *testing.T) {
 	}
 	if code, _, errOut := runCLI(t, "network", "show", "/nowhere"); code != cli.ExitRefused || !strings.Contains(errOut, "nimon network page") {
 		t.Fatalf("an empty network show does not name the fix: %d %s", code, errOut)
+	}
+}
+
+func TestReviewDesignSource(t *testing.T) {
+	root := t.TempDir()
+	if got := designSource(root); !strings.Contains(got, "measured design in the chart") {
+		t.Fatalf("no DESIGN.md: %q", got)
+	}
+	if err := os.WriteFile(filepath.Join(root, "DESIGN.md"), []byte("# Design"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := designSource(root); !strings.Contains(got, filepath.Join(root, "DESIGN.md")) || strings.Contains(got, "PRODUCT.md") {
+		t.Fatalf("DESIGN.md only: %q", got)
+	}
+	if err := os.WriteFile(filepath.Join(root, "PRODUCT.md"), []byte("# Product"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := designSource(root); !strings.Contains(got, filepath.Join(root, "PRODUCT.md")) {
+		t.Fatalf("PRODUCT.md: %q", got)
+	}
+	if n := strings.Count(reviewPrompt, "%s"); n != 7 {
+		t.Fatalf("reviewPrompt placeholders %d, want 7", n)
+	}
+	for _, kind := range []string{"kind design", "kind content"} {
+		if !strings.Contains(reviewPrompt+reviewDesignCheck, kind) {
+			t.Fatalf("prompt misses %q", kind)
+		}
 	}
 }
