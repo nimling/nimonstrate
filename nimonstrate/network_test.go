@@ -97,6 +97,7 @@ func TestNetworkTools(t *testing.T) {
 		"network_export": {"out"},
 		"review_page":    {"post", "write"},
 		"review_site":    {"post", "write"},
+		"review_read":    {"prompt", "depth", "max", "global", "out"},
 		"auto":           {"post"},
 		"mode":           {},
 	}
@@ -148,6 +149,12 @@ func TestReviewDesignSource(t *testing.T) {
 	}
 	if n := strings.Count(reviewPrompt, "%s"); n != 7 {
 		t.Fatalf("reviewPrompt placeholders %d, want 7", n)
+	}
+	if n := strings.Count(readPrompt, "%s"); n != 6 {
+		t.Fatalf("readPrompt placeholders %d, want 6", n)
+	}
+	if n := strings.Count(readIndexPrompt, "%s"); n != 2 {
+		t.Fatalf("readIndexPrompt placeholders %d, want 2", n)
 	}
 	for _, kind := range []string{"kind design", "kind content"} {
 		if !strings.Contains(reviewPrompt+reviewDesignCheck, kind) {

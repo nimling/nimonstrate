@@ -385,7 +385,7 @@ func explore(cmd *cobra.Command, args []string, site bool, describe bool) error 
 			indexFeatures(&index, dir, c, features, changes[c.Route].State == "unchanged" && !exploreForce)
 		}
 		if kind == "review" {
-			bugsDir, err := bugsDirFor(status.URL)
+			bugsDir, err := reviewDirFor(status.URL, "bugs")
 			if err != nil {
 				return err
 			}

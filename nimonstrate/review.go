@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
@@ -160,6 +161,29 @@ Do this, with Read, Edit and nimon only, writing only inside the bugs folder:
 
 const reviewDesignCheck = "3. Judge the design against %s: every colour, font, radius, shadow and spacing step comes from that system, and a component looks and behaves as its siblings do on the other pages. File a bug of kind design for a value off the system, a foreign font, uneven spacing or alignment, a component that differs from its siblings, regions that overlap, clip, collapse or break the layout, text that overflows its box, body text under 4.5:1 contrast, browser default focus rings, scrollbars or selection on a themed page, and these anti-patterns: same size icon and heading cards as the page structure, nested cards, the hero metric template, an eyebrow label above a heading, gradient text, glass or blur as decoration, a coloured border down one side of a card, list item or alert, hard offset shadows, emoji or unicode glyphs standing in for icons, and monospace as a costume."
 
+const readPrompt = `You are a person seeing a web page for the first time, in the browser nimon holds, asked to say how it reads. The session is in read mode: it refuses typing, selecting, uploading and any click that looks like it saves, creates, deletes or sends; never try to lift it. You may follow links, open menus, tabs, panels, disclosures and dialogs, scroll, and come back.
+
+Do this with nimon and Read only:
+1. Read the screenshot at %s first: it is what a person sees on arrival.
+2. Move through the page and its sub pages as a person would: ` + "`nimon scroll --by 600`" + ` down the page, ` + "`nimon look`" + ` for what can be clicked, ` + "`nimon click <target>`" + ` on menus, tabs, disclosures and the links into its sub pages, ` + "`nimon go <url>`" + ` to come back. After each step that changes the screen, run ` + "`nimon shot --clean --file %s/<n>-<what>.png`" + ` and Read that png. Judge from what the shots show, not from the DOM; the chart below is a map, not the page.
+3. Return to the page with ` + "`nimon go %s`" + ` before you finish.
+4. Your final message is the review in markdown and nothing else, starting with "## Interpretation", in these sections in order: "## Interpretation", what you think the page is and what it says; "## The point", whether its point is understandable and how fast; "## The product", what you understand the product to be; "## Presentation", how the way things are presented reads; "## Intuitiveness", what was obvious and where you hesitated; "## Flow", how moving between this page and its sub pages felt; "## Answers", a direct answer to what you were asked to judge. Ground every claim in a shot and embed it as ![<what it shows>](%s/<file>.png), the path relative to the review file; write nothing a shot does not show.
+
+What to judge: %s
+
+The chart of the page:
+
+%s`
+
+const readIndexPrompt = `These are reviews of the pages of one site, each written by a person who read one page and its sub pages from screenshots, against this question: %s
+
+Read each file, and the shots it embeds where a claim needs it:
+%s
+
+Your final message is markdown and nothing else, starting with "## Pages", in these sections in order: "## Pages", one numbered line per page with its title linked to its file by the relative path given and the one sentence that sums it up; "## The product", what the site as a whole says the product is; "## Flow", how the pages lead into each other, where the path is clear and where a person gets lost; "## Answers", the answer to the question across the site. Name the page each point comes from.`
+
+const readDefault = "What is this page and what does it say? Is its point understandable? How do the way things are presented, the product it shows, the intuitiveness of its controls and the flow between it and its sub pages read to a person seeing it for the first time?"
+
 const (
 	evidenceShot = "run `nimon shot <file>` into the bugs folder right after the defect shows, and put that path in the evidence key."
 	evidenceGif  = "run `nimon record start --name <bug>` before reproducing, reproduce it, then `nimon record stop --gif`, and put the gif path it prints in the evidence key; a `nimon shot` into the bugs folder is the fallback."
@@ -180,11 +204,16 @@ var (
 	reviewStored   bool
 	reviewRepo     string
 	reviewParallel int
+
+	reviewReading    bool
+	reviewReadPrompt string
+	reviewReadDepth  int
+	reviewReadMax    int
 )
 
 var reviewCmd = &cobra.Command{
 	Use:     "review",
-	Short:   "Tester mode: the features of a page as explore writes them, plus one bug file per defect with evidence, into <store>/<host>/bugs",
+	Short:   "Tester mode: the features of a page as explore writes them, plus one bug file per defect with evidence, into <store>/<host>/bugs; read writes how a person reads the page into <store>/<host>/reviews",
 	GroupID: groupProject,
 }
 
@@ -205,6 +234,20 @@ var reviewSiteCmd = &cobra.Command{
 	Args:    cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return review(cmd, args, true)
+	},
+}
+
+var reviewReadCmd = &cobra.Command{
+	Use:     "read [route|url]",
+	Short:   "Read a page as a person would, in read mode: the claude cli clicks, scrolls and opens its sub pages, looks at the shots it takes, and writes how the page, its point, the product, the presentation, the intuitiveness and the flow come across, into <store>/<host>/reviews",
+	Example: "  nimon review read / --prompt \"Is it clear what I can do here and how to book a room?\" --depth 1",
+	Args:    cobra.MaximumNArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		reviewReading = true
+		if reviewReadPrompt == "" {
+			reviewReadPrompt = readDefault
+		}
+		return review(cmd, args, false)
 	},
 }
 
@@ -230,14 +273,18 @@ func review(cmd *cobra.Command, args []string, site bool) error {
 		exploreStage = "review"
 		return explore(cmd, nil, true, true)
 	}
-	if err := explore(cmd, nil, false, true); err != nil {
-		return err
+	kind := "reviews"
+	if !reviewReading {
+		kind = "bugs"
+		if err := explore(cmd, nil, false, true); err != nil {
+			return err
+		}
 	}
 	var status statusReply
 	if err := call("status", nil, &status); err != nil {
 		return err
 	}
-	bugsDir, err := bugsDirFor(status.URL)
+	dir, err := reviewDirFor(status.URL, kind)
 	if err != nil {
 		return err
 	}
@@ -260,25 +307,60 @@ func review(cmd *cobra.Command, args []string, site bool) error {
 	if err != nil {
 		return err
 	}
-	entry, err := reviewPage(cmd, bugsDir, featuresRoot, model)
-	if err != nil {
-		return err
+	targets := []string{status.URL}
+	if reviewReading && reviewReadDepth > 0 {
+		chartDepth, chartMax = reviewReadDepth, reviewReadMax
+		first, err := chartNow(cmd, false)
+		if err != nil {
+			return err
+		}
+		pages, _, err := discover(cmd, first, reviewGlobal, false, "")
+		if err != nil {
+			return err
+		}
+		targets = nil
+		slugs := map[string]bool{}
+		for _, page := range pages {
+			if !slugs[routeSlug(page.Chart.Route)] {
+				slugs[routeSlug(page.Chart.Route)] = true
+				targets = append(targets, page.Chart.URL)
+			}
+		}
+	}
+	var charts []chart
+	for _, target := range targets {
+		if reviewReading {
+			if err := call("go", navigateRequest{Target: target}, nil); err != nil {
+				return err
+			}
+		}
+		entry, err := reviewPage(cmd, dir, featuresRoot, model)
+		if err != nil {
+			return err
+		}
+		charts = append(charts, entry.Chart)
 	}
 	if reviewWorker {
 		return nil
 	}
-	return writeEvaluation(cmd, bugsDir, featuresRoot, []chart{entry.Chart})
+	if reviewReading {
+		if reviewReadDepth > 0 {
+			return writeReadingIndex(cmd, dir, status.URL, charts)
+		}
+		return nil
+	}
+	return writeEvaluation(cmd, dir, featuresRoot, charts)
 }
 
-func bugsDirFor(pageURL string) (string, error) {
+func reviewDirFor(pageURL string, kind string) (string, error) {
 	if reviewOut != "" {
-		dir := filepath.Join(reviewOut, "bugs")
+		dir := filepath.Join(reviewOut, kind)
 		return dir, os.MkdirAll(dir, 0o755)
 	}
-	return storePath(reviewGlobal, pageURL, "bugs")
+	return storePath(reviewGlobal, pageURL, kind)
 }
 
-func reviewPage(cmd *cobra.Command, bugsDir string, featuresRoot string, model *siteModel) (chartOutput, error) {
+func reviewPage(cmd *cobra.Command, dir string, featuresRoot string, model *siteModel) (chartOutput, error) {
 	var status statusReply
 	if err := call("status", nil, &status); err != nil {
 		return chartOutput{}, err
@@ -301,15 +383,12 @@ func reviewPage(cmd *cobra.Command, bugsDir string, featuresRoot string, model *
 		list, _ := readRoutes(reviewGlobal, entry.Chart.URL)
 		change = list.change(entry.Chart.Route)
 	}
-	var console, requests []logLine
-	_ = call("inspect", inspectRequest{What: "console"}, &console)
-	_ = call("inspect", inspectRequest{What: "network"}, &requests)
-	var a11y []a11yRow
-	_ = call("inspect", inspectRequest{What: "a11y"}, &a11y)
-	pageDir := filepath.Join(bugsDir, routeSlug(entry.Chart.Route))
+	slug := routeSlug(entry.Chart.Route)
+	pageDir := filepath.Join(dir, slug)
 	if err := os.MkdirAll(pageDir, 0o755); err != nil {
 		return chartOutput{}, err
 	}
+	started := time.Now()
 	shot := ""
 	if !reviewNoShot {
 		var reply map[string]string
@@ -317,7 +396,56 @@ func reviewPage(cmd *cobra.Command, bugsDir string, featuresRoot string, model *
 			shot = reply["path"]
 		}
 	}
-	if _, err := writeBugs(bugsDir, entry.Chart, mechanicalBugs(entry.Chart, console, requests, a11y), shot); err != nil {
+	if reviewReading {
+		prompt := readPrompt
+		for _, value := range []string{shot, pageDir, entry.Chart.URL, slug, reviewReadPrompt, model.trim(entry.Chart).markdown() + changeNote(change)} {
+			prompt = strings.Replace(prompt, "%s", value, 1)
+		}
+		text, err := runClaudePrint(cmd, prompt, []string{"Read", "Bash(nimon:*)"}, false)
+		if err != nil {
+			return chartOutput{}, err
+		}
+		if err := call("status", nil, nil); err != nil {
+			return chartOutput{}, &cli.Error{Code: cli.ExitFailure, Message: "the browser session was lost while " + entry.Chart.Route + " was read; no review was written: " + err.Error()}
+		}
+		at := strings.Index(text, "## Interpretation")
+		if at < 0 {
+			return chartOutput{}, &cli.Error{Code: cli.ExitFailure, Message: "the read of " + entry.Chart.Route + " came back without a review: " + clip(text)}
+		}
+		var shots []string
+		entries, _ := os.ReadDir(pageDir)
+		for _, file := range entries {
+			info, err := file.Info()
+			if err == nil && strings.HasSuffix(file.Name(), ".png") && !info.ModTime().Before(started) {
+				shots = append(shots, slug+"/"+file.Name())
+			}
+		}
+		var out strings.Builder
+		out.WriteString("---\n")
+		out.WriteString("host: " + yamlString(hostSlug(entry.Chart.URL)) + "\n")
+		out.WriteString("page: " + yamlString(entry.Chart.Title) + "\n")
+		out.WriteString("route: " + yamlString(entry.Chart.Route) + "\n")
+		out.WriteString("url: " + yamlString(entry.Chart.URL) + "\n")
+		out.WriteString("kind: review\n")
+		out.WriteString("prompt: " + yamlString(reviewReadPrompt) + "\n")
+		out.WriteString("shots:\n")
+		for _, file := range shots {
+			out.WriteString("  - " + yamlString(file) + "\n")
+		}
+		out.WriteString("---\n\n" + strings.TrimSpace(text[at:]) + "\n")
+		file := filepath.Join(dir, slug+".md")
+		if err := os.WriteFile(file, []byte(out.String()), 0o644); err != nil {
+			return chartOutput{}, err
+		}
+		cmd.Println(file + ": " + strconv.Itoa(len(shots)) + " shots")
+		return entry, nil
+	}
+	var console, requests []logLine
+	_ = call("inspect", inspectRequest{What: "console"}, &console)
+	_ = call("inspect", inspectRequest{What: "network"}, &requests)
+	var a11y []a11yRow
+	_ = call("inspect", inspectRequest{What: "a11y"}, &a11y)
+	if _, err := writeBugs(dir, entry.Chart, mechanicalBugs(entry.Chart, console, requests, a11y), shot); err != nil {
 		return chartOutput{}, err
 	}
 	console, requests, a11y = nil, nil, nil
@@ -394,6 +522,43 @@ func writeEvaluation(cmd *cobra.Command, bugsDir string, featuresRoot string, ch
 	return nil
 }
 
+func writeReadingIndex(cmd *cobra.Command, dir string, pageURL string, charts []chart) error {
+	var files strings.Builder
+	var pages []string
+	for number, c := range charts {
+		file := routeSlug(c.Route) + ".md"
+		pages = append(pages, file)
+		files.WriteString(strconv.Itoa(number+1) + ". " + c.Title + " `" + c.Route + "`: " + filepath.Join(dir, file) + ", linked as " + file + "\n")
+	}
+	prompt := strings.Replace(readIndexPrompt, "%s", reviewReadPrompt, 1)
+	prompt = strings.Replace(prompt, "%s", files.String(), 1)
+	text, err := runClaudePrint(cmd, prompt, []string{"Read"}, false)
+	if err != nil {
+		return err
+	}
+	at := strings.Index(text, "## Pages")
+	if at < 0 {
+		return &cli.Error{Code: cli.ExitFailure, Message: "the summary of the reviews came back empty: " + clip(text)}
+	}
+	var out strings.Builder
+	out.WriteString("---\n")
+	out.WriteString("host: " + yamlString(hostSlug(pageURL)) + "\n")
+	out.WriteString("url: " + yamlString(pageURL) + "\n")
+	out.WriteString("kind: review\n")
+	out.WriteString("prompt: " + yamlString(reviewReadPrompt) + "\n")
+	out.WriteString("pages:\n")
+	for _, file := range pages {
+		out.WriteString("  - " + yamlString(file) + "\n")
+	}
+	out.WriteString("---\n\n" + strings.TrimSpace(text[at:]) + "\n")
+	index := filepath.Join(dir, "index.md")
+	if err := os.WriteFile(index, []byte(out.String()), 0o644); err != nil {
+		return err
+	}
+	cmd.Println(index + ": " + strconv.Itoa(len(charts)) + " pages")
+	return nil
+}
+
 func readBugs(pageDir string, c chart) ([]bug, error) {
 	entries, err := os.ReadDir(pageDir)
 	if err != nil {
@@ -454,6 +619,11 @@ func init() {
 	reviewSiteCmd.Flags().BoolVar(&reviewStored, "stored", false, "read the route list the last discovery stored in <store>/<host>/"+routesFileName+" instead of walking the site again")
 	reviewPageCmd.Flags().BoolVar(&reviewWorker, "worker", false, "one page of a site run: read the stored route list, write no shared files")
 	_ = reviewPageCmd.Flags().MarkHidden("worker")
+	reviewReadCmd.Flags().StringVar(&reviewReadPrompt, "prompt", "", "what the reader judges; by default what the page is and says, whether its point is understandable, the product, the presentation, the intuitiveness and the flow")
+	reviewReadCmd.Flags().IntVar(&reviewReadDepth, "depth", 0, "how many links deep the sub pages read go; above 0 each is read in turn and reviews/index.md sums up the flow across them")
+	reviewReadCmd.Flags().IntVar(&reviewReadMax, "max", 10, "the most pages read")
+	reviewReadCmd.Flags().BoolVar(&reviewGlobal, "global", false, "write under ~/"+projectDirName+"/<host> even inside a project")
+	reviewReadCmd.Flags().StringVar(&reviewOut, "out", "", "the folder for the reviews, default <store>/<host>")
 	for _, sub := range []*cobra.Command{reviewPageCmd, reviewSiteCmd} {
 		sub.Flags().BoolVar(&reviewGif, "gif", false, "record each reproduction as a gif instead of a screenshot")
 		sub.Flags().BoolVar(&reviewDesign, "design", false, "capture the element of each bug: a clipped image and its computed tokens")
@@ -463,7 +633,7 @@ func init() {
 		sub.Flags().BoolVar(&reviewGlobal, "global", false, "write under ~/"+projectDirName+"/<host> even inside a project")
 		sub.Flags().StringVar(&reviewOut, "out", "", "the folder for features and bugs, default <store>/<host>")
 	}
-	reviewCmd.AddCommand(reviewPageCmd, reviewSiteCmd)
+	reviewCmd.AddCommand(reviewPageCmd, reviewSiteCmd, reviewReadCmd)
 	rootCmd.AddCommand(reviewCmd)
 }
 

@@ -149,6 +149,9 @@ func gatherPage(pageURL string) pageRecord {
 		for _, file := range mdFiles(filepath.Join(root, "security", slug)) {
 			add("security", file)
 		}
+		if file := filepath.Join(root, "reviews", slug+".md"); fileExists(file) {
+			add("review", file)
+		}
 		if file := filepath.Join(root, "prep", slug+".md"); fileExists(file) {
 			add("prep", file)
 		}
@@ -183,7 +186,7 @@ var pageOnly string
 
 var pageCmd = &cobra.Command{
 	Use:     "page",
-	Short:   "Everything stored about one page: features, shared regions, bugs, prep, the cached chart, stories and recordings",
+	Short:   "Everything stored about one page: features, shared regions, bugs, reviews, prep, the cached chart, stories and recordings",
 	GroupID: groupProject,
 }
 
@@ -232,7 +235,7 @@ var pageShowCmd = &cobra.Command{
 		}
 		out.WriteString("---\n\n# " + orDefault(record.Title, record.Route) + "\n")
 		count := 0
-		for _, kind := range []string{"feature", "shared", "data", "security", "bug", "prep", "story", "chart", "recording"} {
+		for _, kind := range []string{"feature", "shared", "data", "security", "bug", "review", "prep", "story", "chart", "recording"} {
 			if len(only) > 0 && !only[kind] {
 				continue
 			}
@@ -260,7 +263,7 @@ var pageShowCmd = &cobra.Command{
 			}
 		}
 		if count == 0 {
-			return cli.Refused("nothing stored for "+record.Host+" "+record.Route+"; nimon explore page, review page, prep page or story new write it", "")
+			return cli.Refused("nothing stored for "+record.Host+" "+record.Route+"; nimon explore page, review page, review read, prep page or story new write it", "")
 		}
 		cmd.Print(out.String())
 		return nil
@@ -268,7 +271,7 @@ var pageShowCmd = &cobra.Command{
 }
 
 func init() {
-	pageShowCmd.Flags().StringVar(&pageOnly, "only", "", "the kinds to include: feature, shared, data, bug, prep, story, chart, recording")
+	pageShowCmd.Flags().StringVar(&pageOnly, "only", "", "the kinds to include: feature, shared, data, security, bug, review, prep, story, chart, recording")
 	pageCmd.AddCommand(pageShowCmd, pageFilesCmd)
 	rootCmd.AddCommand(pageCmd)
 }

@@ -35,6 +35,7 @@ nimon
   features list|show|export [route|url]                          the feature files on record, per page or all, as one document with export
   review page|site [route|url] [--gif --no-shot --write|--post]  tester mode: features plus one bug file per defect with evidence, design judged against DESIGN.md, and evaluation.md; --post fills and submits every form
   review site [--parallel 3 --repo <dir> --stored]               discovery first, then N pages at once in tabs of one browser; a lost browser is reopened and the page retried; non zero when a page fails
+  review read [route|url] [--prompt --depth 0 --max 10 --out --global]   reader mode: clicks, scrolls and opens sub pages in read mode, judges from its own shots, writes reviews/<route>.md and with --depth reviews/index.md
   bugs list|show|export [route|url]                              the bug files on record, severity first
   collect page|site [route|url]                                  tables, definition lists and repeated components as markdown with where each came from
   data list|show|export [route|url]                              the collections on record
@@ -51,7 +52,7 @@ nimon
   login --pass-env VAR [--user --user-env --user-field --pass-field --submit]   sign a test account in, password from the environment
   prep page|site [route|url] [--viewport mobile,tablet,desktop]   readiness, optionally across named viewports; --a11y lists every accessibility finding, --previews=false skips the share preview render
   routes                                                         the urls behind the page's tab bar buttons
-  page show|files [route|url]                                    everything stored about a page, as one document or a file list
+  page show|files [route|url] [--only feature,bug,review,...]    everything stored about a page, as one document or a file list
   story start|stop|new|list|resolve|run|check                    repeatable flows per host, recorded by doing them
   pace [--cursor --typing --settle --hold]   still [--for]       cursor and typing speed, waiting for the page to go still
   site show|learn|diff|selectors [url]                           the host model: fingerprints, shared regions, class census, selectors, versions, cached diff

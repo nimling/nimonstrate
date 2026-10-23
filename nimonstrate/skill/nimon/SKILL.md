@@ -107,6 +107,7 @@ features show <route|url>                   the feature files of one page in ful
 features export [route|url] [--out <file>]  one markdown document of them all, or of one page
 review page [route|url] [--gif --no-shot --write|--post]   tester mode: the features, then one bug file per defect with evidence
 review site [route|url] [--depth --max --parallel 3 --repo <dir> --stored]   the same across every linked page, in parallel tabs of one browser
+review read [route|url] [--prompt "<what to judge>" --depth 0 --max 10]   a reader in read mode: clicks, scrolls, opens sub pages, judges from its own shots, writes <store>/<host>/reviews/<route>.md
 bugs list|show|export [route|url]           the bug files on record, severity first
 ```
 
@@ -115,11 +116,11 @@ A feature file sits under `<store>/<host>/features/<route>/<feature>.md`, where 
 ## Reading back
 
 ```
-page show [route|url] [--only feature,bug,story,...]   one document of everything stored about the open page or the one given
+page show [route|url] [--only feature,bug,review,story,...]   one document of everything stored about the open page or the one given
 page files [route|url]                                 the stored files of the page, by kind
 ```
 
-Every stored file opens with frontmatter naming `host`, `page` (its title), `route` and `url`, plus what the file is: `feature` with `kind`, `region` and `where`; `bug` with `severity` and `evidence`; `kind: prep` with `score` and `version`; `kind: chart`; `kind: shared` with `pages`; `story` with `start`, `pace`, `last_run`, `last_result` and `video`. `page show` is the way in from a page: before working on a page, read it; it costs one call.
+Every stored file opens with frontmatter naming `host`, `page` (its title), `route` and `url`, plus what the file is: `feature` with `kind`, `region` and `where`; `bug` with `severity` and `evidence`; `kind: review` with `prompt` and `shots`; `kind: prep` with `score` and `version`; `kind: chart`; `kind: shared` with `pages`; `story` with `start`, `pace`, `last_run`, `last_result` and `video`. `page show` is the way in from a page: before working on a page, read it; it costs one call.
 
 ## Stories
 
@@ -206,6 +207,8 @@ Every walk teaches a site model, `<store>/<host>/site.json`, with no model call:
 `review` is the tester mode. It writes the features as `explore` does, then for every page: clears the logs, loads it, runs the mechanical checks, console errors, failed requests, controls without a name, images without alt text, unlabelled fields, sideways scrolling, a missing title, language or h1, each becoming a bug file with a clean screenshot as evidence; then the claude cli tests the page like a person in read mode, `--write` lifts it, `--post` fills and submits every form, tries a wrong value, and reads the post record of each submit to file the requests that failed or answered wrong, confirms the mechanical bugs, adds the visual, functional, text and state defects it finds, judges the design against the project's `DESIGN.md` and `PRODUCT.md` when they exist (else the rest of the site) and files a `design` bug for a value off the system, a broken or overlapping region or a known anti-pattern, and a `content` bug for placeholder, untranslated, contradictory or invented text, each with steps, expected, actual and evidence, a png by default or a gif per bug with `--gif`, none with `--no-shot`. A bug file is `<store>/<host>/bugs/<route>/<bug>.md` with frontmatter `bug`, `severity`, `kind` (visual, design, functional, a11y, performance, content, console or network), `route`, `url`, `where`, `evidence`; `evaluation.md` beside them is the page by page summary. `bugs list|show|export` reads them like `features`.
 
 `review site` and `explore site` run as a waterfall. Discovery charts every page once in the session's tab: the link walk, or with `--stored` the list the last discovery stored, united with `--repo <dir>`, the routes of that repository's file router (`src/pages`, `pages`, `web/src/pages`, `app/pages` or a SvelteKit `src/routes`). A route with a parameter, `/users/:id`, is filled from the walked links that match it, and one no link fills is listed as unresolved and not tested. The list is `<store>/<host>/routes.json`, each route with `sources` (site, repo), its `pattern` and `file`, and the change since the last visit. Then the pages run `--parallel` at once, 3 by default and 1 with `--write` or `--post` unless given, each as its own `review page` or `explore page` process in a tab session `<session>-tab<n>` of the same browser, so N pages cost one browser and N tabs. `index.md` and `evaluation.md` are written once at the end. A tab or browser that dies is reopened on the same profile and the page tried again; a page that fails twice, or a browser that cannot be reopened, makes the run exit non zero naming the pages not done.
+
+`review read` is the reader mode, the person beside the tester. In read mode nimon takes a clean shot of the page and the claude cli Reads it, then moves through the page and its sub pages as a person would, `scroll`, `look`, `click` on menus, tabs, disclosures and links, `go` back, taking a `shot` into `<store>/<host>/reviews/<route>/` after each step and Reading it, and judges from the shots, not the DOM. `--prompt` says what to judge, by default what the page is and says, whether its point is understandable, the product, the presentation, the intuitiveness and the flow. `<store>/<host>/reviews/<route>.md` has frontmatter `host`, `page`, `route`, `url`, `kind: review`, `prompt` and `shots`, then the sections Interpretation, The point, The product, Presentation, Intuitiveness, Flow and Answers, each claim with the shot it rests on embedded by relative path. `--depth` above 0 walks the links first, reads each page in turn up to `--max`, and writes `reviews/index.md` summing up the pages, the product and the flow across them. `page show --only review` reads it back.
 
 ## Model driven
 

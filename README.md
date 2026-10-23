@@ -46,6 +46,8 @@ It is different from the browser-agent and scraping tools it sits beside in thre
 
 10. **Reviews a whole site in one browser**. `review site` and `explore site` discover every page first, from the walk and optionally from the repository's file router with `--repo`, store the list in `routes.json` for `--stored` reruns, then test `--parallel` pages at once, each in its own tab of the one browser. A browser that dies mid run is reopened on its profile and the page retried, a run that cannot finish exits non zero, and sessions a run opens close with it; `sessions` and `close --stale` show and clean what is left.
 
+11. **Reads a page the way a person would**. `review read --prompt "<what to judge>"` lets the agent click, scroll, open menus and sub pages in read mode, take screenshots and look at them, then write what it thinks the page is and says, whether the point lands, what the product is, how the presentation reads, how intuitive it is and how the flow between pages feels, each claim grounded in a shot, to `reviews/<route>.md`; `--depth` reads the sub pages too and sums up the flow in `reviews/index.md`.
+
 ## Installation
 
 Clone and build. `just build` builds the embedded overlay with pnpm, compiles the Go binary and puts `nimon` on your `PATH`; `nimon plugin install` registers the Claude Code plugin with its two skills and the mcp server.
