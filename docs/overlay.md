@@ -20,7 +20,7 @@ typed(char)                     a keycap for one typed character
 caption(text, ms)               narration; ms 0 keeps it until caption("", 0)
 focus(box | null, {pad, radius, dim})   spotlight dimming with a rounded hole; null clears
 resolve(target) -> hit | null   hit = {box, cx, cy, role, name, tag}; scrolls the element into view first
-snapshot({marks}) -> hit[]      every clickable with ref numbers 1..n; marks true draws the numbers; refs answer ref=N until the next snapshot
+snapshot({marks}) -> hit[]      every clickable with ref numbers 1..n; marks true draws the numbers; refs answer ref=N until the next snapshot, and a ref whose element left the document, or one asked after a reload, is recounted the same way
 clear()                         removes marks
 tests() -> test[]               parsed from the tag attributes in the document
 a11y() -> {role, name, box, named}[]   every interactive element, named false when it has no accessible name
@@ -32,7 +32,7 @@ chart() -> chart                the page as data: title, lang, meta description,
 
 ## Target grammar
 
-Tried in this order inside `resolve`: `nim=<handle>` by `<prefix>-name`, `step=<test>#<n>` by the parsed tests, `role=<role>[name="<name>"]`, `text="<exact or substring>"`, `label="<label>"` through `<label for>`, `aria-labelledby`, `aria-label` and placeholder, `css=<selector>`, `ref=<n>` from the last snapshot. Raw `@x,y` never reaches the overlay; Go handles it.
+Tried in this order inside `resolve`: `nim=<handle>` by `<prefix>-name`, `step=<test>#<n>` by the parsed tests, `role=<role>[name="<name>"]` first among the clickables `look` lists (a pointer element with no role is `generic`) then any visible element of that role, `text="<exact or substring>"` over visible body text then the names `look` lists, with a bare target or an unknown prefix read as text, `label="<label>"` through `<label for>`, `aria-labelledby`, `aria-label` and placeholder, `css=<selector>`, `ref=<n>` from the last snapshot. Raw `@x,y` never reaches the overlay; Go handles it.
 
 ## Clickable index
 

@@ -73,11 +73,11 @@ One resolver in the overlay, tried in this order:
 |---|---|
 | tag handle | `nim=checkout.coupon` |
 | test step | `step=coupon#2` |
-| role and name | `role=button[name="Save"]` |
-| text | `text="Apply"` |
+| role and name | `role=button[name="Save"]`, searched first among what look lists; a pointer element with no role is `generic` |
+| text | `text="Apply"` or bare `Apply`: visible body text, exact then substring, then the name look shows, so an icon button answers to its aria-label |
 | label | `label="Email"` |
 | css | `css=.foo` |
-| snapshot ref | `ref=12` from the last snapshot |
+| snapshot ref | `ref=12` from the last snapshot, recounted the same way when the page has reloaded or rerendered since |
 | raw coordinates | `@640,312` |
 
 ## Config

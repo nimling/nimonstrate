@@ -21,11 +21,11 @@ nimon run 'caption "Apply the coupon"' 'type label="Coupon" SUMMER25' 'click rol
 
 ```
 nim=<handle>                  data-nim-name in the markup, stable across redesigns
-role=button[name="Save"]      role and accessible name; role=button alone takes the first
+role=button[name="Save"]      role and name as look prints them; role=button alone takes the first; a pointer element with no role is generic
 label="Email"                 the control a label names
-text="Apply"                  visible text, exact first then substring
+text="Apply"                  visible text, exact first then substring, then the name look prints; a bare Apply is the same
 css=#out                      a css selector
-ref=12                        a ref from the last look
+ref=12                        a ref from the last look, recounted after a reload or rerender
 @640,312                      viewport coordinates, the last resort
 ```
 

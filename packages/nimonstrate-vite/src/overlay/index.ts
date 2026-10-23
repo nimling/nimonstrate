@@ -457,7 +457,7 @@ function clickables(): Element[] {
 
 function hit(e: Element): Hit {
   const b = box(e)
-  return { box: b, cx: b.x + b.w / 2, cy: b.y + b.h / 2, role: role(e), name: name(e), tag: e.tagName.toLowerCase(), href: e instanceof HTMLAnchorElement ? e.href : '' }
+  return { box: b, cx: b.x + b.w / 2, cy: b.y + b.h / 2, role: role(e) || 'generic', name: name(e), tag: e.tagName.toLowerCase(), href: e instanceof HTMLAnchorElement ? e.href : '' }
 }
 
 function scrollTo(e: Element) {
@@ -487,12 +487,12 @@ function innermost(candidates: Element[]): Element | null {
 }
 
 function byText(wanted: string): Element | null {
-  const all = queryAll('*').filter((e) => !['script', 'style', 'template'].includes(e.tagName.toLowerCase()))
-  const exact = all.filter((e) => text(e) === wanted)
-  const found = innermost(exact)
+  const all = queryAll('*').filter((e) => !['script', 'style', 'template'].includes(e.tagName.toLowerCase()) && !e.closest('head'))
+  const listed = clickables()
+  const found = innermost(all.filter((e) => text(e) === wanted && visible(e))) ?? listed.find((e) => name(e) === wanted)
   if (found) return found
   const lower = wanted.toLowerCase()
-  return innermost(all.filter((e) => text(e).toLowerCase().includes(lower)))
+  return innermost(all.filter((e) => text(e).toLowerCase().includes(lower) && visible(e))) ?? listed.find((e) => name(e).toLowerCase().includes(lower)) ?? null
 }
 
 function byLabel(wanted: string): Element | null {
@@ -516,8 +516,9 @@ function byRole(spec: string): Element | null {
   const m = /^([\w-]+)(?:\[\s*name\s*=\s*("[^"]*"|'[^']*'|[^\]]*)\s*\])?$/.exec(spec.trim())
   if (!m) return null
   const wanted = m[2] === undefined ? null : unquote(m[2].trim())
-  const candidates = queryAll('*').filter((e) => role(e) === m[1] && visible(e))
-  return byName(candidates, wanted)
+  const listed = byName(clickables().filter((e) => (role(e) || 'generic') === m[1]), wanted)
+  if (listed || m[1] === 'generic') return listed
+  return byName(queryAll('*').filter((e) => role(e) === m[1] && visible(e)), wanted)
 }
 
 function byStep(spec: string): Element | null {
@@ -533,7 +534,7 @@ function byStep(spec: string): Element | null {
 
 function find(target: string): Element | null {
   const eq = target.indexOf('=')
-  if (eq < 0) return null
+  if (eq < 0) return byText(unquote(target.trim()))
   const kind = target.slice(0, eq).trim()
   const value = target.slice(eq + 1).trim()
   switch (kind) {
@@ -549,10 +550,13 @@ function find(target: string): Element | null {
       return byLabel(unquote(value))
     case 'css':
       return queryOne(value)
-    case 'ref':
-      return lastSnapshot[Number(value) - 1] ?? null
+    case 'ref': {
+      const n = Number(value) - 1
+      const kept = lastSnapshot[n]
+      return kept?.isConnected ? kept : (ordered()[n]?.e ?? null)
+    }
     default:
-      return null
+      return byText(unquote(target.trim()))
   }
 }
 
@@ -564,13 +568,17 @@ function resolve(target: string): Hit | null {
   return hit(e)
 }
 
-function snapshot(opts: Partial<{ marks: boolean }> = {}): Mark[] {
-  if (!attach()) return []
-  clear()
-  const entries = clickables()
+function ordered(): { e: Element; h: Hit }[] {
+  return clickables()
     .map((e) => ({ e, h: hit(e) }))
     .filter(({ h }) => inViewport(h.box))
     .sort((a, b) => Math.round(a.h.box.y / 4) - Math.round(b.h.box.y / 4) || a.h.box.x - b.h.box.x)
+}
+
+function snapshot(opts: Partial<{ marks: boolean }> = {}): Mark[] {
+  if (!attach()) return []
+  clear()
+  const entries = ordered()
   lastSnapshot = entries.map(({ e }) => e)
   const out = entries.map(({ h }, i) => ({ ref: i + 1, ...h }))
   if (opts.marks) {

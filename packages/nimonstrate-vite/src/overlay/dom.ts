@@ -133,7 +133,7 @@ export function name(el: Element): string {
     const type = (el.getAttribute('type') ?? '').toLowerCase()
     if (['button', 'submit', 'reset'].includes(type)) return collapse(el.getAttribute('value'))
   }
-  return collapse(el.textContent)
+  return text(el)
 }
 
 export function text(el: Element): string {
