@@ -1,12 +1,14 @@
 package nimonstrate
 
 import (
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 
+	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -227,6 +229,11 @@ var (
 	exploreNoData   bool
 	exploreSecurity bool
 	exploreDesign   bool
+	exploreWorker   bool
+	exploreStored   bool
+	exploreRepo     string
+	exploreParallel int
+	exploreStage    string
 )
 
 var exploreCmd = &cobra.Command{
@@ -245,9 +252,10 @@ var explorePageCmd = &cobra.Command{
 }
 
 var exploreSiteCmd = &cobra.Command{
-	Use:   "site [route|url]",
-	Short: "The features of the page and every page it links to, named and described by the claude cli",
-	Args:  cobra.MaximumNArgs(1),
+	Use:     "site [route|url]",
+	Short:   "The features of the page and every page it links to, named and described by the claude cli, discovered first, then described in parallel tabs",
+	Example: "  nimon explore site / --parallel 3 --repo ../web",
+	Args:    cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return explore(cmd, args, true, true)
 	},
@@ -263,16 +271,19 @@ var exploreListCmd = &cobra.Command{
 }
 
 var exploreScanCmd = &cobra.Command{
-	Use:   "scan [route|url]",
-	Short: "Follow every internal link as far as it goes and write the features of every page, mechanical, no model",
-	Args:  cobra.MaximumNArgs(1),
+	Use:     "scan [route|url]",
+	Short:   "Follow every internal link as far as it goes and write the features of every page, mechanical, no model; the route list is stored for --stored reruns",
+	Example: "  nimon explore scan / --repo ../web",
+	Args:    cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return explore(cmd, args, true, false)
 	},
 }
 
 func explore(cmd *cobra.Command, args []string, site bool, describe bool) error {
-	if err := arrive(args); err != nil {
+	done, err := arrive(args)
+	defer done()
+	if err != nil {
 		return err
 	}
 	defer instantFor(cmd)()
@@ -296,17 +307,28 @@ func explore(cmd *cobra.Command, args []string, site bool, describe bool) error 
 	if err != nil {
 		return err
 	}
-	pages := []chartOutput{first}
-	if site {
-		more, err := crawl(cmd, first)
-		if err != nil {
-			return err
-		}
-		pages = append(pages, more...)
-	}
 	model, modelPath, err := loadSite(exploreGlobal, status.URL)
 	if err != nil {
 		return err
+	}
+	if exploreWorker {
+		list, _ := readRoutes(exploreGlobal, status.URL)
+		features, _, err := explorePage(cmd, dir, model, first, list.change(first.Chart.Route), describe)
+		if err != nil {
+			return err
+		}
+		if jsonFlag {
+			return printValue(cmd.OutOrStdout(), features)
+		}
+		return nil
+	}
+	pages := []chartOutput{first}
+	var routes []routeEntry
+	if site {
+		pages, routes, err = discover(cmd, first, exploreGlobal, exploreStored, exploreRepo)
+		if err != nil {
+			return err
+		}
 	}
 	changes := map[string]pageChange{}
 	for _, page := range pages {
@@ -318,75 +340,153 @@ func explore(cmd *cobra.Command, args []string, site bool, describe bool) error 
 	if err := writeShared(dir, model, pages); err != nil {
 		return err
 	}
-	var all []feature
-	var index strings.Builder
-	index.WriteString("# Features\n\n")
-	for _, page := range pages {
-		change := changes[page.Chart.Route]
-		if change.State == "unchanged" && !exploreForce {
-			if kept, err := readFeatures(filepath.Join(dir, routeSlug(page.Chart.Route)), page.Chart); err == nil && len(kept) > 0 {
-				all = append(all, kept...)
-				index.WriteString("## " + page.Chart.Title + " `" + page.Chart.Route + "`\n\nunchanged since the last visit, " + strconv.Itoa(len(kept)) + " features kept\n\n")
-				cmd.Println(filepath.Join(dir, routeSlug(page.Chart.Route)) + ": unchanged, kept")
-				continue
+	if site {
+		for index := range routes {
+			if change, found := changes[routes[index].Route]; found {
+				change.Diff = nil
+				routes[index].Change = &change
 			}
 		}
-		if err := call("go", navigateRequest{Target: page.Chart.URL}, nil); err != nil {
-			return err
+		origin := ""
+		if parsed, err := url.Parse(status.URL); err == nil {
+			origin = parsed.Scheme + "://" + parsed.Host
 		}
-		trimmed := model.trim(page.Chart)
-		features, err := writeFeatures(dir, trimmed)
+		path, err := routeList{Host: hostSlug(status.URL), Origin: origin, Routes: routes}.write(exploreGlobal, status.URL)
 		if err != nil {
 			return err
 		}
-		if !exploreNoData {
-			var found []collection
-			if err := call("collect", nil, &found); err == nil && len(found) > 0 {
-				if dataDir, err := storePath(exploreGlobal, page.Chart.URL, "data"); err == nil {
-					_, _ = writeCollections(dataDir, page.Chart, found)
-				}
+		cmd.Println(path + ": " + strconv.Itoa(len(routes)) + " routes")
+	}
+	var all []feature
+	var index strings.Builder
+	index.WriteString("# Features\n\n")
+	var failure error
+	if site && describe {
+		var urls []string
+		var queued []chart
+		slugs := map[string]bool{}
+		for _, page := range pages {
+			if slugs[routeSlug(page.Chart.Route)] {
+				continue
 			}
+			slugs[routeSlug(page.Chart.Route)] = true
+			urls = append(urls, page.Chart.URL)
+			queued = append(queued, page.Chart)
 		}
-		if exploreSecurity {
-			if findings := auditViaCall(page.Chart); len(findings) > 0 {
-				if secDir, err := storePath(exploreGlobal, page.Chart.URL, "security"); err == nil {
-					_, _ = writeFindings(secDir, page.Chart, findings)
-				}
-			}
+		kind := "explore"
+		if exploreStage != "" {
+			kind = exploreStage
 		}
-		if describe {
-			if err := describeFeatures(cmd, filepath.Join(dir, routeSlug(page.Chart.Route)), trimmed.markdown()+changeNote(change)); err != nil {
-				return err
-			}
-			features, err = readFeatures(filepath.Join(dir, routeSlug(page.Chart.Route)), page.Chart)
+		results, fatal := stage(cmd, kind, urls, exploreParallel)
+		failure = stageError(results, fatal)
+		for _, c := range queued {
+			features, _ := readFeatures(filepath.Join(dir, routeSlug(c.Route)), c)
+			all = append(all, features...)
+			indexFeatures(&index, dir, c, features, changes[c.Route].State == "unchanged" && !exploreForce)
+		}
+		if kind == "review" {
+			bugsDir, err := bugsDirFor(status.URL)
 			if err != nil {
 				return err
 			}
-		}
-		if exploreDesign {
-			for _, f := range features {
-				if len(f.Where) > 0 {
-					captureDesignFor(f.File, f.Where[0])
-				}
+			if err := writeEvaluation(cmd, bugsDir, dir, queued); err != nil {
+				return err
 			}
 		}
-		all = append(all, features...)
-		index.WriteString("## " + page.Chart.Title + " `" + page.Chart.Route + "`\n\n")
-		for number, f := range features {
-			rel, _ := filepath.Rel(dir, f.File)
-			index.WriteString(strconv.Itoa(number+1) + ". [" + f.Feature + "](" + rel + "), " + f.Kind + "\n")
+	} else {
+		for _, page := range pages {
+			features, kept, err := explorePage(cmd, dir, model, page, changes[page.Chart.Route], describe)
+			if err != nil {
+				return err
+			}
+			all = append(all, features...)
+			indexFeatures(&index, dir, page.Chart, features, kept)
 		}
-		index.WriteString("\n")
-		cmd.Println(filepath.Join(dir, routeSlug(page.Chart.Route)) + ": " + strconv.Itoa(len(features)) + " features")
 	}
 	if err := os.WriteFile(filepath.Join(dir, "index.md"), []byte(index.String()), 0o644); err != nil {
 		return err
+	}
+	if failure != nil {
+		return failure
 	}
 	if jsonFlag {
 		return printValue(cmd.OutOrStdout(), all)
 	}
 	cmd.Println(filepath.Join(dir, "index.md"))
 	return nil
+}
+
+func explorePage(cmd *cobra.Command, dir string, model *siteModel, page chartOutput, change pageChange, describe bool) ([]feature, bool, error) {
+	pageDir := filepath.Join(dir, routeSlug(page.Chart.Route))
+	if change.State == "unchanged" && !exploreForce {
+		if kept, err := readFeatures(pageDir, page.Chart); err == nil && len(kept) > 0 {
+			cmd.Println(pageDir + ": unchanged, kept")
+			return kept, true, nil
+		}
+	}
+	var status statusReply
+	if err := call("status", nil, &status); err != nil {
+		return nil, false, err
+	}
+	if status.URL != page.Chart.URL {
+		if err := call("go", navigateRequest{Target: page.Chart.URL}, nil); err != nil {
+			return nil, false, err
+		}
+	}
+	trimmed := model.trim(page.Chart)
+	features, err := writeFeatures(dir, trimmed)
+	if err != nil {
+		return nil, false, err
+	}
+	if !exploreNoData {
+		var found []collection
+		if err := call("collect", nil, &found); err == nil && len(found) > 0 {
+			if dataDir, err := storePath(exploreGlobal, page.Chart.URL, "data"); err == nil {
+				_, _ = writeCollections(dataDir, page.Chart, found)
+			}
+		}
+	}
+	if exploreSecurity {
+		if findings := auditViaCall(page.Chart); len(findings) > 0 {
+			if secDir, err := storePath(exploreGlobal, page.Chart.URL, "security"); err == nil {
+				_, _ = writeFindings(secDir, page.Chart, findings)
+			}
+		}
+	}
+	if describe {
+		if err := describeFeatures(cmd, pageDir, trimmed.markdown()+changeNote(change)); err != nil {
+			return nil, false, err
+		}
+		if err := call("status", nil, nil); err != nil {
+			return nil, false, &cli.Error{Code: cli.ExitFailure, Message: "the browser session was lost while the features of " + page.Chart.Route + " were described: " + err.Error()}
+		}
+		features, err = readFeatures(pageDir, page.Chart)
+		if err != nil {
+			return nil, false, err
+		}
+	}
+	if exploreDesign {
+		for _, f := range features {
+			if len(f.Where) > 0 {
+				captureDesignFor(f.File, f.Where[0])
+			}
+		}
+	}
+	cmd.Println(pageDir + ": " + strconv.Itoa(len(features)) + " features")
+	return features, false, nil
+}
+
+func indexFeatures(index *strings.Builder, dir string, c chart, features []feature, kept bool) {
+	index.WriteString("## " + c.Title + " `" + c.Route + "`\n\n")
+	if kept {
+		index.WriteString("unchanged since the last visit, " + strconv.Itoa(len(features)) + " features kept\n\n")
+		return
+	}
+	for number, f := range features {
+		rel, _ := filepath.Rel(dir, f.File)
+		index.WriteString(strconv.Itoa(number+1) + ". [" + f.Feature + "](" + rel + "), " + f.Kind + "\n")
+	}
+	index.WriteString("\n")
 }
 
 func describeFeatures(cmd *cobra.Command, pageDir string, markdown string) error {
@@ -451,6 +551,13 @@ func init() {
 	exploreSiteCmd.Flags().IntVar(&exploreMax, "max", 30, "the most pages the walk visits")
 	exploreScanCmd.Flags().IntVar(&exploreDepth, "depth", 0, "how many links deep the walk goes, 0 is as far as it goes")
 	exploreScanCmd.Flags().IntVar(&exploreMax, "max", 500, "the most pages the walk visits")
+	exploreSiteCmd.Flags().IntVar(&exploreParallel, "parallel", defaultParallel, "how many pages are described at once, each in its own tab of the one browser")
+	for _, sub := range []*cobra.Command{exploreSiteCmd, exploreScanCmd} {
+		sub.Flags().StringVar(&exploreRepo, "repo", "", "also read the routes of this repository's file router (src/pages, pages, web/src/pages, app/pages or src/routes) and test their union with the walk")
+		sub.Flags().BoolVar(&exploreStored, "stored", false, "read the route list the last discovery stored in <store>/<host>/"+routesFileName+" instead of walking the site again")
+	}
+	explorePageCmd.Flags().BoolVar(&exploreWorker, "worker", false, "one page of a site run: read the stored route list, write no shared files")
+	_ = explorePageCmd.Flags().MarkHidden("worker")
 	for _, sub := range []*cobra.Command{explorePageCmd, exploreSiteCmd, exploreListCmd, exploreScanCmd} {
 		sub.Flags().StringVar(&exploreOut, "out", "", "the folder for the feature files, default "+projectDirName+"/features in a project, else ~/"+projectDirName+"/features/<host>")
 		sub.Flags().BoolVar(&exploreGlobal, "global", false, "write under ~/"+projectDirName+"/<host> even inside a project")

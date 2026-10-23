@@ -282,7 +282,9 @@ var siteLearnCmd = &cobra.Command{
 	Short: "Walk the site mechanically and learn its pages, shared regions, class patterns and selectors, writing nothing else",
 	Args:  cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if err := arrive(args); err != nil {
+		done, err := arrive(args)
+		defer done()
+		if err != nil {
 			return err
 		}
 		defer instantFor(cmd)()
@@ -319,7 +321,9 @@ var siteDiffCmd = &cobra.Command{
 	Short: "What changed on the page since nimon last saw it, with no model: new, unchanged, or the regions that differ",
 	Args:  cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if err := arrive(args); err != nil {
+		done, err := arrive(args)
+		defer done()
+		if err != nil {
 			return err
 		}
 		entry, err := chartNow(cmd, false)

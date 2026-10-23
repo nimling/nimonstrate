@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -237,17 +238,68 @@ var chartCmd = &cobra.Command{
 	GroupID: groupProject,
 }
 
-func arrive(args []string) error {
+func arrive(args []string) (func(), error) {
+	done := func() {}
 	var status statusReply
 	if err := call("status", nil, &status); err != nil {
-		if _, err := runOwn("open"); err != nil {
-			return err
+		open := []string{"open", "--owner", strconv.Itoa(os.Getpid())}
+		if _, set := os.LookupEnv("NIMON_BROWSER_SCALE"); !set && SettingBool("NIMON_HEADLESS") && !reviewGif {
+			open = append(open, "--scale", "1")
 		}
+		if _, err := runOwn(open...); err != nil {
+			return done, err
+		}
+		done = func() { _, _ = runOwn("close") }
 	}
 	if len(args) == 1 {
-		return call("go", navigateRequest{Target: args[0]}, nil)
+		return done, call("go", navigateRequest{Target: args[0]}, nil)
+	}
+	return done, nil
+}
+
+func reopen(entry sessionEntry) error {
+	if entry.Attached || entry.Profile == "" {
+		return cli.Refused("the browser session "+entry.Session+" was lost and is not one nimon can relaunch; attach again", "")
+	}
+	args := []string{"open", "--session", entry.Session, "--profile", entry.Profile, "--viewport", strconv.Itoa(entry.Width) + "x" + strconv.Itoa(entry.Height), "--scale", strconv.FormatFloat(entry.Scale, 'f', -1, 64), "--headless=" + strconv.FormatBool(entry.Headless)}
+	if entry.Idle != "" {
+		args = append(args, "--idle", entry.Idle)
+	}
+	if entry.Owner != 0 && alive(entry.Owner) {
+		args = append(args, "--owner", strconv.Itoa(entry.Owner))
+	}
+	if text, err := runOwn(args...); err != nil {
+		return &cli.Error{Code: cli.ExitFailure, Message: "the browser session " + entry.Session + " was lost and could not be reopened: " + text}
 	}
 	return nil
+}
+
+func visit(cmd *cobra.Command, main sessionEntry, target string) (chartOutput, bool, error) {
+	for attempt := 0; ; attempt++ {
+		err := call("go", navigateRequest{Target: target}, nil)
+		if err == nil {
+			entry, chartErr := chartNow(cmd, false)
+			if chartErr == nil {
+				return entry, true, nil
+			}
+			err = chartErr
+		}
+		if call("status", nil, nil) == nil {
+			cmd.PrintErrln(style.Warn("skip " + target + ": " + err.Error()))
+			return chartOutput{}, false, nil
+		}
+		if attempt > 0 || main.Session == "" {
+			return chartOutput{}, false, &cli.Error{Code: cli.ExitFailure, Message: "the browser session was lost at " + target + ": " + err.Error()}
+		}
+		cmd.PrintErrln(style.Warn("the browser session was lost at " + target + ", reopening it on profile " + main.Profile))
+		if err := reopen(main); err != nil {
+			return chartOutput{}, false, err
+		}
+		_ = call("mode", modeRequest{Mode: modeRead}, nil)
+		if !natural {
+			_ = call("pace", paceRequest{Instant: "on"}, nil)
+		}
+	}
 }
 
 var chartPageCmd = &cobra.Command{
@@ -256,7 +308,9 @@ var chartPageCmd = &cobra.Command{
 	Short:       "The open page, or the route given, as text",
 	Args:        cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if err := arrive(args); err != nil {
+		done, err := arrive(args)
+		defer done()
+		if err != nil {
 			return err
 		}
 		entry, err := chartNow(cmd, false)
@@ -276,7 +330,9 @@ var chartDescribeCmd = &cobra.Command{
 	Short: "The page as text, then Features and Design prose written by the claude cli from the chart and a screenshot",
 	Args:  cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if err := arrive(args); err != nil {
+		done, err := arrive(args)
+		defer done()
+		if err != nil {
 			return err
 		}
 		entry, err := chartNow(cmd, true)
@@ -296,7 +352,9 @@ var chartSiteCmd = &cobra.Command{
 	Short: "Follow internal links from the page and write one file per page plus index.md under " + projectDirName + "/chart",
 	Args:  cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if err := arrive(args); err != nil {
+		done, err := arrive(args)
+		defer done()
+		if err != nil {
 			return err
 		}
 		defer instantFor(cmd)()
@@ -380,6 +438,7 @@ func chartNow(cmd *cobra.Command, describe bool) (chartOutput, error) {
 var skipLink = regexp.MustCompile(`(?i)(logout|log-out|signout|sign-out|/delete|/remove|/destroy|\.(pdf|zip|png|jpe?g|gif|svg|mp4|csv|xlsx?|docx?)(\?|$))`)
 
 func crawl(cmd *cobra.Command, first chartOutput) ([]chartOutput, error) {
+	main, _ := registered(sessionName())
 	type pending struct {
 		route string
 		depth int
@@ -435,13 +494,12 @@ func crawl(cmd *cobra.Command, first chartOutput) ([]chartOutput, error) {
 		if chartDepth > 0 && next.depth > chartDepth {
 			continue
 		}
-		if err := call("go", navigateRequest{Target: origin + next.route}, nil); err != nil {
-			cmd.PrintErrln(style.Warn("skip " + next.route + ": " + err.Error()))
-			continue
-		}
-		entry, err := chartNow(cmd, false)
+		entry, ok, err := visit(cmd, main, origin+next.route)
 		if err != nil {
-			return nil, err
+			return out, err
+		}
+		if !ok {
+			continue
 		}
 		out = append(out, entry)
 		enqueue(entry.Chart, next.depth+1)

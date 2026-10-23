@@ -3,6 +3,8 @@ package nimonstrate
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -19,9 +21,8 @@ import (
 )
 
 const (
-	worldName   = "nimonstrate"
-	logCeiling  = 200
-	idleTimeout = 2 * time.Hour
+	worldName  = "nimonstrate"
+	logCeiling = 200
 )
 
 type logLine struct {
@@ -35,21 +36,23 @@ type logLine struct {
 }
 
 type Session struct {
-	name     string
-	browser  string
-	mode     string
-	speed    float64
-	instant  bool
-	typing   time.Duration
-	settleBy time.Duration
-	hold     time.Duration
-	launch   *launch
-	ctx      context.Context
-	cancel   context.CancelFunc
-	width    int
-	height   int
-	scale    float64
-	headless bool
+	name       string
+	browser    string
+	mode       string
+	speed      float64
+	instant    bool
+	typing     time.Duration
+	settleBy   time.Duration
+	hold       time.Duration
+	launch     *launch
+	ctx        context.Context
+	cancel     context.CancelFunc
+	width      int
+	height     int
+	scale      float64
+	headless   bool
+	ownTab     bool
+	browserPID int
 
 	mu          sync.Mutex
 	world       runtime.ExecutionContextID
@@ -83,6 +86,14 @@ func newSession(parent context.Context, options serveOptions) (*Session, error) 
 		launched = started
 		wsURL = started.wsURL
 	}
+	ownTab := launched == nil && options.Shared != "" && options.Target == ""
+	if ownTab {
+		tab, err := newTab(parent, wsURL)
+		if err != nil {
+			return nil, err
+		}
+		options.Target = tab
+	}
 	allocCtx, allocCancel := chromedp.NewRemoteAllocator(parent, wsURL, chromedp.NoModifyURL)
 	var contextOptions []chromedp.ContextOption
 	if options.Target != "" {
@@ -93,9 +104,9 @@ func newSession(parent context.Context, options serveOptions) (*Session, error) 
 	if launched == nil {
 		stop = func() { allocCancel(); cancel() }
 	}
-	browserName := options.Browser
+	browserName, browserPID := options.Browser, options.BrowserPID
 	if launched != nil {
-		browserName = launched.name
+		browserName, browserPID = launched.name, launched.cmd.Process.Pid
 	}
 	session := &Session{
 		name:     options.Session,
@@ -107,6 +118,7 @@ func newSession(parent context.Context, options serveOptions) (*Session, error) 
 		height:   options.Height,
 		scale:    options.Scale,
 		headless: options.Headless,
+		ownTab:   ownTab,
 		mode:     modeWrite,
 		speed:    settingFloat("NIMON_CURSOR_SPEED", 1),
 		typing:   settingDuration("NIMON_TYPING_DELAY", 40*time.Millisecond),
@@ -114,19 +126,30 @@ func newSession(parent context.Context, options serveOptions) (*Session, error) 
 		hold:     settingDuration("NIMON_RECORD_HOLD", 400*time.Millisecond),
 		loaded:   make(chan struct{}, 1),
 	}
+	session.browserPID = browserPID
 	if err := chromedp.Run(ctx); err != nil {
 		session.cancel()
 		return nil, &cli.Error{Code: cli.ExitFailure, Message: "could not attach to the browser", Cause: err}
 	}
 	session.listen()
-	if launched == nil {
+	if launched != nil {
+		own := chromedp.FromContext(ctx)
+		if targets, err := chromedp.Targets(ctx); err == nil {
+			for _, info := range targets {
+				if info.Type == "page" && info.URL == "about:blank" && info.TargetID != own.Target.TargetID {
+					_ = target.CloseTarget(info.TargetID).Do(cdp.WithExecutor(ctx, own.Browser))
+				}
+			}
+		}
+	}
+	if launched == nil && !ownTab {
 		var metrics []float64
 		if err := chromedp.Run(ctx, chromedp.Evaluate("[innerWidth, innerHeight, devicePixelRatio]", &metrics)); err == nil && len(metrics) == 3 {
 			session.width, session.height, session.scale = int(metrics[0]), int(metrics[1]), metrics[2]
 		}
 	}
 	var prepare []chromedp.Action
-	if launched != nil {
+	if launched != nil || ownTab {
 		prepare = append(prepare, emulation.SetDeviceMetricsOverride(int64(options.Width), int64(options.Height), options.Scale, false))
 	}
 	if err := chromedp.Run(ctx, append(prepare,
@@ -372,7 +395,11 @@ func (s *Session) close() {
 		_ = s.recordStop()
 	}
 	if s.launch == nil {
-		_, _ = s.overlay("show", false)
+		if s.ownTab {
+			_ = chromedp.Run(s.ctx, page.Close())
+		} else {
+			_, _ = s.overlay("show", false)
+		}
 		s.cancel()
 		return
 	}
@@ -385,6 +412,7 @@ func (s *Session) close() {
 		for time.Now().Before(deadline) && alive(pid) {
 			time.Sleep(100 * time.Millisecond)
 		}
+		killTree(pid)
 	}
 }
 
@@ -395,7 +423,28 @@ func (s *Session) gone() bool {
 	default:
 	}
 	if s.launch == nil {
-		return false
+		return s.browserPID != 0 && !alive(s.browserPID)
 	}
 	return s.launch.cmd == nil || s.launch.cmd.ProcessState != nil
+}
+
+func newTab(ctx context.Context, wsURL string) (string, error) {
+	endpoint, err := url.Parse(wsURL)
+	if err != nil {
+		return "", cli.Rejected("unreadable browser address "+wsURL, "")
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPut, "http://"+endpoint.Host+"/json/new?about:blank", nil)
+	if err != nil {
+		return "", err
+	}
+	response, err := (&http.Client{Timeout: 5 * time.Second}).Do(request)
+	if err != nil {
+		return "", &cli.Error{Code: cli.ExitFailure, Message: "could not open a tab in the shared browser", Cause: err}
+	}
+	defer response.Body.Close()
+	var tab browserTab
+	if err := json.NewDecoder(response.Body).Decode(&tab); err != nil || tab.ID == "" {
+		return "", &cli.Error{Code: cli.ExitFailure, Message: "the shared browser did not open a tab: " + response.Status}
+	}
+	return tab.ID, nil
 }

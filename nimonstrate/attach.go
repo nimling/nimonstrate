@@ -364,7 +364,7 @@ named as holding the url, nothing more.`,
 				return cli.Refused("no tab in "+strings.Join(names, ", ")+" shows "+wanted+"; open it there, or nimon open "+wanted, "")
 			}
 		}
-		options := serveOptions{Session: sessionName(), Attach: found.WSURL, Target: found.Tab.ID, Browser: found.Browser}
+		options := serveOptions{Session: sessionName(), Attach: found.WSURL, Target: found.Tab.ID, Browser: found.Browser, BrowserPID: found.PID}
 		if err := spawnDaemon(cmd.Context(), options); err != nil {
 			return err
 		}

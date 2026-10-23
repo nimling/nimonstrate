@@ -4,10 +4,11 @@
 
 ```
 nimon
-  open [route|url] [--session --profile --headless --viewport WxH --scale]   launch or attach browser and daemon
+  open [route|url] [--session --profile --headless --viewport WxH --scale --owner <pid> --idle 30m]   launch a browser, or a tab in the one a live session holds on the profile, and the daemon
   attach <url> [--relaunch]                                      drive a tab the person already has open, in whatever browser holds it
   browsers                                                       every running browser, its DevTools port and profile, cached in ~/.nimon/browsers.json
-  close | status | doctor                                        doctor: browser path, ffmpeg, claude, gh
+  close [--all --stale] | status | doctor                        --stale: dead, orphaned and idle sessions and stray browsers; doctor: browser path, ffmpeg, claude, gh
+  sessions                                                       every session: state, daemon and owner pid, profile, browser pid, last use; stray browsers
   service up|down|status|logs [name]
   go <route|url>                                                 route resolved against NIMON_BASE_URL
   click|dblclick|rightclick|hover <target> [--duration]
@@ -30,8 +31,10 @@ nimon
   record start [--name] | stop [--mp4 --gif] | status | list | export <id> --format mp4|gif [--no-zoom]
   chart page|site|describe [route|url]                           the page as text; site walks the links; describe adds prose by the claude cli
   explore page|site|list|scan [route|url] [--out --global]            one markdown file per feature with frontmatter, a how to, described by the claude cli in read mode
+  explore site|scan [--parallel 3 --repo <dir> --stored]          discovery first into <store>/<host>/routes.json, then the pages in parallel tabs
   features list|show|export [route|url]                          the feature files on record, per page or all, as one document with export
   review page|site [route|url] [--gif --no-shot --write|--post]  tester mode: features plus one bug file per defect with evidence, design judged against DESIGN.md, and evaluation.md; --post fills and submits every form
+  review site [--parallel 3 --repo <dir> --stored]               discovery first, then N pages at once in tabs of one browser; a lost browser is reopened and the page retried; non zero when a page fails
   bugs list|show|export [route|url]                              the bug files on record, severity first
   collect page|site [route|url]                                  tables, definition lists and repeated components as markdown with where each came from
   data list|show|export [route|url]                              the collections on record

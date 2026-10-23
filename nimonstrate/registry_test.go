@@ -1,0 +1,129 @@
+package nimonstrate
+
+import (
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nimling/nimbody/cli"
+)
+
+func TestRegistryState(t *testing.T) {
+	now := time.Now()
+	living := map[int]bool{10: true, 11: true}
+	isAlive := func(pid int) bool { return living[pid] }
+	cases := []struct {
+		entry sessionEntry
+		want  string
+	}{
+		{sessionEntry{PID: 99}, stateDead},
+		{sessionEntry{PID: 10, Owner: 98}, stateOrphaned},
+		{sessionEntry{PID: 10, Owner: 11, Idle: "30m", LastUse: now.Add(-time.Hour)}, stateIdle},
+		{sessionEntry{PID: 10, Idle: "0s", LastUse: now.Add(-time.Hour)}, stateLive},
+		{sessionEntry{PID: 10, Owner: 11, Idle: "30m", LastUse: now}, stateLive},
+	}
+	for _, c := range cases {
+		if got := c.entry.state(now, isAlive); got != c.want {
+			t.Fatalf("%+v is %s, want %s", c.entry, got, c.want)
+		}
+	}
+}
+
+func TestRegistryReuse(t *testing.T) {
+	living := map[int]bool{20: true, 21: true}
+	isAlive := func(pid int) bool { return living[pid] }
+	entries := []sessionEntry{
+		{Session: "dead", State: stateDead, Profile: "p", WS: "ws://dead", BrowserPID: 20},
+		{Session: "mine", State: stateLive, Profile: "p", Attached: true, WS: "ws://person", BrowserPID: 20},
+		{Session: "other", State: stateLive, Profile: "q", WS: "ws://q", BrowserPID: 21},
+		{Session: "tab", State: stateLive, Profile: "p", WS: "ws://p", BrowserPID: 20, Shared: "owner"},
+		{Session: "owner", State: stateLive, Profile: "p", WS: "ws://p", BrowserPID: 20},
+	}
+	host, found := hostBrowser(entries, "p", isAlive)
+	if !found || host.Session != "owner" {
+		t.Fatalf("the browser owner on the profile is not reused: %+v", host)
+	}
+	host, found = hostBrowser(entries[:4], "p", isAlive)
+	if !found || host.Session != "tab" || host.Shared != "owner" {
+		t.Fatalf("a tab does not lead to its browser: %+v", host)
+	}
+	if _, found := hostBrowser(entries, "r", isAlive); found {
+		t.Fatal("a browser on another profile is reused")
+	}
+	living[20] = false
+	if _, found := hostBrowser(entries, "p", isAlive); found {
+		t.Fatal("a dead browser is reused")
+	}
+	if dependents(entries, "owner") != 1 || dependents(entries, "tab") != 0 {
+		t.Fatal("dependents")
+	}
+}
+
+func TestStrayBrowsers(t *testing.T) {
+	listing := strings.Join([]string{
+		"  301     1 /Applications/Brave Browser.app/Contents/MacOS/Brave Browser --user-data-dir=/h/.nimon/profiles/cn-base-w0 --remote-debugging-port=0",
+		"  302   300 /Applications/Brave Browser.app/Contents/MacOS/Brave Browser --user-data-dir=/h/.nimon/profiles/held --remote-debugging-port=0",
+		"  303     1 /Applications/Brave Browser.app/Contents/Frameworks/Helper --type=renderer --user-data-dir=/h/.nimon/profiles/cn-base-w0",
+		"  304     1 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome --user-data-dir=/h/Library/Chrome",
+		"  305     1 /Applications/Brave Browser.app/Contents/MacOS/Brave Browser --user-data-dir=/h/.nimon/profiles/known",
+	}, "\n")
+	strays := strayIn(listing, "/h/.nimon/profiles/", map[int]bool{305: true})
+	if len(strays) != 1 || strays[0].BrowserPID != 301 || strays[0].Profile != "cn-base-w0" || strays[0].State != stateStray {
+		t.Fatalf("strays %+v, want only the browser 301 whose session is gone", strays)
+	}
+}
+
+func TestRegistryCommands(t *testing.T) {
+	pinHome(t)
+	live := sessionEntry{Session: "here", PID: os.Getpid(), Profile: "p", Idle: "30m", LastUse: time.Now()}
+	if err := live.write(); err != nil {
+		t.Fatal(err)
+	}
+	gone := sessionEntry{Session: "gone", PID: 0, Profile: "p"}
+	if err := gone.write(); err != nil {
+		t.Fatal(err)
+	}
+	var listed []sessionEntry
+	jsonCLI(t, &listed, "sessions")
+	if len(listed) != 2 || listed[0].Session != "gone" || listed[0].State != stateDead || listed[1].State != stateLive {
+		t.Fatalf("sessions %+v", listed)
+	}
+	out := okCLI(t, "close", "--stale")
+	if !strings.Contains(out, "closed gone (dead)") || strings.Contains(out, "closed here") {
+		t.Fatalf("close --stale: %s", out)
+	}
+	if _, found := registered("gone"); found {
+		t.Fatal("the dead session is still registered")
+	}
+	if _, found := registered("here"); !found {
+		t.Fatal("close --stale closed a live session")
+	}
+	removeEntry("here")
+
+	tools := map[string]map[string]any{}
+	readOnly := map[string]bool{}
+	for _, tool := range cli.Tools(rootCmd, pluginName) {
+		tools[tool.Name] = tool.InputSchema["properties"].(map[string]any)["flags"].(map[string]any)["properties"].(map[string]any)
+		readOnly[tool.Name] = tool.Annotations["readOnlyHint"] == true
+	}
+	for name, flags := range map[string][]string{"review_site": {"parallel", "repo", "stored"}, "explore_site": {"parallel", "repo", "stored"}, "explore_scan": {"repo", "stored"}, "open": {"owner", "idle"}, "close": {"all", "stale"}, "sessions": {}} {
+		got, ok := tools[name]
+		if !ok {
+			t.Fatalf("no tool %s", name)
+		}
+		for _, flag := range flags {
+			if got[flag] == nil {
+				t.Fatalf("the %s tool has no %s flag", name, flag)
+			}
+		}
+	}
+	for _, name := range []string{"review_page", "explore_page"} {
+		if tools[name]["worker"] != nil {
+			t.Fatalf("the %s tool shows the hidden worker flag", name)
+		}
+	}
+	if !readOnly["sessions"] {
+		t.Fatal("sessions is not read only")
+	}
+}

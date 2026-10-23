@@ -256,7 +256,9 @@ var designSystemCmd = &cobra.Command{
 	Short: "Write DESIGN.md for the host from its live styles, the token frontmatter and the sections impeccable reads",
 	Args:  cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if err := arrive(args); err != nil {
+		done, err := arrive(args)
+		defer done()
+		if err != nil {
 			return err
 		}
 		c, err := chartNow(cmd, false)

@@ -146,7 +146,9 @@ var collectCmd = &cobra.Command{
 }
 
 func runCollect(cmd *cobra.Command, args []string, site bool) error {
-	if err := arrive(args); err != nil {
+	done, err := arrive(args)
+	defer done()
+	if err != nil {
 		return err
 	}
 	defer instantFor(cmd)()

@@ -19,18 +19,24 @@ var (
 	openHeadless bool
 	openViewport string
 	openScale    string
+	openOwner    int
+	openIdle     string
 )
 
 type serveOptions struct {
-	Session  string  `json:"session"`
-	Profile  string  `json:"profile"`
-	Headless bool    `json:"headless"`
-	Width    int     `json:"width"`
-	Height   int     `json:"height"`
-	Scale    float64 `json:"scale"`
-	Attach   string  `json:"attach,omitempty"`
-	Target   string  `json:"target,omitempty"`
-	Browser  string  `json:"browser,omitempty"`
+	Session    string  `json:"session"`
+	Profile    string  `json:"profile"`
+	Headless   bool    `json:"headless"`
+	Width      int     `json:"width"`
+	Height     int     `json:"height"`
+	Scale      float64 `json:"scale"`
+	Attach     string  `json:"attach,omitempty"`
+	Target     string  `json:"target,omitempty"`
+	Browser    string  `json:"browser,omitempty"`
+	BrowserPID int     `json:"browser_pid,omitempty"`
+	Shared     string  `json:"shared,omitempty"`
+	Owner      int     `json:"owner,omitempty"`
+	Idle       string  `json:"idle,omitempty"`
 }
 
 var serveCmd = &cobra.Command{
@@ -96,10 +102,35 @@ func serveSession(ctx context.Context, options serveOptions) error {
 	}
 	defer server.close()
 
-	if err := writePid(options.Session); err != nil {
+	idle, err := parseDuration(options.Idle, 30*time.Minute)
+	if err != nil {
 		return err
 	}
-	defer removePid(options.Session)
+	entry := sessionEntry{
+		Session:    options.Session,
+		PID:        os.Getpid(),
+		Owner:      options.Owner,
+		Profile:    options.Profile,
+		Browser:    session.browser,
+		BrowserPID: session.browserPID,
+		WS:         options.Attach,
+		Shared:     options.Shared,
+		Attached:   options.Attach != "" && options.Shared == "",
+		Headless:   options.Headless,
+		Width:      options.Width,
+		Height:     options.Height,
+		Scale:      options.Scale,
+		Idle:       idle.String(),
+		Started:    time.Now(),
+		LastUse:    time.Now(),
+	}
+	if session.launch != nil {
+		entry.WS = session.launch.wsURL
+	}
+	if err := entry.write(); err != nil {
+		return err
+	}
+	defer removeEntry(options.Session)
 
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
@@ -110,49 +141,19 @@ func serveSession(ctx context.Context, options serveOptions) error {
 		case <-closing:
 			return nil
 		case <-ticker.C:
-			if session.gone() || server.idle() > idleTimeout {
+			if session.gone() || (options.Owner != 0 && !alive(options.Owner)) {
 				return nil
+			}
+			quiet := server.idle()
+			if idle > 0 && quiet > idle && dependents(readRegistry(), options.Session) == 0 {
+				return nil
+			}
+			if used := time.Now().Add(-quiet); used.Sub(entry.LastUse) > time.Second {
+				entry.LastUse = used
+				_ = entry.write()
 			}
 		}
 	}
-}
-
-func pidPath(session string) (string, error) {
-	dir, err := runDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, session+".pid"), nil
-}
-
-func writePid(session string) error {
-	path, err := pidPath(session)
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(path, []byte(strconv.Itoa(os.Getpid())), 0o600)
-}
-
-func removePid(session string) {
-	if path, err := pidPath(session); err == nil {
-		_ = os.Remove(path)
-	}
-}
-
-func daemonPid(session string) int {
-	path, err := pidPath(session)
-	if err != nil {
-		return 0
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return 0
-	}
-	pid, _ := strconv.Atoi(strings.TrimSpace(string(raw)))
-	if !alive(pid) {
-		return 0
-	}
-	return pid
 }
 
 func spawnDaemon(ctx context.Context, options serveOptions) error {
@@ -256,9 +257,10 @@ func opStatus(s *Session, payload json.RawMessage) (any, error) {
 }
 
 var openCmd = &cobra.Command{
-	Use:   "open [route|url]",
-	Short: "Launch the browser and the session, or attach to the open one, and go to a route",
-	Args:  cobra.MaximumNArgs(1),
+	Use:     "open [route|url]",
+	Short:   "Launch the browser and the session, or a new tab in the browser another session holds on the same profile, and go to a route",
+	Example: "  nimon open /checkout --headless --owner $$ --idle 10m",
+	Args:    cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		session := sessionName()
 		var status statusReply
@@ -271,10 +273,25 @@ var openCmd = &cobra.Command{
 			if err != nil || scale <= 0 {
 				return cli.Rejected("NIMON_BROWSER_SCALE is "+openScale+", which is not a number above zero", "")
 			}
-			if _, err := browserExecutable(); err != nil {
+			if _, err := parseDuration(openIdle, 0); err != nil {
 				return err
 			}
-			if err := spawnDaemon(cmd.Context(), serveOptions{Session: session, Profile: openProfile, Headless: openHeadless, Width: width, Height: height, Scale: scale}); err != nil {
+			options := serveOptions{Session: session, Profile: openProfile, Headless: openHeadless, Width: width, Height: height, Scale: scale, Owner: openOwner, Idle: openIdle}
+			entries := readRegistry()
+			for _, entry := range entries {
+				if entry.State == stateDead && entry.Profile == openProfile {
+					reap(entry)
+				}
+			}
+			if host, found := hostBrowser(entries, openProfile, alive); found {
+				options.Attach, options.Browser, options.BrowserPID, options.Shared = host.WS, host.Browser, host.BrowserPID, host.Session
+				if host.Shared != "" {
+					options.Shared = host.Shared
+				}
+			} else if _, err := browserExecutable(); err != nil {
+				return err
+			}
+			if err := spawnDaemon(cmd.Context(), options); err != nil {
 				return err
 			}
 		}
@@ -292,18 +309,24 @@ var openCmd = &cobra.Command{
 	},
 }
 
+var (
+	closeEvery bool
+	closeStale bool
+)
+
 var closeCmd = &cobra.Command{
-	Use:   "close",
-	Short: "Stop the recording if one runs, close the browser and end the session",
-	Args:  cobra.NoArgs,
+	Use:     "close",
+	Short:   "Stop the recording if one runs, close the browser and end the session; --all or --stale close every session or the stale ones with their browsers",
+	Example: "  nimon close --stale",
+	Args:    cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if closeEvery || closeStale {
+			return closeAll(cmd, closeStale && !closeEvery)
+		}
 		var result map[string]string
 		if err := call("close", nil, &result); err != nil {
-			if pid := daemonPid(sessionName()); pid != 0 {
-				if process, findErr := os.FindProcess(pid); findErr == nil {
-					_ = process.Kill()
-				}
-				removePid(sessionName())
+			if entry, found := registered(sessionName()); found {
+				reap(entry)
 				cmd.Println("closed " + sessionName())
 				return nil
 			}
@@ -333,6 +356,10 @@ func init() {
 	openCmd.Flags().BoolVar(&openHeadless, "headless", false, "run without a window, NIMON_HEADLESS")
 	openCmd.Flags().StringVar(&openViewport, "viewport", "", "the viewport as WxH, NIMON_VIEWPORT")
 	openCmd.Flags().StringVar(&openScale, "scale", "", "the device scale factor, NIMON_BROWSER_SCALE")
+	openCmd.Flags().IntVar(&openOwner, "owner", 0, "close the session when the process with this pid exits")
+	openCmd.Flags().StringVar(&openIdle, "idle", "", "close the session after this long with no command, 0 never, NIMON_IDLE")
+	closeCmd.Flags().BoolVar(&closeEvery, "all", false, "close every session on this machine and every browser nimon launched that no session holds")
+	closeCmd.Flags().BoolVar(&closeStale, "stale", false, "close the sessions whose daemon, owner or browser is gone or that sat idle past their timeout, and stray browsers")
 	openCmd.PreRun = func(cmd *cobra.Command, args []string) {
 		if !cmd.Flags().Changed("profile") {
 			openProfile = Setting("NIMON_PROFILE")
@@ -345,6 +372,9 @@ func init() {
 		}
 		if !cmd.Flags().Changed("scale") {
 			openScale = Setting("NIMON_BROWSER_SCALE")
+		}
+		if !cmd.Flags().Changed("idle") {
+			openIdle = Setting("NIMON_IDLE")
 		}
 	}
 }

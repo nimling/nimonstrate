@@ -167,15 +167,19 @@ const (
 )
 
 var (
-	reviewGif    bool
-	reviewDesign bool
-	reviewNoShot bool
-	reviewWrite  bool
-	reviewPost   bool
-	reviewGlobal bool
-	reviewOut    string
-	reviewDepth  int
-	reviewMax    int
+	reviewGif      bool
+	reviewDesign   bool
+	reviewNoShot   bool
+	reviewWrite    bool
+	reviewPost     bool
+	reviewGlobal   bool
+	reviewOut      string
+	reviewDepth    int
+	reviewMax      int
+	reviewWorker   bool
+	reviewStored   bool
+	reviewRepo     string
+	reviewParallel int
 )
 
 var reviewCmd = &cobra.Command{
@@ -196,8 +200,8 @@ var reviewPageCmd = &cobra.Command{
 
 var reviewSiteCmd = &cobra.Command{
 	Use:     "site [route|url]",
-	Short:   "Evaluate the page and every page it links to",
-	Example: "  nimon review site / --depth 1 --post",
+	Short:   "Evaluate the page and every page it links to: discovery first, then several pages at once in tabs of one browser",
+	Example: "  nimon review site / --parallel 3 --repo ../web",
 	Args:    cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return review(cmd, args, true)
@@ -213,22 +217,29 @@ func review(cmd *cobra.Command, args []string, site bool) error {
 		exploreOut = filepath.Join(reviewOut, "features")
 	}
 	exploreDepth, exploreMax = reviewDepth, reviewMax
-	if err := explore(cmd, args, site, true); err != nil {
+	exploreWorker, exploreStored, exploreRepo, exploreParallel = reviewWorker, reviewStored, reviewRepo, reviewParallel
+	if (reviewWrite || reviewPost) && !cmd.Flags().Changed("parallel") {
+		exploreParallel = 1
+	}
+	done, err := arrive(args)
+	defer done()
+	if err != nil {
+		return err
+	}
+	if site {
+		exploreStage = "review"
+		return explore(cmd, nil, true, true)
+	}
+	if err := explore(cmd, nil, false, true); err != nil {
 		return err
 	}
 	var status statusReply
 	if err := call("status", nil, &status); err != nil {
 		return err
 	}
-	bugsDir := ""
-	if reviewOut != "" {
-		bugsDir = filepath.Join(reviewOut, "bugs")
-	} else {
-		dir, err := storePath(reviewGlobal, status.URL, "bugs")
-		if err != nil {
-			return err
-		}
-		bugsDir = dir
+	bugsDir, err := bugsDirFor(status.URL)
+	if err != nil {
+		return err
 	}
 	featuresRoot, err := featuresDir(reviewGlobal, status.URL)
 	if err != nil {
@@ -245,128 +256,142 @@ func review(cmd *cobra.Command, args []string, site bool) error {
 		return err
 	}
 	defer func() { _ = call("mode", modeRequest{Mode: status.Mode}, nil) }()
-
-	pages, err := reviewedPages(cmd, site)
-	if err != nil {
-		return err
-	}
 	model, _, err := loadSite(reviewGlobal, status.URL)
 	if err != nil {
 		return err
 	}
+	entry, err := reviewPage(cmd, bugsDir, featuresRoot, model)
+	if err != nil {
+		return err
+	}
+	if reviewWorker {
+		return nil
+	}
+	return writeEvaluation(cmd, bugsDir, featuresRoot, []chart{entry.Chart})
+}
+
+func bugsDirFor(pageURL string) (string, error) {
+	if reviewOut != "" {
+		dir := filepath.Join(reviewOut, "bugs")
+		return dir, os.MkdirAll(dir, 0o755)
+	}
+	return storePath(reviewGlobal, pageURL, "bugs")
+}
+
+func reviewPage(cmd *cobra.Command, bugsDir string, featuresRoot string, model *siteModel) (chartOutput, error) {
+	var status statusReply
+	if err := call("status", nil, &status); err != nil {
+		return chartOutput{}, err
+	}
+	if err := call("inspect", inspectRequest{What: "clear"}, nil); err != nil {
+		return chartOutput{}, err
+	}
+	if err := call("go", navigateRequest{Target: status.URL}, nil); err != nil {
+		return chartOutput{}, err
+	}
+	if err := call("wait", waitRequest{Idle: true, Timeout: "10s"}, nil); err != nil {
+		return chartOutput{}, err
+	}
+	entry, err := chartNow(cmd, false)
+	if err != nil {
+		return chartOutput{}, err
+	}
+	change := model.learn(entry.Chart)
+	if reviewWorker {
+		list, _ := readRoutes(reviewGlobal, entry.Chart.URL)
+		change = list.change(entry.Chart.Route)
+	}
+	var console, requests []logLine
+	_ = call("inspect", inspectRequest{What: "console"}, &console)
+	_ = call("inspect", inspectRequest{What: "network"}, &requests)
+	var a11y []a11yRow
+	_ = call("inspect", inspectRequest{What: "a11y"}, &a11y)
+	pageDir := filepath.Join(bugsDir, routeSlug(entry.Chart.Route))
+	if err := os.MkdirAll(pageDir, 0o755); err != nil {
+		return chartOutput{}, err
+	}
+	shot := ""
+	if !reviewNoShot {
+		var reply map[string]string
+		if err := call("shot", shotRequest{File: filepath.Join(pageDir, "page.png"), Clean: true}, &reply); err == nil {
+			shot = reply["path"]
+		}
+	}
+	if _, err := writeBugs(bugsDir, entry.Chart, mechanicalBugs(entry.Chart, console, requests, a11y), shot); err != nil {
+		return chartOutput{}, err
+	}
+	console, requests, a11y = nil, nil, nil
+	evidence := evidenceShot
+	if reviewGif {
+		evidence = evidenceGif
+	}
+	if reviewNoShot && !reviewGif {
+		evidence = evidenceNone
+	}
+	guard := "The session is in read mode: it refuses typing, selecting, uploading and any click that looks like it saves, creates, deletes or sends; never try to lift it."
+	if reviewWrite {
+		guard = "The session is in write mode: you may fill forms and submit, but create nothing a person would have to clean up and delete nothing."
+	}
+	if reviewPost {
+		networkDir, err := storePath(false, entry.Chart.URL, "network")
+		if err != nil {
+			return chartOutput{}, err
+		}
+		guard = postGuard(filepath.Join(networkDir, routeSlug(entry.Chart.Route)))
+	}
 	designCheck := strings.Replace(reviewDesignCheck, "%s", designSource(ProjectRoot()), 1)
+	prompt := reviewPrompt
+	for _, value := range []string{guard, shot, filepath.Join(featuresRoot, routeSlug(entry.Chart.Route)), pageDir, evidence, designCheck, model.trim(entry.Chart).markdown() + changeNote(change)} {
+		prompt = strings.Replace(prompt, "%s", value, 1)
+	}
+	if _, err := runClaudePrint(cmd, prompt, []string{"Read", "Edit(" + pageDir + "/**)", "Bash(mv " + pageDir + "/*)", "Bash(nimon:*)"}, false); err != nil {
+		return chartOutput{}, err
+	}
+	if err := call("status", nil, nil); err != nil {
+		return chartOutput{}, &cli.Error{Code: cli.ExitFailure, Message: "the browser session was lost while " + entry.Chart.Route + " was tested; its bugs are partial: " + err.Error()}
+	}
+	bugs, err := readBugs(pageDir, entry.Chart)
+	if err != nil {
+		return chartOutput{}, err
+	}
+	if reviewDesign {
+		for _, b := range bugs {
+			raw, readErr := os.ReadFile(b.File)
+			if readErr != nil {
+				continue
+			}
+			for _, line := range strings.Split(string(raw), "\n") {
+				if t := strings.TrimSpace(strings.TrimPrefix(line, "  - ")); strings.HasPrefix(line, "  - ") && t != "" {
+					captureDesignFor(b.File, strings.Trim(t, "\""))
+					break
+				}
+			}
+		}
+	}
+	cmd.Println(pageDir + ": " + strconv.Itoa(len(bugs)) + " bugs")
+	return entry, nil
+}
+
+func writeEvaluation(cmd *cobra.Command, bugsDir string, featuresRoot string, charts []chart) error {
 	var index strings.Builder
 	index.WriteString("# Evaluation\n\n")
 	total := 0
-	for _, page := range pages {
-		if err := call("inspect", inspectRequest{What: "clear"}, nil); err != nil {
-			return err
-		}
-		if err := call("go", navigateRequest{Target: page.Chart.URL}, nil); err != nil {
-			return err
-		}
-		if err := call("wait", waitRequest{Idle: true, Timeout: "10s"}, nil); err != nil {
-			return err
-		}
-		entry, err := chartNow(cmd, false)
-		if err != nil {
-			return err
-		}
-		var console, requests []logLine
-		_ = call("inspect", inspectRequest{What: "console"}, &console)
-		_ = call("inspect", inspectRequest{What: "network"}, &requests)
-		var a11y []a11yRow
-		_ = call("inspect", inspectRequest{What: "a11y"}, &a11y)
-		pageDir := filepath.Join(bugsDir, routeSlug(entry.Chart.Route))
-		if err := os.MkdirAll(pageDir, 0o755); err != nil {
-			return err
-		}
-		shot := ""
-		if !reviewNoShot {
-			var reply map[string]string
-			if err := call("shot", shotRequest{File: filepath.Join(pageDir, "page.png"), Clean: true}, &reply); err == nil {
-				shot = reply["path"]
-			}
-		}
-		bugs, err := writeBugs(bugsDir, entry.Chart, mechanicalBugs(entry.Chart, console, requests, a11y), shot)
-		if err != nil {
-			return err
-		}
-		evidence := evidenceShot
-		if reviewGif {
-			evidence = evidenceGif
-		}
-		if reviewNoShot && !reviewGif {
-			evidence = evidenceNone
-		}
-		guard := "The session is in read mode: it refuses typing, selecting, uploading and any click that looks like it saves, creates, deletes or sends; never try to lift it."
-		if reviewWrite {
-			guard = "The session is in write mode: you may fill forms and submit, but create nothing a person would have to clean up and delete nothing."
-		}
-		if reviewPost {
-			networkDir, err := storePath(false, entry.Chart.URL, "network")
-			if err != nil {
-				return err
-			}
-			guard = postGuard(filepath.Join(networkDir, routeSlug(entry.Chart.Route)))
-		}
-		prompt := reviewPrompt
-		for _, value := range []string{guard, shot, filepath.Join(featuresRoot, routeSlug(entry.Chart.Route)), pageDir, evidence, designCheck, model.trim(entry.Chart).markdown() + changeNote(model.learn(entry.Chart))} {
-			prompt = strings.Replace(prompt, "%s", value, 1)
-		}
-		if _, err := runClaudePrint(cmd, prompt, []string{"Read", "Edit(" + pageDir + "/**)", "Bash(mv " + pageDir + "/*)", "Bash(nimon:*)"}, false); err != nil {
-			return err
-		}
-		bugs, err = readBugs(pageDir, entry.Chart)
-		if err != nil {
-			return err
-		}
-		if reviewDesign {
-			for _, b := range bugs {
-				raw, readErr := os.ReadFile(b.File)
-				if readErr != nil {
-					continue
-				}
-				for _, line := range strings.Split(string(raw), "\n") {
-					if t := strings.TrimSpace(strings.TrimPrefix(line, "  - ")); strings.HasPrefix(line, "  - ") && t != "" {
-						captureDesignFor(b.File, strings.Trim(t, "\""))
-						break
-					}
-				}
-			}
-		}
+	for _, c := range charts {
+		bugs, _ := readBugs(filepath.Join(bugsDir, routeSlug(c.Route)), c)
 		total += len(bugs)
-		index.WriteString("## " + entry.Chart.Title + " `" + entry.Chart.Route + "`\n\n")
-		index.WriteString(strconv.Itoa(len(bugs)) + " bugs, features in `" + filepath.Join(featuresRoot, routeSlug(entry.Chart.Route)) + "`\n\n")
+		index.WriteString("## " + c.Title + " `" + c.Route + "`\n\n")
+		index.WriteString(strconv.Itoa(len(bugs)) + " bugs, features in `" + filepath.Join(featuresRoot, routeSlug(c.Route)) + "`\n\n")
 		for number, b := range bugs {
 			rel, _ := filepath.Rel(bugsDir, b.File)
 			index.WriteString(strconv.Itoa(number+1) + ". [" + b.Bug + "](" + rel + "), " + b.Severity + ", " + b.Kind + "\n")
 		}
 		index.WriteString("\n")
-		cmd.Println(pageDir + ": " + strconv.Itoa(len(bugs)) + " bugs")
 	}
 	if err := os.WriteFile(filepath.Join(bugsDir, "evaluation.md"), []byte(index.String()), 0o644); err != nil {
 		return err
 	}
-	cmd.Println(filepath.Join(bugsDir, "evaluation.md") + ": " + strconv.Itoa(total) + " bugs over " + strconv.Itoa(len(pages)) + " pages")
+	cmd.Println(filepath.Join(bugsDir, "evaluation.md") + ": " + strconv.Itoa(total) + " bugs over " + strconv.Itoa(len(charts)) + " pages")
 	return nil
-}
-
-func reviewedPages(cmd *cobra.Command, site bool) ([]chartOutput, error) {
-	chartDepth, chartMax = reviewDepth, reviewMax
-	first, err := chartNow(cmd, false)
-	if err != nil {
-		return nil, err
-	}
-	pages := []chartOutput{first}
-	if site {
-		more, err := crawl(cmd, first)
-		if err != nil {
-			return nil, err
-		}
-		pages = append(pages, more...)
-	}
-	return pages, nil
 }
 
 func readBugs(pageDir string, c chart) ([]bug, error) {
@@ -424,6 +449,11 @@ func readBugs(pageDir string, c chart) ([]bug, error) {
 func init() {
 	reviewSiteCmd.Flags().IntVar(&reviewDepth, "depth", 2, "how many links deep the walk goes")
 	reviewSiteCmd.Flags().IntVar(&reviewMax, "max", 30, "the most pages the walk visits")
+	reviewSiteCmd.Flags().IntVar(&reviewParallel, "parallel", defaultParallel, "how many pages are tested at once, each in its own tab of the one browser; 1 with --write or --post unless given")
+	reviewSiteCmd.Flags().StringVar(&reviewRepo, "repo", "", "also read the routes of this repository's file router (src/pages, pages, web/src/pages, app/pages or src/routes) and test their union with the walk")
+	reviewSiteCmd.Flags().BoolVar(&reviewStored, "stored", false, "read the route list the last discovery stored in <store>/<host>/"+routesFileName+" instead of walking the site again")
+	reviewPageCmd.Flags().BoolVar(&reviewWorker, "worker", false, "one page of a site run: read the stored route list, write no shared files")
+	_ = reviewPageCmd.Flags().MarkHidden("worker")
 	for _, sub := range []*cobra.Command{reviewPageCmd, reviewSiteCmd} {
 		sub.Flags().BoolVar(&reviewGif, "gif", false, "record each reproduction as a gif instead of a screenshot")
 		sub.Flags().BoolVar(&reviewDesign, "design", false, "capture the element of each bug: a clipped image and its computed tokens")

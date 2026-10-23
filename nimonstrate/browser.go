@@ -118,6 +118,9 @@ func launchExecutable(ctx context.Context, executable string, profile string, he
 		return nil, err
 	}
 	_ = os.Remove(filepath.Join(dir, "DevToolsActivePort"))
+	for _, restored := range []string{"Sessions", "Current Session", "Current Tabs", "Last Session", "Last Tabs"} {
+		_ = os.RemoveAll(filepath.Join(dir, "Default", restored))
+	}
 
 	args := []string{
 		"--user-data-dir=" + dir,

@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -252,7 +253,7 @@ func runOwn(args ...string) (string, error) {
 		return "", err
 	}
 	argv := append(append([]string{}, args...), "--no-banner", "--no-color")
-	if sessionFlag != "" {
+	if sessionFlag != "" && !slices.Contains(args, "--session") {
 		argv = append(argv, "--session", sessionFlag)
 	}
 	cmd := exec.Command(executable, argv...)
