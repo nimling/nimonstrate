@@ -146,15 +146,19 @@ func writeBugs(dir string, c chart, bugs []bug, shot string) ([]bug, error) {
 
 const reviewPrompt = `You are a careful human tester evaluating one web page, in the browser nimon holds. %s Its structural chart is below, a screenshot is at %s, which you Read first, and the feature files under %s describe what the page is meant to do; read them.
 
-Bug files already exist under %s, one per defect found mechanically: console errors, failed requests, controls without a name, images without alt text, unlabelled fields, sideways scrolling, missing title or language. Each is a markdown file with yaml frontmatter: bug, severity (low, medium or high), kind (visual, functional, a11y, performance, content, console or network), route, url, where, a list of nimon targets, and evidence, a png path, then the sections Steps, Expected and Actual.
+Bug files already exist under %s, one per defect found mechanically: console errors, failed requests, controls without a name, images without alt text, unlabelled fields, sideways scrolling, missing title or language. Each is a markdown file with yaml frontmatter: bug, severity (low, medium or high), kind (visual, design, functional, a11y, performance, content, console or network), route, url, where, a list of nimon targets, and evidence, a png path, then the sections Steps, Expected and Actual.
 
 Do this, with Read, Edit and nimon only, writing only inside the bugs folder:
 1. Test the page as a person would: ` + "`nimon look`" + `, open every menu, tab, panel and dialog with ` + "`nimon run`" + `, hover with ` + "`nimon move`" + `, resize nothing, and watch ` + "`nimon inspect console`" + ` and ` + "`nimon inspect network`" + ` after each action. Compare what you see with the feature files and the screenshot.
 2. For every defect you find, whether visual, functional, text, a11y or a broken state, write a bug file in the same shape, with steps a person can repeat, the control names as labelled, what was expected and what happened. Evidence: %s
-3. Open each mechanical bug file, confirm it on the page, and sharpen its steps, expected and actual; delete nothing, but set severity low and add a line "Not reproducible: <why>" to Actual when you cannot see it.
-4. Write nothing speculative. Return to the route with ` + "`nimon go <url>`" + ` before you finish, and say nothing when done.
+%s
+4. File a bug of kind content for text or data that is not real: lorem ipsum or placeholder copy, an untranslated key such as home.title, undefined, null or NaN on screen, two languages mixed in one view, dates, names, counts or claims that contradict each other or the rest of the page, and anything that reads as invented rather than drawn from the product.
+5. Open each mechanical bug file, confirm it on the page, and sharpen its steps, expected and actual; delete nothing, but set severity low and add a line "Not reproducible: <why>" to Actual when you cannot see it.
+6. Write nothing speculative. Return to the route with ` + "`nimon go <url>`" + ` before you finish, and say nothing when done.
 
 %s`
+
+const reviewDesignCheck = "3. Judge the design against %s: every colour, font, radius, shadow and spacing step comes from that system, and a component looks and behaves as its siblings do on the other pages. File a bug of kind design for a value off the system, a foreign font, uneven spacing or alignment, a component that differs from its siblings, regions that overlap, clip, collapse or break the layout, text that overflows its box, body text under 4.5:1 contrast, browser default focus rings, scrollbars or selection on a themed page, and these anti-patterns: same size icon and heading cards as the page structure, nested cards, the hero metric template, an eyebrow label above a heading, gradient text, glass or blur as decoration, a coloured border down one side of a card, list item or alert, hard offset shadows, emoji or unicode glyphs standing in for icons, and monospace as a costume."
 
 const (
 	evidenceShot = "run `nimon shot <file>` into the bugs folder right after the defect shows, and put that path in the evidence key."
@@ -250,6 +254,7 @@ func review(cmd *cobra.Command, args []string, site bool) error {
 	if err != nil {
 		return err
 	}
+	designCheck := strings.Replace(reviewDesignCheck, "%s", designSource(ProjectRoot()), 1)
 	var index strings.Builder
 	index.WriteString("# Evaluation\n\n")
 	total := 0
@@ -306,7 +311,7 @@ func review(cmd *cobra.Command, args []string, site bool) error {
 			guard = postGuard(filepath.Join(networkDir, routeSlug(entry.Chart.Route)))
 		}
 		prompt := reviewPrompt
-		for _, value := range []string{guard, shot, filepath.Join(featuresRoot, routeSlug(entry.Chart.Route)), pageDir, evidence, model.trim(entry.Chart).markdown() + changeNote(model.learn(entry.Chart))} {
+		for _, value := range []string{guard, shot, filepath.Join(featuresRoot, routeSlug(entry.Chart.Route)), pageDir, evidence, designCheck, model.trim(entry.Chart).markdown() + changeNote(model.learn(entry.Chart))} {
 			prompt = strings.Replace(prompt, "%s", value, 1)
 		}
 		if _, err := runClaudePrint(cmd, prompt, []string{"Read", "Edit(" + pageDir + "/**)", "Bash(mv " + pageDir + "/*)", "Bash(nimon:*)"}, false); err != nil {
@@ -434,4 +439,16 @@ func init() {
 
 func postGuard(dir string) string {
 	return "The session is in post mode: fill every form with realistic values and submit it, and try one wrong value to see the validation; anything that deletes, pays or signs out is refused, never try to lift it. Each submit waits for the page to answer and writes a post record, with what was sent and received and how the page answered, under " + dir + "; Read each one after a submit and write a bug when a request failed, the answer is wrong, or the page did not tell the person what happened."
+}
+
+func designSource(root string) string {
+	design := filepath.Join(root, "DESIGN.md")
+	if root == "" || !fileExists(design) {
+		return "the rest of the site and the measured design in the chart"
+	}
+	source := "the design system in " + design + ", which you Read first"
+	if product := filepath.Join(root, "PRODUCT.md"); fileExists(product) {
+		source += ", with " + product + " as the product it serves"
+	}
+	return source
 }

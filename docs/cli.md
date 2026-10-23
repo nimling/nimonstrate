@@ -31,7 +31,7 @@ nimon
   chart page|site|describe [route|url]                           the page as text; site walks the links; describe adds prose by the claude cli
   explore page|site|list|scan [route|url] [--out --global]            one markdown file per feature with frontmatter, a how to, described by the claude cli in read mode
   features list|show|export [route|url]                          the feature files on record, per page or all, as one document with export
-  review page|site [route|url] [--gif --no-shot --write|--post]  tester mode: features plus one bug file per defect with evidence, and evaluation.md; --post fills and submits every form
+  review page|site [route|url] [--gif --no-shot --write|--post]  tester mode: features plus one bug file per defect with evidence, design judged against DESIGN.md, and evaluation.md; --post fills and submits every form
   bugs list|show|export [route|url]                              the bug files on record, severity first
   collect page|site [route|url]                                  tables, definition lists and repeated components as markdown with where each came from
   data list|show|export [route|url]                              the collections on record
