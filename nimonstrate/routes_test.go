@@ -4,7 +4,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
+
+	"github.com/nimling/nimbody/cli"
 )
 
 func TestRepoRoutes(t *testing.T) {
@@ -108,5 +111,72 @@ func TestRouteListChange(t *testing.T) {
 	}
 	if _, err := readRoutes(false, "https://other.test/"); err == nil {
 		t.Fatal("a host with no stored list is not refused")
+	}
+}
+
+func TestSignedOut(t *testing.T) {
+	page := func(address string, password bool) chart {
+		c := chart{URL: address}
+		if password {
+			c.Regions = []chartRegion{{Role: "main", Forms: []chartForm{{Fields: []chartField{{Label: "Email", Type: "email"}, {Label: "Password", Type: "password"}}}}}}
+		}
+		return c
+	}
+	cases := []struct {
+		requested string
+		landed    chart
+		out       bool
+	}{
+		{"https://app.test/time", page("https://app.test/time", false), false},
+		{"https://app.test/", page("https://app.test/home", false), false},
+		{"https://app.test/time", page("https://auth.test/login/oauth/authorize?client_id=x", false), true},
+		{"https://app.test/time", page("https://login.microsoftonline.com/common/oauth2/v2.0/authorize", false), true},
+		{"https://app.test/time", page("https://app.test/login", false), true},
+		{"https://app.test/time", page("https://app.test/welcome", true), true},
+		{"https://app.test/login", page("https://app.test/login", true), false},
+		{"https://app.test/settings/password", page("https://app.test/settings/password", true), false},
+		{"/time", page("https://auth.test/login", false), false},
+	}
+	for _, tc := range cases {
+		err := signedOut(tc.requested, tc.landed)
+		if (err != nil) != tc.out {
+			t.Fatalf("%s landing on %s: %v, want signed out %v", tc.requested, tc.landed.URL, err, tc.out)
+		}
+		if err != nil && (cli.ExitCode(err) != cli.ExitUnauthenticated || !strings.Contains(err.Error(), tc.requested)) {
+			t.Fatalf("the error does not exit %d naming the page: %v", cli.ExitUnauthenticated, err)
+		}
+	}
+}
+
+func TestRouteSlug(t *testing.T) {
+	cases := map[string]string{
+		"/":                       "home",
+		"/time":                   "time",
+		"/mock-exam?tab=requests": "mock-exam-tab-requests",
+		"/hr/cases":               "hr-cases",
+	}
+	for route, want := range cases {
+		if got := routeSlug(route); got != want {
+			t.Fatalf("routeSlug(%q) = %q, want %q", route, got, want)
+		}
+	}
+	authorize := "/login/oauth/authorize?client_id=nimployer&redirect_uri=https%3A%2F%2Fnimployer.tst.dugr.no%2Fcallback&response_type=code&scope=openid+profile+email&state="
+	long := routeSlug(authorize + strings.Repeat("a", 300))
+	other := routeSlug(authorize + strings.Repeat("b", 300))
+	deep := routeSlug("/" + strings.Repeat("segment/", 60))
+	for _, slug := range []string{long, other, deep} {
+		if len(slug) > slugLimit || !strings.HasPrefix(slug, "login-oauth-authorize") && slug != deep {
+			t.Fatalf("slug %q is %d long, over %d or without its path", slug, len(slug), slugLimit)
+		}
+	}
+	if long == other {
+		t.Fatalf("two long routes share the slug %q", long)
+	}
+	if routeSlug("/a?"+strings.Repeat("x", 200)) == routeSlug("/a?"+strings.Repeat("y", 200)) {
+		t.Fatal("two long queries on one path share a slug")
+	}
+	dir := filepath.Join(t.TempDir(), long, other)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("the slug is not a usable folder name: %v", err)
 	}
 }

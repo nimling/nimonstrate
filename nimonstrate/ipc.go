@@ -2,8 +2,6 @@ package nimonstrate
 
 import (
 	"bufio"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"net"
 	"os"
@@ -38,8 +36,7 @@ func sessionName() string {
 	if root == "" {
 		root, _ = os.Getwd()
 	}
-	sum := sha256.Sum256([]byte(root))
-	return filepath.Base(root) + "-" + hex.EncodeToString(sum[:])[:8]
+	return filepath.Base(root) + "-" + shortHash(root)
 }
 
 func runDir() (string, error) {

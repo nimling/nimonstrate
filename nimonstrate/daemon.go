@@ -21,6 +21,7 @@ var (
 	openScale    string
 	openOwner    int
 	openIdle     string
+	openTabOf    string
 )
 
 type serveOptions struct {
@@ -279,11 +280,21 @@ var openCmd = &cobra.Command{
 			options := serveOptions{Session: session, Profile: openProfile, Headless: openHeadless, Width: width, Height: height, Scale: scale, Owner: openOwner, Idle: openIdle}
 			entries := readRegistry()
 			for _, entry := range entries {
-				if entry.State == stateDead && entry.Profile == openProfile {
+				if entry.State == stateDead && entry.Profile == openProfile && openTabOf == "" {
 					reap(entry)
 				}
 			}
-			if host, found := hostBrowser(entries, openProfile, alive); found {
+			if openTabOf != "" {
+				host, found := registered(openTabOf)
+				if !found || host.State == stateDead || host.WS == "" || !alive(host.BrowserPID) {
+					return cli.Refused("the session "+openTabOf+" holds no browser to open a tab in", "open it again, then rerun")
+				}
+				options.Profile = host.Profile
+				options.Attach, options.Browser, options.BrowserPID, options.Shared = host.WS, host.Browser, host.BrowserPID, host.Session
+				if host.Shared != "" {
+					options.Shared = host.Shared
+				}
+			} else if host, found := hostBrowser(entries, openProfile, alive); found {
 				options.Attach, options.Browser, options.BrowserPID, options.Shared = host.WS, host.Browser, host.BrowserPID, host.Session
 				if host.Shared != "" {
 					options.Shared = host.Shared
@@ -358,6 +369,8 @@ func init() {
 	openCmd.Flags().StringVar(&openScale, "scale", "", "the device scale factor, NIMON_BROWSER_SCALE")
 	openCmd.Flags().IntVar(&openOwner, "owner", 0, "close the session when the process with this pid exits")
 	openCmd.Flags().StringVar(&openIdle, "idle", "", "close the session after this long with no command, 0 never, NIMON_IDLE")
+	openCmd.Flags().StringVar(&openTabOf, "tab-of", "", "open a tab in the browser this session holds, sharing its profile and cookies, and never launch one")
+	_ = openCmd.Flags().MarkHidden("tab-of")
 	closeCmd.Flags().BoolVar(&closeEvery, "all", false, "close every session on this machine and every browser nimon launched that no session holds")
 	closeCmd.Flags().BoolVar(&closeStale, "stale", false, "close the sessions whose daemon, owner or browser is gone or that sat idle past their timeout, and stray browsers")
 	openCmd.PreRun = func(cmd *cobra.Command, args []string) {

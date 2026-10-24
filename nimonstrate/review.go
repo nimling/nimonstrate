@@ -79,11 +79,33 @@ func mechanicalBugs(c chart, console []logLine, requests []logLine, a11y []a11yR
 		}
 		out = append(out, bug{Bug: "Request failed: " + clip(detail), Severity: "medium", Kind: "network", Route: c.Route, URL: c.URL, Steps: append(open(c.Route), "Watch the network requests."), Expected: "Every request the page makes succeeds.", Actual: detail})
 	}
+	var roles []string
+	unnamed := map[string][]a11yRow{}
 	for _, row := range a11y {
 		if row.Named {
 			continue
 		}
-		out = append(out, bug{Bug: "A " + row.Role + " without an accessible name", Severity: "low", Kind: "a11y", Route: c.Route, URL: c.URL, Where: []string{"@" + ftoa(row.Box.X+row.Box.W/2) + "," + ftoa(row.Box.Y+row.Box.H/2)}, Steps: append(open(c.Route), "Read the control with a screen reader, or hover it."), Expected: "Every interactive control carries a name a screen reader can say.", Actual: "The " + row.Role + " at " + ftoa(row.Box.X) + "," + ftoa(row.Box.Y) + " has no name."})
+		if unnamed[row.Role] == nil {
+			roles = append(roles, row.Role)
+		}
+		unnamed[row.Role] = append(unnamed[row.Role], row)
+	}
+	for _, role := range roles {
+		rows := unnamed[role]
+		var where, at []string
+		for _, row := range rows {
+			if len(where) < unnamedShown {
+				where = append(where, "@"+ftoa(row.Box.X+row.Box.W/2)+","+ftoa(row.Box.Y+row.Box.H/2))
+				at = append(at, ftoa(row.Box.X)+","+ftoa(row.Box.Y))
+			}
+		}
+		title := "A " + role + " without an accessible name"
+		actual := "The " + role + " at " + at[0] + " has no name."
+		if len(rows) > 1 {
+			title = strconv.Itoa(len(rows)) + " " + role + " controls without an accessible name"
+			actual = strconv.Itoa(len(rows)) + " " + role + " controls have no name, among them those at " + strings.Join(at, "; ") + "."
+		}
+		out = append(out, bug{Bug: title, Severity: "low", Kind: "a11y", Route: c.Route, URL: c.URL, Where: where, Steps: append(open(c.Route), "Read the controls with a screen reader, or hover them."), Expected: "Every interactive control carries a name a screen reader can say.", Actual: actual})
 	}
 	unnamedImages := 0
 	for _, image := range c.Images {
@@ -118,12 +140,102 @@ func mechanicalBugs(c chart, console []logLine, requests []logLine, a11y []a11yR
 	return out
 }
 
+const (
+	bugsPerPage  = 40
+	unnamedShown = 10
+	moreBugsSlug = "more-bugs"
+)
+
+func limitBugs(bugs []bug) ([]bug, []bug, map[string]int) {
+	rank := map[string]int{"high": 0, "medium": 1, "low": 2}
+	more := map[string]int{}
+	var kept, dropped, candidates []bug
+	for _, b := range bugs {
+		if b.File != "" && strings.TrimSuffix(filepath.Base(b.File), ".md") == moreBugsSlug {
+			for _, part := range strings.Split(strings.TrimPrefix(b.Actual, "Not filed: "), ", ") {
+				count, kind, _ := strings.Cut(strings.TrimSuffix(part, "."), " ")
+				if n, err := strconv.Atoi(count); err == nil && kind != "" {
+					more[kind] += n
+				}
+			}
+			dropped = append(dropped, b)
+			continue
+		}
+		candidates = append(candidates, b)
+	}
+	sort.SliceStable(candidates, func(i, j int) bool { return rank[candidates[i].Severity] < rank[candidates[j].Severity] })
+	seen := map[string]bool{}
+	for _, b := range candidates {
+		key := strings.ToLower(strings.TrimSpace(b.Bug)) + "\x00" + b.Kind + "\x00" + strings.Join(b.Where, "\x00")
+		switch {
+		case seen[key]:
+			dropped = append(dropped, b)
+		case len(kept) == bugsPerPage:
+			dropped = append(dropped, b)
+			more[b.Kind]++
+		default:
+			seen[key] = true
+			kept = append(kept, b)
+		}
+	}
+	return kept, dropped, more
+}
+
+func pruneBugs(pageDir string, c chart, since time.Time) error {
+	bugs, err := readBugs(pageDir, c)
+	if err != nil {
+		return err
+	}
+	var fresh []bug
+	for _, b := range bugs {
+		if info, err := os.Stat(b.File); err == nil && !info.ModTime().Before(since) {
+			fresh = append(fresh, b)
+		}
+	}
+	_, dropped, more := limitBugs(fresh)
+	for _, b := range dropped {
+		if err := os.Remove(b.File); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	if len(more) == 0 {
+		return nil
+	}
+	summary := moreBugs(c, more)
+	summary.File = filepath.Join(pageDir, moreBugsSlug+".md")
+	return os.WriteFile(summary.File, []byte(summary.markdown()), 0o644)
+}
+
+func moreBugs(c chart, more map[string]int) bug {
+	total := 0
+	var kinds []string
+	for kind, count := range more {
+		total += count
+		kinds = append(kinds, kind)
+	}
+	sort.Slice(kinds, func(i, j int) bool {
+		if more[kinds[i]] != more[kinds[j]] {
+			return more[kinds[i]] > more[kinds[j]]
+		}
+		return kinds[i] < kinds[j]
+	})
+	var parts []string
+	for _, kind := range kinds {
+		parts = append(parts, strconv.Itoa(more[kind])+" "+kind)
+	}
+	return bug{Title: c.Title, Bug: strconv.Itoa(total) + " more bugs on this page were not filed", Severity: "low", Kind: kinds[0], Route: c.Route, URL: c.URL, Steps: []string{"Open " + c.Route + ".", "Fix the bugs filed for this page, then review it again."}, Expected: "At most " + strconv.Itoa(bugsPerPage) + " bugs are filed per page, the most severe first.", Actual: "Not filed: " + strings.Join(parts, ", ") + "."}
+}
+
 func writeBugs(dir string, c chart, bugs []bug, shot string) ([]bug, error) {
 	pageDir := filepath.Join(dir, routeSlug(c.Route))
 	if err := os.MkdirAll(pageDir, 0o755); err != nil {
 		return nil, err
 	}
-	used := map[string]int{}
+	bugs, _, more := limitBugs(bugs)
+	if len(more) > 0 {
+		bugs = append(bugs, moreBugs(c, more))
+	}
+	used := map[string]int{moreBugsSlug: 1}
 	for index := range bugs {
 		bugs[index].Title = c.Title
 		slug := slugify(bugs[index].Bug)
@@ -133,6 +245,9 @@ func writeBugs(dir string, c chart, bugs []bug, shot string) ([]bug, error) {
 		used[slug]++
 		if used[slug] > 1 {
 			slug += "-" + strconv.Itoa(used[slug])
+		}
+		if len(more) > 0 && index == len(bugs)-1 {
+			slug = moreBugsSlug
 		}
 		bugs[index].File = filepath.Join(pageDir, slug+".md")
 		if shot != "" && bugs[index].Evidence == "" {
@@ -268,6 +383,16 @@ func review(cmd *cobra.Command, args []string, site bool) error {
 	defer done()
 	if err != nil {
 		return err
+	}
+	if len(args) == 1 {
+		target, _ := resolveRoute(args[0])
+		landed, err := chartNow(cmd, false)
+		if err != nil {
+			return err
+		}
+		if err := signedOut(target, landed.Chart); err != nil {
+			return err
+		}
 	}
 	if site {
 		exploreStage = "review"
@@ -478,6 +603,14 @@ func reviewPage(cmd *cobra.Command, dir string, featuresRoot string, model *site
 	if err := call("status", nil, nil); err != nil {
 		return chartOutput{}, &cli.Error{Code: cli.ExitFailure, Message: "the browser session was lost while " + entry.Chart.Route + " was tested; its bugs are partial: " + err.Error()}
 	}
+	if err := pruneBugs(pageDir, entry.Chart, started); err != nil {
+		return chartOutput{}, err
+	}
+	if after, err := chartNow(cmd, false); err == nil {
+		if err := signedOut(entry.Chart.URL, after.Chart); err != nil {
+			return chartOutput{}, err
+		}
+	}
 	bugs, err := readBugs(pageDir, entry.Chart)
 	if err != nil {
 		return chartOutput{}, err
@@ -575,9 +708,20 @@ func readBugs(pageDir string, c chart) ([]bug, error) {
 		}
 		b := bug{File: filepath.Join(pageDir, entry.Name()), Route: c.Route, URL: c.URL, Severity: "low", Kind: "functional"}
 		body := string(raw)
+		if _, actual, found := strings.Cut(body, "\n## Actual\n\n"); found {
+			actual, _, _ = strings.Cut(actual, "\n\n")
+			b.Actual = strings.TrimSpace(actual)
+		}
 		if strings.HasPrefix(body, "---\n") {
 			if end := strings.Index(body[4:], "\n---"); end >= 0 {
 				for _, line := range strings.Split(body[4:4+end], "\n") {
+					if target, listed := strings.CutPrefix(line, "  - "); listed {
+						if unquoted, err := strconv.Unquote(target); err == nil {
+							target = unquoted
+						}
+						b.Where = append(b.Where, target)
+						continue
+					}
 					key, value, found := strings.Cut(line, ":")
 					if !found {
 						continue

@@ -52,6 +52,10 @@ func schedule(ctx context.Context, routes []string, workers int, run func(slot i
 						break
 					}
 					result.Error = err.Error()
+					if cli.ExitCode(err) == cli.ExitUnauthenticated {
+						once.Do(func() { fatal = err; cancel() })
+						break
+					}
 					if result.Attempts >= 2 || ctx.Err() != nil {
 						break
 					}
@@ -106,7 +110,7 @@ func stage(cmd *cobra.Command, kind string, urls []string, parallel int) ([]page
 	}
 	slots := []string{sessionName()}
 	tabArgs := func(name string) []string {
-		return []string{"open", "--session", name, "--profile", main.Profile, "--viewport", strconv.Itoa(main.Width) + "x" + strconv.Itoa(main.Height), "--scale", strconv.FormatFloat(main.Scale, 'f', -1, 64), "--headless=" + strconv.FormatBool(main.Headless), "--owner", strconv.Itoa(os.Getpid())}
+		return []string{"open", "--session", name, "--tab-of", sessionName(), "--viewport", strconv.Itoa(main.Width) + "x" + strconv.Itoa(main.Height), "--scale", strconv.FormatFloat(main.Scale, 'f', -1, 64), "--headless=" + strconv.FormatBool(main.Headless), "--owner", strconv.Itoa(os.Getpid())}
 	}
 	defer func() {
 		for _, name := range slots[1:] {
@@ -142,7 +146,11 @@ func stage(cmd *cobra.Command, kind string, urls []string, parallel int) ([]page
 		printing.Unlock()
 		if err != nil {
 			lines := strings.Split(text, "\n")
-			return &cli.Error{Code: cli.ExitFailure, Message: strings.TrimSpace(lines[len(lines)-1])}
+			code := cli.ExitFailure
+			if child.ProcessState != nil && child.ProcessState.ExitCode() == cli.ExitUnauthenticated {
+				code = cli.ExitUnauthenticated
+			}
+			return &cli.Error{Code: code, Message: strings.TrimSpace(lines[len(lines)-1])}
 		}
 		return nil
 	}
@@ -174,7 +182,11 @@ func stageError(results []pageRun, fatal error) error {
 		}
 	}
 	if fatal != nil {
-		return &cli.Error{Code: cli.ExitFailure, Message: fatal.Error() + "; " + strconv.Itoa(len(failed)) + " of " + strconv.Itoa(len(results)) + " pages not done: " + strings.Join(failed, ", ")}
+		code := cli.ExitFailure
+		if cli.ExitCode(fatal) == cli.ExitUnauthenticated {
+			code = cli.ExitUnauthenticated
+		}
+		return &cli.Error{Code: code, Message: fatal.Error() + "; " + strconv.Itoa(len(failed)) + " of " + strconv.Itoa(len(results)) + " pages not done: " + strings.Join(failed, ", ")}
 	}
 	if len(failed) > 0 {
 		return &cli.Error{Code: cli.ExitFailure, Message: strconv.Itoa(len(failed)) + " of " + strconv.Itoa(len(results)) + " pages failed: " + strings.Join(failed, ", ")}

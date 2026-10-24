@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -95,6 +96,37 @@ func (s *Session) discoverRoutes() ([]routeFound, error) {
 		}
 	}
 	return found, nil
+}
+
+var loginPath = regexp.MustCompile(`(?i)(^|/)(login|log-in|signin|sign-in|logon|auth|oauth2?|authorize|sso)(/|$)`)
+
+func signedOut(requested string, c chart) error {
+	want, err := url.Parse(requested)
+	if err != nil || want.Host == "" {
+		return nil
+	}
+	got, err := url.Parse(c.URL)
+	if err != nil || got.Host == "" {
+		return nil
+	}
+	if got.Host != want.Host {
+		return cli.Unauthenticated(requested+" redirected to "+got.Scheme+"://"+got.Host+got.Path+", off the site: the browser is not signed in; sign in again in the browser of the session, then rerun", "")
+	}
+	if strings.TrimSuffix(got.Path, "/") == strings.TrimSuffix(want.Path, "/") {
+		return nil
+	}
+	login := loginPath.MatchString(got.Path)
+	for _, region := range c.Regions {
+		for _, form := range region.Forms {
+			for _, field := range form.Fields {
+				login = login || field.Type == "password"
+			}
+		}
+	}
+	if login {
+		return cli.Unauthenticated(requested+" redirected to the login form at "+got.Path+": the browser is not signed in; sign in again in the browser of the session, then rerun", "")
+	}
+	return nil
 }
 
 func quoteName(name string) string {

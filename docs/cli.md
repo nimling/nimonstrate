@@ -33,8 +33,8 @@ nimon
   explore page|site|list|scan [route|url] [--out --global]            one markdown file per feature with frontmatter, a how to, described by the claude cli in read mode
   explore site|scan [--parallel 3 --repo <dir> --stored]          discovery first into <store>/<host>/routes.json, then the pages in parallel tabs
   features list|show|export [route|url]                          the feature files on record, per page or all, as one document with export
-  review page|site [route|url] [--gif --no-shot --write|--post]  tester mode: features plus one bug file per defect with evidence, design judged against DESIGN.md, and evaluation.md; --post fills and submits every form
-  review site [--parallel 3 --repo <dir> --stored]               discovery first, then N pages at once in tabs of one browser; a lost browser is reopened and the page retried; non zero when a page fails
+  review page|site [route|url] [--gif --no-shot --write|--post]  tester mode: features plus one bug file per defect with evidence, deduplicated and at most 40 per page, design judged against DESIGN.md, and evaluation.md; --post fills and submits every form
+  review site [--parallel 3 --repo <dir> --stored]               discovery first, then N pages at once in tabs of the session's browser; never leaves the start host, exit 4 when a page lands on a login; a lost browser is reopened and the page retried; non zero when a page fails
   review read [route|url] [--prompt --depth 0 --max 10 --out --global]   reader mode: clicks, scrolls and opens sub pages in read mode, judges from its own shots, writes reviews/<route>.md and with --depth reviews/index.md
   bugs list|show|export [route|url]                              the bug files on record, severity first
   collect page|site [route|url]                                  tables, definition lists and repeated components as markdown with where each came from

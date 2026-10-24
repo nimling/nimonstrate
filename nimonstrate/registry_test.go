@@ -101,6 +101,13 @@ func TestRegistryCommands(t *testing.T) {
 	}
 	removeEntry("here")
 
+	if code, _, errOut := runCLI(t, "open", "--session", "here-tab1", "--tab-of", "gone"); code != cli.ExitRefused || !strings.Contains(errOut, "the session gone holds no browser") {
+		t.Fatalf("a tab of a session with no browser exited %d: %s", code, errOut)
+	}
+	if _, found := registered("here-tab1"); found {
+		t.Fatal("a tab with no browser to open in was registered")
+	}
+
 	tools := map[string]map[string]any{}
 	readOnly := map[string]bool{}
 	for _, tool := range cli.Tools(rootCmd, pluginName) {
@@ -122,6 +129,9 @@ func TestRegistryCommands(t *testing.T) {
 		if tools[name]["worker"] != nil {
 			t.Fatalf("the %s tool shows the hidden worker flag", name)
 		}
+	}
+	if tools["open"]["tab-of"] != nil {
+		t.Fatal("the open tool shows the hidden tab-of flag")
 	}
 	if !readOnly["sessions"] {
 		t.Fatal("sessions is not read only")

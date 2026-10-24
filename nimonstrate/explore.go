@@ -1,6 +1,8 @@
 package nimonstrate
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -159,12 +161,30 @@ func yamlString(value string) string {
 	return value
 }
 
+const slugLimit = 80
+
 func routeSlug(route string) string {
-	slug := slugify(route)
+	path, query, _ := strings.Cut(route, "?")
+	slug := slugify(path)
 	if slug == "recording" {
-		return "home"
+		slug = "home"
+	}
+	if query != "" {
+		if tail := slugify(query); len(slug)+1+len(tail) <= slugLimit {
+			slug += "-" + tail
+		} else {
+			slug += "-" + shortHash(query)
+		}
+	}
+	if len(slug) > slugLimit {
+		slug = strings.TrimRight(slug[:slugLimit-9], "-") + "-" + shortHash(route)
 	}
 	return slug
+}
+
+func shortHash(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(sum[:])[:8]
 }
 
 func writeFeatures(dir string, c chart) ([]feature, error) {
@@ -291,6 +311,17 @@ func explore(cmd *cobra.Command, args []string, site bool, describe bool) error 
 	if err := call("status", nil, &status); err != nil {
 		return err
 	}
+	chartDepth, chartMax = exploreDepth, exploreMax
+	first, err := chartNow(cmd, false)
+	if err != nil {
+		return err
+	}
+	if len(args) == 1 {
+		target, _ := resolveRoute(args[0])
+		if err := signedOut(target, first.Chart); err != nil {
+			return err
+		}
+	}
 	dir, err := featuresDir(exploreGlobal, status.URL)
 	if err != nil {
 		return err
@@ -302,11 +333,6 @@ func explore(cmd *cobra.Command, args []string, site bool, describe bool) error 
 		return err
 	}
 	defer func() { _ = call("mode", modeRequest{Mode: status.Mode}, nil) }()
-	chartDepth, chartMax = exploreDepth, exploreMax
-	first, err := chartNow(cmd, false)
-	if err != nil {
-		return err
-	}
 	model, modelPath, err := loadSite(exploreGlobal, status.URL)
 	if err != nil {
 		return err

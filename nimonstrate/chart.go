@@ -280,6 +280,9 @@ func visit(cmd *cobra.Command, main sessionEntry, target string) (chartOutput, b
 		if err == nil {
 			entry, chartErr := chartNow(cmd, false)
 			if chartErr == nil {
+				if err := signedOut(target, entry.Chart); err != nil {
+					return chartOutput{}, false, err
+				}
 				return entry, true, nil
 			}
 			err = chartErr
@@ -394,10 +397,7 @@ var chartSiteCmd = &cobra.Command{
 		var index strings.Builder
 		index.WriteString("# Site chart\n\n")
 		for number, entry := range charts {
-			name := slugify(entry.Chart.Route)
-			if name == "recording" {
-				name = "home"
-			}
+			name := routeSlug(entry.Chart.Route)
 			file := filepath.Join(dir, name+".md")
 			if err := os.WriteFile(file, []byte(entry.Markdown), 0o644); err != nil {
 				return err

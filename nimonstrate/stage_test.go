@@ -7,6 +7,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+
+	"github.com/nimling/nimbody/cli"
 )
 
 func TestSchedule(t *testing.T) {
@@ -96,5 +98,28 @@ func TestScheduleLostSource(t *testing.T) {
 	err := stageError(results, fatal)
 	if err == nil || !strings.Contains(err.Error(), "could not be reopened") || !strings.Contains(err.Error(), "3 of 4 pages not done") {
 		t.Fatalf("the run does not fail with the loss: %v", err)
+	}
+}
+
+func TestScheduleSignedOut(t *testing.T) {
+	routes := []string{"/", "/a", "/b", "/c"}
+	heals := 0
+	run := func(slot int, route string) error {
+		if route == "/a" {
+			return cli.Unauthenticated("https://app.test/a redirected to https://auth.test/login, off the site: the browser is not signed in", "")
+		}
+		return nil
+	}
+	heal := func(slot int) error { heals++; return nil }
+	results, fatal := schedule(context.Background(), routes, 1, run, heal)
+	if fatal == nil || heals != 0 || results[1].Attempts != 1 {
+		t.Fatalf("a signed out page is retried instead of stopping the run: fatal %v, heals %d, %+v", fatal, heals, results[1])
+	}
+	if results[2].Error != "not run" || results[3].Error != "not run" {
+		t.Fatalf("pages after the sign out still ran: %+v", results)
+	}
+	err := stageError(results, fatal)
+	if cli.ExitCode(err) != cli.ExitUnauthenticated || !strings.Contains(err.Error(), "https://app.test/a") {
+		t.Fatalf("the run does not exit %d naming the page: %d %v", cli.ExitUnauthenticated, cli.ExitCode(err), err)
 	}
 }
