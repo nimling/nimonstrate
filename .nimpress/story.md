@@ -1,6 +1,6 @@
 ---
-title: Stories and test files
-description: Processes written in natural language that nimon replays as tests, and markdown test files with fixtures, hooks and parallel workers.
+title: "Stories and test files"
+description: "Processes written in natural language that nimon replays as tests, and markdown test files with fixtures, hooks and parallel workers."
 tags: nimon, stories, tests, playwright, codegen
 order: 3
 gate: samna-developer

@@ -1,6 +1,6 @@
 ---
-title: Landscape
-description: What other browser agent, testing and scraping tools do, and what nimon takes from each.
+title: "Landscape"
+description: "What other browser agent, testing and scraping tools do, and what nimon takes from each."
 tags: nimon, playwright, browser agents, scraping, comparison
 order: 8
 gate: samna-developer

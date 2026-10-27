@@ -1,6 +1,6 @@
 ---
-title: Vite plugin
-description: @nimling/nimonstrate-vite tags Vue and Svelte markup with data-nim attributes, injects the overlay in dev and strips the tags from a build.
+title: "Vite plugin"
+description: "@nimling/nimonstrate-vite tags Vue and Svelte markup with data-nim attributes, injects the overlay in dev and strips the tags from a build."
 tags: nimon, vite, vue, svelte, data-nim, tags
 order: 6
 gate: samna-developer

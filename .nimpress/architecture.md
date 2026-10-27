@@ -1,6 +1,6 @@
 ---
-title: Architecture
-description: How the nimon binary drives the browser, keeps a session daemon, records and composes video, and serves the mcp.
+title: "Architecture"
+description: "How the nimon binary drives the browser, keeps a session daemon, records and composes video, and serves the mcp."
 tags: nimon, architecture, chromedp, cdp, daemon, ffmpeg
 order: 4
 gate: samna-developer

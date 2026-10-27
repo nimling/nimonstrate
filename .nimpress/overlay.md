@@ -1,6 +1,6 @@
 ---
-title: Overlay contract
-description: The TypeScript overlay nimon injects into every page: its api, the target resolver and how clickables are indexed.
+title: "Overlay contract"
+description: "The TypeScript overlay nimon injects into every page: its api, the target resolver and how clickables are indexed."
 tags: nimon, overlay, typescript, targets, resolver
 order: 5
 gate: samna-developer

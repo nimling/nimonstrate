@@ -1,7 +1,7 @@
 ---
 layout: doc
-title: nimon
-description: Drive a real browser through a feature and keep what you find, features, data, design, security and a recording, stored per domain as markdown.
+title: "nimon"
+description: "Drive a real browser through a feature and keep what you find, features, data, design, security and a recording, stored per domain as markdown."
 tags: nimon, nimonstrate, browser, testing, recording, scraping, claude
 order: 1
 lastUpdated: true
