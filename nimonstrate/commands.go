@@ -154,7 +154,13 @@ func init() {
 			return nil, err
 		}
 		s.step("type", request.Target, request.Text)
-		return map[string]string{"typed": request.Text}, s.typeText(request.Target, request.Text, delay, request.Timeout)
+		if err := s.typeText(request.Target, request.Text, delay, request.Timeout); err != nil {
+			return nil, err
+		}
+		if s.secretField(request.Target) {
+			return map[string]any{"typed": redacted, "secret": true}, nil
+		}
+		return map[string]any{"typed": request.Text}, nil
 	}
 	ops["press"] = func(s *Session, payload json.RawMessage) (any, error) {
 		request, err := decode[pressRequest](payload)
@@ -182,7 +188,10 @@ func init() {
 		if err := s.fill(request.Target, request.Value, request.Timeout); err != nil {
 			return nil, err
 		}
-		reply := map[string]string{"filled": request.Value}
+		reply := map[string]any{"filled": request.Value}
+		if s.secretField(request.Target) {
+			reply["filled"], reply["secret"] = redacted, true
+		}
 		if post := s.afterPost(mark, request.Target); post != "" {
 			reply["post"] = post
 		}
@@ -335,6 +344,17 @@ func init() {
 	}
 }
 
+var typedSecret bool
+
+func secretRemote(cmd *cobra.Command, command string, payload any) error {
+	var reply map[string]any
+	if err := call(command, payload, &reply); err != nil {
+		return err
+	}
+	typedSecret = reply["secret"] == true
+	return printValue(cmd.OutOrStdout(), reply)
+}
+
 func remote(command string, payload any) func(cmd *cobra.Command, args []string) error {
 	return func(cmd *cobra.Command, args []string) error {
 		var result any
@@ -458,7 +478,7 @@ var typeCmd = &cobra.Command{
 		if len(args) == 2 {
 			request.Target = args[0]
 		}
-		return remote("type", request)(cmd, args)
+		return secretRemote(cmd, "type", request)
 	},
 }
 
@@ -583,12 +603,12 @@ type checkRequest struct {
 
 var fillCmd = &cobra.Command{
 	Use:     "fill <target> <value>",
-	Short:   "Wait for a field to be editable, clear it and enter the value; at once, or typed with --natural",
+	Short:   "Wait for a field to be editable, clear it and enter the value; at once, or typed key by key at the human pace",
 	Example: "  nimon fill 'label=Email' ada@example.com\n  nimon fill 'placeholder=Search pages' ''",
 	GroupID: groupBrowser,
 	Args:    cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return remote("fill", fillRequest{Target: args[0], Value: args[1], Timeout: Setting("NIMON_TIMEOUT")})(cmd, args)
+		return secretRemote(cmd, "fill", fillRequest{Target: args[0], Value: args[1], Timeout: Setting("NIMON_TIMEOUT")})
 	},
 }
 
@@ -839,7 +859,7 @@ func init() {
 		&cobra.Group{ID: groupRecord, Title: "Recording:"},
 		&cobra.Group{ID: groupProject, Title: "Project:"},
 	)
-	rootCmd.PersistentFlags().BoolVar(&natural, "natural", false, "scrapers and testers keep natural cursor motion and typing instead of instant")
+	rootCmd.PersistentFlags().String("pace", "", "fast: no drawn cursor motion, typing delay or settling, the default; human: the paced motion a recording uses, NIMON_PACE")
 	rootCmd.PersistentFlags().StringVar(&sessionFlag, "session", "", "the session name, defaults to one per repository, NIMON_SESSION")
 	cobra.OnInitialize(func() {
 		if sessionFlag == "" {

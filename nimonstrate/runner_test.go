@@ -16,7 +16,7 @@ import (
 
 const specBody = "---\nstory: Hvergel home\nbase_url: http://localhost:8090\nviewport: 1440x900\nstorage: admin\ntimeout: 10s\nretries: 2\n---\n\n# Hvergel home\n\n## Before all\n\n1. Sign in.\n   ```\n   storage load admin\n   ```\n\n## Before each\n\n```\ngo /\n```\n\n## The header names the page\n\n1. The title reads Home.\n   ```\n   expect 'role=heading[level=2]' exact:Home\n   ```\n\n## The breadcrumb opens the pages\n\n1. Click Pages.\n   ```\n   click 'css=nav >> role=link[name=\"Pages\"]'\n   network wait /api/pages --status 200\n   ```\n2. A row for Home.\n   ```\n   expect 'role=row >> has-text=Home' visible\n   ```\n\n## After each\n\n```\nstorage clear\n```\n"
 
-func writeSpec(t *testing.T) string {
+func writeSpecFile(t *testing.T) string {
 	t.Helper()
 
 	path := filepath.Join(t.TempDir(), "home"+specSuffix)
@@ -27,7 +27,7 @@ func writeSpec(t *testing.T) string {
 }
 
 func TestParseSpecSectionsAndFixtures(t *testing.T) {
-	path := writeSpec(t)
+	path := writeSpecFile(t)
 	sc, err := parseStory(path)
 	if err != nil {
 		t.Fatal(err)
@@ -52,7 +52,7 @@ func TestParseSpecSectionsAndFixtures(t *testing.T) {
 }
 
 func TestExpandAndFilterSpecs(t *testing.T) {
-	path := writeSpec(t)
+	path := writeSpecFile(t)
 	cases, err := expandSpecs([]string{path}, "")
 	if err != nil || len(cases) != 2 || cases[0].ID != "Hvergel home › The header names the page" {
 		t.Fatalf("the cases are wrong: %v %+v", err, cases)

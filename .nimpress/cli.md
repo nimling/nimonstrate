@@ -38,6 +38,8 @@ nimon
   auto "<goal>" [--max-steps --model --record --post]            the claude cli drives the session with the nimon skill; --post in post mode
   tests list [file|dir|story]... [--grep] | tests list --tags [--route --check]   the tests of *.nimon.md files and stories, or the data-nim tags of the page
   tests run [file|dir|story|tag-id]... [--workers --retries --grep --reporter list,junit,json --output --trace on|off|failure --video --headed --update-snapshots]   story.md
+  tests import <playwright spec|dir>... [--out --base-url]   Playwright specs into .nimon.md tests, every line that does not map listed by number
+  history list [--session --project] | show <id> | export <id> --as nimon.md|test|playwright [--file --name]   every step of every session, recorded on its own; export writes a recorded check as a test
   story new <name> [step]... [--start <route> --services a,b] | list [--unresolved] | resolve <name>
            | run <name>... [--strict --mp4 --gif --no-record --every 30m --speed --typing] | check [name...]     story.md
   record start [--name] | stop [--mp4 --gif --no-zoom] | status | list | export <id> --format mp4|gif [--no-zoom]
@@ -66,19 +68,27 @@ nimon
   routes                                                         the urls behind the page's tab bar buttons
   page show [route|url] [--only feature,shared,data,security,bug,review,prep,story,chart,recording] | files [route|url]   everything stored about a page, as one document or a file list
   story start <name> [--codegen --video --gif] | stop [--file --gif] | new | list | resolve | run | check   repeatable flows per host, recorded by doing them; --codegen writes what a person does
-  pace [--instant on|off --speed --typing --settle --hold]   still [--for]   cursor and typing speed, waiting for the page to go still
+  pace [fast|human] [--instant on|off --speed --typing --settle --hold]   still [--for]   fast by default; human while recording; tune the cursor and typing, wait for the page to go still
   site show|learn|diff|selectors [url] [--global; learn: --depth 0 --max 500]   the host model: fingerprints, shared regions, class census, selectors, versions, cached diff
   prep page|site [route|url] [--viewport mobile,tablet,desktop,wide|WxH --a11y --previews=false --global; site: --depth 2 --max 30]   search, share preview, embed, AI, app, accessibility and content readiness, scored, with a preview image per platform and version detection
   mode [read|post|write]                                         read refuses everything that changes state; post fills and submits forms, refuses deletes, payments and sign outs, and writes each submit with what was sent and received
   pr prepare <n|sha|from..to>                                    context.md, surface.md, diff.patch and proposed stories under .nimon/pr/<key>/
   config get | list | set [--to <name>|--local] key=value... | use <name> | init [name] | local on|off | path
   plugin install [--project]|desktop|status   skill get [file]|install [--project]   mcp   completion   version   help
-  global: --session --base-url --timeout --natural --config --env --global --plan --yes --no-color --no-banner --verbose
+  global: --session --base-url --timeout --pace fast|human --config --env --global --plan --yes --no-color --no-banner --verbose
 ```
 
 `help` with no arguments prints the embedded skill as the manual, as `nimp help` does.
 
 Every command that prints data takes the shared `cli.Output` flags of `github.com/nimling/nimbody/cli`: `--json`, `--raw`, `--plain`, `--fields a,b.c`, `--sort <field>[:desc]`, `--jq <expr>`, `--template <go template>|@file`, and on a list `--limit <n>` and `--cursor <offset>`; a truncated list ends with a line on stderr naming the next `--cursor`. A table on a terminal, json in a pipe and under mcp. Exit codes: 0 ok, 1 failed, 2 rejected or usage, 3 refused, 4 not authenticated, 130 interrupted.
+
+## Pace
+
+Every command runs at the fast pace unless asked: the drawn cursor jumps, text lands at once, and an action waits only for its target to be actionable, no settling and no hold. `record start`, and with it `story run` and `story start --video`, switches the session to the human pace, the moving cursor, typing key by key, settling and holding on each result, and back to fast at `record stop`. `--pace human`, `NIMON_PACE=human` or `pace human` asks for it without a recording; `tests run` always runs fast.
+
+## History
+
+Every command a session runs, through the cli or the mcp, by an agent or a person, is appended to `<store>/history/<date>/<session>.jsonl`: when, the session, the project, the command with its arguments, whether it passed, its exit code and how long it took. A value typed into a password field, or a field named like password, secret, token or pin, is stored as `<secret>`. Tooling, `history` itself and the batch `run` are left out, since `run` records each of its lines. `history list` shows the sessions newest first, `history show <id>` their steps, and `history export <id>` writes the passing steps that act or assert as a test: `--as nimon.md`, `--as test` for a Playwright style `.nimon.ts`, or `--as playwright` for a `.spec.ts`; skipped and unmapped steps are listed. `NIMON_HISTORY_DAYS`, 30 by default, is how long a project keeps it.
 
 ## Target grammar
 
@@ -137,10 +147,12 @@ Keys:
 | `NIMON_BURST_EMOJI` | the emoji an emoji burst picks from; default `🎉✨⭐💥🚀` |
 | `NIMON_KEYS_SHOW` | `true` |
 | `NIMON_KEYS_POSITION` | `bottom`; `top` or `bottom` |
-| `NIMON_TYPING_DELAY` | `40ms`, `pace --typing` |
+| `NIMON_PACE` | `fast`; no drawn cursor motion, typing delay, settling or hold; `human` paces like a recording, `--pace`, `pace human` |
+| `NIMON_HISTORY_DAYS` | `30`; how many days of `history` a project keeps |
+| `NIMON_TYPING_DELAY` | `40ms` at the human pace, `pace --typing` |
 | `NIMON_TIMEOUT` | `5s`; how long an action waits for its target and an expect for its assertion, `--timeout` |
 | `NIMON_IDLE` | `30m`; a session with no command this long closes, `open --idle` |
-| `NIMON_SETTLE` | `4s`; the longest an action waits for the page to go still, `pace --settle`, `still --for` |
+| `NIMON_SETTLE` | `4s` at the human pace, 0 at the fast one; the longest an action waits for the page to go still, `pace --settle`, `still --for` |
 | `NIMON_RECORD_HOLD` | `400ms`; how long a recording holds on each settled result, `pace --hold` |
 | `NIMON_UPDATE_SNAPSHOTS` | `false`; write `expect ... screenshot:` baselines instead of comparing, `tests run --update-snapshots` |
 | `NIMON_FOCUS_DIM` | `0.6` |

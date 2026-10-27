@@ -47,6 +47,7 @@ type serveOptions struct {
 	Isolated   bool     `json:"isolated,omitempty"`
 	Focus      bool     `json:"focus,omitempty"`
 	NewTab     bool     `json:"new_tab,omitempty"`
+	Pace       string   `json:"pace,omitempty"`
 	Resume     string   `json:"resume,omitempty"`
 	Taken      []string `json:"taken,omitempty"`
 	TakenURLs  []string `json:"taken_urls,omitempty"`
@@ -300,7 +301,7 @@ var openCmd = &cobra.Command{
 			if _, err := parseDuration(openIdle, 0); err != nil {
 				return err
 			}
-			options := serveOptions{Session: session, Profile: openProfile, Headless: openHeadless, Width: width, Height: height, Scale: scale, Owner: openOwner, Idle: openIdle, Isolated: openIsolated, Focus: openFocus, NewTab: openNewTab}
+			options := serveOptions{Session: session, Profile: openProfile, Headless: openHeadless, Width: width, Height: height, Scale: scale, Owner: openOwner, Idle: openIdle, Isolated: openIsolated, Focus: openFocus, NewTab: openNewTab, Pace: Setting("NIMON_PACE")}
 			if previous, found := registered(session); found && previous.State == stateDead {
 				options.Resume = previous.Tab
 			}

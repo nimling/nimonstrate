@@ -7,16 +7,16 @@ gate: samna-developer
 ---
 The test writing surface, what a spec file is to Playwright. A story is a process written in natural language, with the commands that carry it out kept under each step, so one file is both the process a person reads and the test the binary replays. A test file is the same markdown with more than one test in it, hooks and fixtures.
 
-## Why markdown and not `*.nimon.ts` or yaml
+## Why markdown first
 
-1. nimon is one Go binary with no Node runtime. A `.ts` spec would need one to run, and would be a second grammar beside the cli lines every other surface already speaks.
+1. nimon is one Go binary with no Node runtime, so it never runs a `.ts` spec as code. The Playwright style `*.nimon.ts` below is read by nimon, not executed, and covers a small surface; markdown is the full one.
 2. The fenced lines are the cli grammar, the lines `run` takes, an agent writes and `story start` journals. A test file adds nothing to learn and every line in it can be tried alone in a terminal.
 3. Markdown keeps the prose: the test is also the documentation of the process, which a yaml spec loses and which is the point of a story.
 4. Stories already parse this shape. A test file is a story with `##` sections, so `story run` replays one as a demo and `tests run` runs the same file as tests; there is one format and one parser.
 
 ## File
 
-A test file is `<name>.nimon.md` anywhere in the project. A story is `<store>/<host>/stories/<name>.md`. Both are found by `tests list` and `tests run`.
+A test file is `<name>.nimon.md`, or `<name>.nimon.ts` in the Playwright style, anywhere in the project. A story is `<store>/<host>/stories/<name>.md`. All are found by `tests list` and `tests run`.
 
 ````
 ---
@@ -64,6 +64,37 @@ expect page js:"document.documentElement.scrollWidth <= innerWidth"
 4. A step with no fenced block is unresolved. `story run` refuses it with `--strict`; without it the run stops there and prints the step, so the agent resolves it.
 5. A step may delegate to a tagged test, `tests run checkout/coupon`, when the project carries the Vite plugin. Tags are the form embedded in a project, test files the form that also works standalone against any url.
 
+## The Playwright style
+
+```ts
+import { test, expect } from '@playwright/test'
+
+test.use({ baseURL: 'http://localhost:8090' })
+
+test.describe('Hvergel home', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto('/')
+  })
+
+  test('the breadcrumb opens the pages list', async ({ page }) => {
+    const crumb = page.locator('nav[aria-label=breadcrumb]').getByRole('link', { name: 'Pages' })
+    await crumb.click()
+    await expect(page).toHaveURL(/\/pages$/)
+    await expect(page.getByRole('row').filter({ hasText: 'Hvergel' })).toBeVisible()
+  })
+})
+```
+
+A `<name>.nimon.ts` file is read line by line into the same tests a `.nimon.md` holds, so it runs on the same runner, auto waiting and expect engine; nimon never needs Playwright. What it reads:
+
+1. `test(name, async ({ page }) => {...})`, `test.describe`, `test.skip`, `test.beforeEach`, `test.afterEach`, `test.beforeAll`, `test.afterAll` and `test.use({ baseURL })`; imports are ignored.
+2. Locators: `page.getByRole(role, { name, exact, level })`, `getByText`, `getByLabel`, `getByPlaceholder`, `getByTestId`, `getByAltText`, `getByTitle`, `locator(css or xpath)`, chained, with `first()`, `last()`, `nth(i)` and `filter({ hasText, hasNotText, has, hasNot, visible })`, and `const name = <locator>`.
+3. Actions: `click()`, `click({ button: 'right' })`, `dblclick`, `hover`, `fill`, `clear`, `type`, `pressSequentially`, `press`, `check`, `uncheck`, `selectOption`, `setInputFiles`, `waitFor`; `page.goto`, `page.keyboard.press|type`, `page.setViewportSize`, `page.waitForURL`, `page.waitForLoadState`, `page.waitForTimeout`.
+4. Assertions, retried: `expect(locator)` with `.not` and `toBeVisible`, `toBeHidden`, `toBeEnabled`, `toBeDisabled`, `toBeEditable`, `toBeChecked`, `toBeFocused`, `toBeAttached`, `toHaveText`, `toContainText`, `toHaveValue`, `toHaveCount`, `toHaveAttribute`, `toHaveClass`, `toHaveCSS`, `toHaveScreenshot`, with `{ timeout }`; `expect(page)` with `toHaveURL` and `toHaveTitle`; `expect(await page.evaluate(() => ...)).toBeTruthy()`.
+5. Anything else, a helper function, a loop, a value read into a variable, a mouse move, a template string with `${}`, is not guessed: the run refuses the file naming every such line, and `tests import` keeps them as a list in the imported file.
+
+`tests import <spec|dir>... [--out <dir> --base-url <url>]` converts Playwright specs into `.nimon.md` files, the cleaner form to keep, and prints per file the tests it wrote and every line that did not map. `history export <id> --as test` writes the same style from a recorded session, `--as playwright` a `.spec.ts` Playwright runs too, and `--as nimon.md` markdown, so a check an agent did is exported rather than written by hand.
+
 ## Running
 
 ```
@@ -72,7 +103,7 @@ tests run [file|dir|story|tag-id]... [--workers N --retries N --grep <re> --repo
 story run <name>... [--strict --mp4 --gif --no-record --every <interval> --speed --typing]
 ```
 
-6. `tests run` with no argument runs every `*.nimon.md` in the project and every story. Each worker is a private context, its own cookies and storage, in the one browser running on the profile, which is launched headless when none runs (`--headed` launches it with a window); `--workers` is half the cpus by default. Before every test the worker clears cookies and the storage of every origin it visited, removes mocked routes, opens a blank page, sets the viewport and loads the `storage` state; `## Before all` runs once per worker and file, then `start`, `## Before each`, the test and `## After each`, which runs even when the test failed. Actions are instant and wait for their target to be attached, visible, still, enabled and the one a click would hit; `--natural` keeps the drawn cursor and typing.
+6. `tests run` with no argument runs every `*.nimon.md` and `*.nimon.ts` in the project and every story. Each worker is a private context, its own cookies and storage, in the one browser running on the profile, which is launched headless when none runs (`--headed` launches it with a window); `--workers` is half the cpus by default. Before every test the worker clears cookies and the storage of every origin it visited, removes mocked routes, opens a blank page, sets the viewport and loads the `storage` state; `## Before all` runs once per worker and file, then `start`, `## Before each`, the test and `## After each`, which runs even when the test failed. Actions are instant and wait for their target to be attached, visible, still, enabled and the one a click would hit; a test run is always at the fast pace, whatever pace a session or the config asks for.
 7. A failed test runs again up to `--retries` times, the file's `retries` by default, and passes as `flaky` when a retry passes. The run exits 1 when any test failed.
 8. Every test writes `<output>/<test>/trace.json`, each command with its section, step, time, result and output; `--trace on` adds a screenshot after every command, `failure`, the default, one at the failing command; `--video` records each test to mp4 with the recorder. `<output>` is `<store>/test-results`, ignored by git. `--reporter junit` writes `junit.xml`, `json` writes `results.json`, `list` prints the results, a table on a terminal and json in a pipe.
 9. `--grep` keeps the tests whose `title › test` or file matches. `--update-snapshots` writes every `expect ... screenshot:<name>` baseline instead of comparing.

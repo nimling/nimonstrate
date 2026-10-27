@@ -88,7 +88,7 @@ func specFiles(dir string) ([]string, error) {
 		if entry.IsDir() && path != dir && skippedDirs[entry.Name()] {
 			return filepath.SkipDir
 		}
-		if !entry.IsDir() && strings.HasSuffix(entry.Name(), specSuffix) {
+		if !entry.IsDir() && (strings.HasSuffix(entry.Name(), specSuffix) || strings.HasSuffix(entry.Name(), playSuffix)) {
 			files = append(files, path)
 		}
 		return nil
@@ -125,7 +125,7 @@ func gatherSpecs(args []string) ([]string, []string, error) {
 			files = append(files, found...)
 			continue
 		}
-		if _, err := os.Stat(path); err == nil && strings.HasSuffix(path, ".md") {
+		if _, err := os.Stat(path); err == nil && (strings.HasSuffix(path, ".md") || strings.HasSuffix(path, playSuffix)) {
 			files = append(files, path)
 			continue
 		}
@@ -150,7 +150,7 @@ func expandSpecs(files []string, grep string) ([]specCase, error) {
 	}
 	var cases []specCase
 	for _, file := range files {
-		parsed, err := parseStory(file)
+		parsed, err := parseSpec(file)
 		if err != nil {
 			return nil, err
 		}
@@ -190,8 +190,8 @@ func (w *worker) line(command string, sc *story) ([]string, error) {
 		return nil, cli.Rejected(args[0]+" does not run inside a test", "")
 	}
 	args = append(args, "--session", w.session)
-	if sc.BaseURL != "" {
-		args = append(args, "--base-url", sc.BaseURL)
+	if base := orDefault(sc.BaseURL, Setting("NIMON_BASE_URL")); base != "" {
+		args = append(args, "--base-url", base)
 	}
 	if sc.Timeout != "" {
 		args = append(args, "--timeout", sc.Timeout)
@@ -295,10 +295,7 @@ func (w *worker) open(headed bool) error {
 	if text, err := runOwn(args...); err != nil {
 		return &cli.Error{Code: cli.ExitFailure, Message: "worker " + strconv.Itoa(w.index) + " did not open: " + text}
 	}
-	pace := []string{"pace", "--settle", "0", "--hold", "0", "--instant", "on", "--session", w.session}
-	if natural {
-		pace = []string{"pace", "--instant", "off", "--session", w.session}
-	}
+	pace := []string{"pace", paceFast, "--session", w.session}
 	if text, err := runOwn(pace...); err != nil {
 		return &cli.Error{Code: cli.ExitFailure, Message: "worker " + strconv.Itoa(w.index) + ": " + text}
 	}
@@ -376,7 +373,7 @@ func (w *worker) execute(test specCase, options runOptions, report func(respond.
 	}
 	dir := ""
 	if options.Trace != traceOff {
-		dir = filepath.Join(options.Output, slugify(test.ID))
+		dir = filepath.Join(options.Output, slugify(test.Story.Name+" "+test.ID))
 		_ = os.RemoveAll(dir)
 		_ = os.MkdirAll(dir, 0o755)
 	}
@@ -577,4 +574,19 @@ func runTests(cmd *cobra.Command, files []string, options runOptions) error {
 		return &cli.Error{Code: cli.ExitFailure, Message: strconv.Itoa(summary.Failed) + " of " + strconv.Itoa(len(results)) + " tests failed"}
 	}
 	return nil
+}
+
+func parseSpec(file string) (story, error) {
+	if !strings.HasSuffix(file, playSuffix) {
+		return parseStory(file)
+	}
+	sc, missed, err := parsePlaywright(file)
+	if err != nil || len(missed) == 0 {
+		return sc, err
+	}
+	var lines []string
+	for _, miss := range missed {
+		lines = append(lines, "line "+strconv.Itoa(miss.Line)+" "+miss.Code+": "+miss.Why)
+	}
+	return sc, cli.Rejected(relative(file)+" has lines nimon cannot run: "+strings.Join(lines, "; "), "The Playwright style a "+playSuffix+" file takes is in docs/story.md.")
 }

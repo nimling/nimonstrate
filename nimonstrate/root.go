@@ -4,6 +4,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
@@ -41,6 +42,9 @@ var rootCmd = &cobra.Command{
 		noBannerFlag = SettingBool("NIMON_NO_BANNER")
 		noColorFlag = SettingBool("NIMON_NO_COLOR")
 		verboseFlag = SettingBool("NIMON_VERBOSE")
+		if pace := Setting("NIMON_PACE"); pace != paceFast && pace != paceHuman {
+			return cli.Rejected("--pace is fast or human, got "+pace, "")
+		}
 		if noColorFlag {
 			os.Setenv("NO_COLOR", "1")
 		}
@@ -187,9 +191,12 @@ func Run(args []string, out io.Writer, errOut io.Writer) int {
 	rootCmd.SetErr(errOut)
 	traceOut = errOut
 
+	typedSecret = false
+	started := time.Now()
 	code := cli.Execute(rootCmd)
-	if code == cli.ExitOK {
-		if cmd, _, err := rootCmd.Find(args); err == nil {
+	if cmd, _, err := rootCmd.Find(args); err == nil {
+		recordStep(cmd, args, code, started, typedSecret)
+		if code == cli.ExitOK {
 			journalCommand(cmd, args)
 		}
 	}

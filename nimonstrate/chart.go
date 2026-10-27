@@ -299,7 +299,7 @@ func visit(cmd *cobra.Command, main sessionEntry, target string) (chartOutput, b
 			return chartOutput{}, false, err
 		}
 		_ = call("mode", modeRequest{Mode: modeRead}, nil)
-		if !natural {
+		if !human() {
 			_ = call("pace", paceRequest{Instant: "on"}, nil)
 		}
 	}

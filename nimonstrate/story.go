@@ -46,6 +46,7 @@ type story struct {
 	Steps      []storyStep            `json:"steps"`
 	Tests      []storyTest            `json:"tests,omitempty"`
 	Hooks      map[string][]storyStep `json:"hooks,omitempty"`
+	Unmapped   []string               `json:"unmapped,omitempty"`
 }
 
 var stepPattern = regexp.MustCompile(`^(\d+)\.\s+(.*)$`)
@@ -196,6 +197,14 @@ func writeSteps(out *strings.Builder, steps []storyStep) {
 
 func writeStory(sc story) error {
 	var out strings.Builder
+	writeSpec(&out, sc)
+	if err := os.MkdirAll(filepath.Dir(sc.Path), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(sc.Path, []byte(out.String()), 0o644)
+}
+
+func writeSpec(out *strings.Builder, sc story) {
 	out.WriteString("---\n")
 	out.WriteString("story: " + yamlString(sc.Title) + "\n")
 	for _, field := range [][2]string{{"host", sc.Host}, {"start", sc.Start}, {"services", strings.Join(sc.Services, ", ")}, {"base_url", sc.BaseURL}, {"viewport", sc.Viewport}, {"storage", sc.Storage}, {"timeout", sc.Timeout}, {"retries", sc.Retries}, {"pace", sc.Pace}} {
@@ -211,25 +220,28 @@ func writeStory(sc story) error {
 		out.WriteString("video: " + yamlString(sc.Video) + "\n")
 	}
 	out.WriteString("---\n\n# " + sc.Title + "\n\n")
-	writeSteps(&out, sc.Steps)
+	if len(sc.Unmapped) > 0 {
+		out.WriteString("Not imported, line by line:\n\n")
+		for _, line := range sc.Unmapped {
+			out.WriteString("- " + line + "\n")
+		}
+		out.WriteString("\n")
+	}
+	writeSteps(out, sc.Steps)
 	sections := func(names ...string) {
 		for _, hook := range names {
 			if steps, found := sc.Hooks[hook]; found {
 				out.WriteString("\n## " + strings.ToUpper(hook[:1]) + hook[1:] + "\n\n")
-				writeSteps(&out, steps)
+				writeSteps(out, steps)
 			}
 		}
 	}
 	sections("before all", "before each")
 	for _, test := range sc.Tests {
 		out.WriteString("\n## " + test.Name + "\n\n")
-		writeSteps(&out, test.Steps)
+		writeSteps(out, test.Steps)
 	}
 	sections("after each", "after all")
-	if err := os.MkdirAll(filepath.Dir(sc.Path), 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(sc.Path, []byte(out.String()), 0o644)
 }
 
 func listStories() ([]story, error) {

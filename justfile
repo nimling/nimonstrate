@@ -48,5 +48,5 @@ completion: build
 version: build
     ./bin/nimon version
 
-deploy bump='minor':
-    sbump {{bump}} --env NIMON_VERSION --push-version --auto
+deploy bump='patch':
+    sbump {{bump}} --env NIMON_VERSION --push-version --auto --workflow

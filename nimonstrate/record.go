@@ -94,6 +94,15 @@ func (s *Session) recordStart(name string) (recordReply, error) {
 		_, title := s.pageInfo()
 		name = title
 	}
+	s.mu.Lock()
+	paced := s.human
+	s.mu.Unlock()
+	if !paced {
+		s.applyPace(true)
+		s.mu.Lock()
+		s.recordPace = true
+		s.mu.Unlock()
+	}
 	name = slugify(name)
 	started := time.Now()
 	root, err := s.store("recordings")
@@ -208,6 +217,13 @@ func (s *Session) recordStop() error {
 		return cli.Refused("no recording is running", "")
 	}
 	_ = page.StopScreencast().Do(s.executor())
+	s.mu.Lock()
+	restore := s.recordPace
+	s.recordPace = false
+	s.mu.Unlock()
+	if restore {
+		s.applyPace(false)
+	}
 	rec.writes.Wait()
 
 	rec.mu.Lock()

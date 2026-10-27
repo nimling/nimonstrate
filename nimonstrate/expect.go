@@ -413,3 +413,15 @@ func compare(count int, op string, number int) bool {
 	}
 	return count == number
 }
+
+func (s *Session) secretField(target string) bool {
+	if sensitiveField.MatchString(target) {
+		return true
+	}
+	if target == "" {
+		raw, err := s.eval(`(document.activeElement || {}).type === 'password'`)
+		return err == nil && string(raw) == "true"
+	}
+	reply, err := s.probe(target, "attr", "type")
+	return err == nil && reply.Value == "password"
+}

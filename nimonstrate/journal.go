@@ -25,7 +25,23 @@ type journalEntry struct {
 
 var unjournaled = map[string]bool{"open": true, "close": true, "status": true, "attach": true, "browsers": true, "mode": true, "look": true, "shot": true, "inspect": true, "run": true, "auto": true}
 
-var globalFlags = map[string]bool{"--no-banner": false, "--no-color": false, "--json": false, "--verbose": false, "--session": true, "--env": true}
+var globalFlags = map[string]bool{"--no-banner": false, "--no-color": false, "--json": false, "--raw": false, "--plain": false, "--verbose": false, "--global": false, "--yes": false, "--plan": false, "--session": true, "--env": true, "--config": true, "--fields": true, "--sort": true, "--jq": true, "--template": true, "--limit": true, "--cursor": true, "--pace": true, "--base-url": true}
+
+func commandArgs(args []string) []string {
+	var kept []string
+	for index := 0; index < len(args); index++ {
+		arg := args[index]
+		name, _, hasValue := strings.Cut(arg, "=")
+		if takesValue, global := globalFlags[name]; global {
+			if takesValue && !hasValue {
+				index++
+			}
+			continue
+		}
+		kept = append(kept, arg)
+	}
+	return kept
+}
 
 func journalPath() (string, error) {
 	dir, err := runDir()
@@ -82,15 +98,7 @@ func journalCommand(cmd *cobra.Command, args []string) {
 		return
 	}
 	var kept []string
-	for index := 0; index < len(args); index++ {
-		arg := args[index]
-		name, _, hasValue := strings.Cut(arg, "=")
-		if takesValue, global := globalFlags[name]; global {
-			if takesValue && !hasValue {
-				index++
-			}
-			continue
-		}
+	for _, arg := range commandArgs(args) {
 		kept = append(kept, quoteArg(arg))
 	}
 	if len(kept) == 0 {

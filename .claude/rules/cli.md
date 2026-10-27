@@ -9,6 +9,6 @@ The cli is built to the `cli` skill in `~/.claude/skills/cli`. This file is what
    2.3. the bundled skill `nimonstrate/skill/nimon/SKILL.md` where the change is something a caller must know;
    2.4. the test that pins its flags, json output and exit code.
 3. Output, exit codes, config, credentials and the MCP server come from the shared module. A change to any of them is made there, released, and pinned here; never patched locally.
-4. Release: `just deploy [major|minor|patch]` (sbump on `NIMON_VERSION` in `.env`, which `just build` and `just install` stamp into the binary), then `just install` and `just plugin`. The plugin version moves with it; `nimon plugin status` reads clean after install.
+4. Release: `just deploy [patch|minor|major]` (sbump on `NIMON_VERSION` in `.env`, which `just build` and `just install` stamp into the binary, then it follows the Check, Release and docs workflows of the tag with `--workflow`), then `just install` and `just plugin`. The plugin version moves with it; `nimon plugin status` reads clean after install.
 5. Check: `~/.claude/skills/cli/scripts/audit.sh nimon` passes before the release.
    5.1. 2026-10-27 on nimbody v1.13.0: every audit rule passes, 111 tools. Output is `cli.Output`, wired in `output.go`: `printValue` hands a list to the shared renderer as a paged envelope, so `--limit` and `--cursor` page a local list and the hint line is the shared one.

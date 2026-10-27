@@ -65,6 +65,7 @@ func (s *Session) settleVisual(limit time.Duration) visualState {
 }
 
 type paceRequest struct {
+	Mode    string `json:"mode,omitempty"`
 	Instant string `json:"instant,omitempty"`
 	Cursor  string `json:"cursor,omitempty"`
 	Typing  string `json:"typing,omitempty"`
@@ -73,6 +74,7 @@ type paceRequest struct {
 }
 
 type paceReply struct {
+	Mode    string  `json:"mode"`
 	Instant bool    `json:"instant"`
 	Cursor  float64 `json:"cursor"`
 	Typing  string  `json:"typing"`
@@ -83,12 +85,17 @@ type paceReply struct {
 var pace paceRequest
 
 var paceCmd = &cobra.Command{
-	Use:     "pace",
-	Short:   "The cursor speed, typing delay, settle limit and recording hold of the session; flags change them, bare prints them",
+	Use:     "pace [fast|human]",
+	Short:   "The pace of the session: fast, the default, or human, the paced cursor and typing a recording uses; flags tune the speed, typing, settle and hold, bare prints them",
+	Example: "  nimon pace human\n  nimon pace fast\n  nimon pace --typing 80ms",
 	GroupID: groupBrowser,
-	Args:    cobra.NoArgs,
+	Args:    cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return remote("pace", pace)(cmd, args)
+		request := pace
+		if len(args) == 1 {
+			request.Mode = args[0]
+		}
+		return remote("pace", request)(cmd, args)
 	},
 }
 
@@ -110,6 +117,13 @@ func init() {
 		request, err := decode[paceRequest](payload)
 		if err != nil {
 			return nil, err
+		}
+		switch request.Mode {
+		case paceFast, paceHuman:
+			s.applyPace(request.Mode == paceHuman)
+		case "":
+		default:
+			return nil, cli.Rejected("pace is fast or human, got "+request.Mode, "")
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -142,7 +156,7 @@ func init() {
 			}
 			*item.target = parsed
 		}
-		return paceReply{Instant: s.instant, Cursor: s.speed, Typing: s.typing.String(), Settle: s.settleBy.String(), Hold: s.hold.String()}, nil
+		return paceReply{Mode: map[bool]string{true: paceHuman, false: paceFast}[s.human], Instant: s.instant, Cursor: s.speed, Typing: s.typing.String(), Settle: s.settleBy.String(), Hold: s.hold.String()}, nil
 	}
 	ops["still"] = func(s *Session, payload json.RawMessage) (any, error) {
 		request, err := decode[paceRequest](payload)
@@ -169,10 +183,31 @@ func init() {
 	rootCmd.AddCommand(paceCmd, stillCmd)
 }
 
-var natural bool
+const (
+	paceFast  = "fast"
+	paceHuman = "human"
+)
+
+func human() bool {
+	return Setting("NIMON_PACE") == paceHuman
+}
+
+func (s *Session) applyPace(paced bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.human = paced
+	s.instant = !paced
+	if !paced {
+		s.typing, s.settleBy, s.hold = 0, 0, 0
+		return
+	}
+	s.typing = settingDuration("NIMON_TYPING_DELAY", 40*time.Millisecond)
+	s.settleBy = settingDuration("NIMON_SETTLE", 4*time.Second)
+	s.hold = settingDuration("NIMON_RECORD_HOLD", 400*time.Millisecond)
+}
 
 func instantFor(cmd *cobra.Command) func() {
-	if natural {
+	if human() {
 		return func() {}
 	}
 	var before paceReply

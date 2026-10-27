@@ -53,6 +53,8 @@ type Session struct {
 	headless   bool
 	ownTab     bool
 	closeTab   bool
+	human      bool
+	recordPace bool
 	context    cdp.BrowserContextID
 	browserPID int
 
@@ -142,6 +144,7 @@ func newSession(parent context.Context, options serveOptions) (*Session, error) 
 		loaded:   make(chan struct{}, 1),
 	}
 	session.browserPID = browserPID
+	session.applyPace(options.Pace == paceHuman)
 	if err := chromedp.Run(ctx); err != nil {
 		session.cancel()
 		return nil, &cli.Error{Code: cli.ExitFailure, Message: "could not attach to the browser", Cause: err}

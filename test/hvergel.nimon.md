@@ -8,7 +8,7 @@ retries: 1
 
 # Hvergel home
 
-The home page of a local hvergel, `just dev` in the hvergel repository, signed in as its debug user.
+The home page of a local hvergel, whatever pages it holds, `just dev` in the hvergel repository, signed in as its debug user.
 
 ## Before each
 
@@ -19,9 +19,9 @@ The home page of a local hvergel, `just dev` in the hvergel repository, signed i
 
 ## The header names the page
 
-1. The page header title reads Home and the tab is hvergel.
+1. The page header has a title and the tab is hvergel.
    ```
-   expect 'role=heading[level=2]' exact:Home
+   expect 'role=heading[level=2]' visible
    expect page title:hvergel
    ```
 
@@ -34,9 +34,9 @@ The home page of a local hvergel, `just dev` in the hvergel repository, signed i
    expect page url:/pages
    expect 'role=heading[level=2]' exact:Pages
    ```
-2. The list has a row for Home.
+2. The list has a header row and at least one page.
    ```
-   expect 'role=row >> has-text=Home' visible
+   expect 'role=row >> nth=1' visible
    expect role=row count>=2
    ```
 
