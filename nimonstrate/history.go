@@ -107,6 +107,10 @@ func recordStep(cmd *cobra.Command, args []string, code int, started time.Time, 
 	step := historyStep{At: started, Session: sessionName(), Project: projectName(), Args: kept, Base: Setting("NIMON_BASE_URL"), OK: code == cli.ExitOK, Code: code, Ms: time.Since(started).Milliseconds(), Secret: secret}
 	_ = appendHistory(root, step)
 	pruneHistory(root)
+	if project := ProjectRoot(); project != "" && strings.HasPrefix(root, project) {
+		rel, _ := filepath.Rel(project, filepath.Dir(root))
+		ensureIgnored(project, rel+"/history/")
+	}
 }
 
 func appendHistory(root string, step historyStep) error {

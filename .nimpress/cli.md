@@ -119,7 +119,7 @@ A target chains with `>>`: each part searches inside what the part before it mat
 3. Precedence: flag, then `NIMON_*` env, then `--env <file>` layers (repeatable, every key loaded), then local, then the named config picked by `--config`, `NIMON_CONFIG`, `use:`, `default:`, then the built in default.
 4. `config get` prints the active config and every value with its layer; `config list`, `config set [--to <name>|--local] key=value`, `config use <name>`, `config init [name]`, `config local on|off`, `config path`. A key is the `NIMON_` name lowercased without the prefix.
 5. A `protected: "true"` config guards every write: the plan is printed and `yes` asked for, `--yes` confirms in a pipe, `--plan` prints and stops.
-6. `.nimon/run/`, `.nimon/pr/`, `.nimon/test-results/`, `.nimon/*/recordings/` and `.nimon/*/shots/` are added to `.gitignore` on first write; `config.yaml`, `snapshots/`, `<host>/stories/`, `<host>/chart/` and `<host>/features/` stay tracked.
+6. `.nimon/run/`, `.nimon/pr/`, `.nimon/test-results/`, `.nimon/history/`, `.nimon/*/recordings/` and `.nimon/*/shots/` are added to `.gitignore` on first write; `config.yaml`, `snapshots/`, `<host>/stories/`, `<host>/chart/` and `<host>/features/` stay tracked.
 
 Keys:
 

@@ -12,3 +12,4 @@ packages/*/dist/
 .nimon/*/shots/
 .nimon/run/
 .nimon/pr/
+.nimon/history/
