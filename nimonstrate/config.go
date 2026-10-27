@@ -76,6 +76,7 @@ var settings = &cli.Settings{Name: "nimon", Prefix: keyPrefix, Keys: []cli.Setti
 }}
 
 var defaults = map[string]string{
+	"NIMON_BROWSER":          defaultBrowserName,
 	"NIMON_PROFILE":          defaultProfile,
 	"NIMON_HEADLESS":         "false",
 	"NIMON_VIEWPORT":         defaultViewport,

@@ -272,7 +272,7 @@ func runOwn(args ...string) (string, error) {
 
 var (
 	storyEvery      string
-	storyCursor     string
+	storySpeed      string
 	storyTyping     string
 	storyStart      string
 	storyServices   string
@@ -369,7 +369,7 @@ var storyResolveCmd = &cobra.Command{
 		if err := call("snapshot", snapshotRequest{A11y: true}, &reply); err != nil {
 			return err
 		}
-		if jsonFlag {
+		if machine(cmd.OutOrStdout()) {
 			return printValue(cmd.OutOrStdout(), map[string]any{"story": sc.Name, "step": step, "hits": reply.Hits})
 		}
 		cmd.Println(style.Bold("Step "+strconv.Itoa(step.Number)) + "  " + step.Prose)
@@ -445,11 +445,11 @@ func playStory(sc story, cmd *cobra.Command) storyOutcome {
 	for _, part := range strings.Split(sc.Pace, ",") {
 		key, value, found := strings.Cut(strings.TrimSpace(part), " ")
 		if found && (key == "cursor" || key == "typing" || key == "settle") {
-			pace = append(pace, "--"+key, strings.TrimSpace(value))
+			pace = append(pace, "--"+strings.Replace(key, "cursor", "speed", 1), strings.TrimSpace(value))
 		}
 	}
-	if storyCursor != "" {
-		pace = append(pace, "--cursor", storyCursor)
+	if storySpeed != "" {
+		pace = append(pace, "--speed", storySpeed)
 	}
 	if storyTyping != "" {
 		pace = append(pace, "--typing", storyTyping)
@@ -634,7 +634,7 @@ func init() {
 	storyRunCmd.Flags().BoolVar(&storyStrict, "strict", false, "refuse a story with a prose only step")
 	storyRunCmd.Flags().BoolVar(&storyNoRecord, "no-record", false, "run without recording")
 	storyRunCmd.Flags().StringVar(&storyEvery, "every", "", "run again on this interval until interrupted, such as 30m")
-	storyRunCmd.Flags().StringVar(&storyCursor, "cursor", "", "cursor speed multiplier for this run, over the story's pace")
+	storyRunCmd.Flags().StringVar(&storySpeed, "speed", "", "cursor speed multiplier for this run, over the story's pace")
 	storyRunCmd.Flags().StringVar(&storyTyping, "typing", "", "delay between typed keys for this run, such as 80ms")
 	storyRunCmd.Flags().BoolVar(&recordMP4, "mp4", false, "write an mp4")
 	storyRunCmd.Flags().BoolVar(&recordGIF, "gif", false, "write a gif")

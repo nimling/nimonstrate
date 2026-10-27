@@ -64,7 +64,7 @@ The run stops at the first command that fails and exits with its code, unless --
 				failed = err
 			}
 		}
-		if jsonFlag {
+		if machine(cmd.OutOrStdout()) {
 			if err := printValue(cmd.OutOrStdout(), steps); err != nil {
 				return err
 			}

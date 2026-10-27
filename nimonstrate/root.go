@@ -18,7 +18,6 @@ const (
 )
 
 var (
-	jsonFlag     bool
 	noBannerFlag bool
 	noColorFlag  bool
 	verboseFlag  bool
@@ -38,7 +37,7 @@ var rootCmd = &cobra.Command{
 		if err := settings.Guard(cmd, args); err != nil {
 			return err
 		}
-		jsonFlag = Setting("NIMON_OUTPUT") == outputJSON
+		output.JSON = Setting("NIMON_OUTPUT") == outputJSON
 		noBannerFlag = SettingBool("NIMON_NO_BANNER")
 		noColorFlag = SettingBool("NIMON_NO_COLOR")
 		verboseFlag = SettingBool("NIMON_VERBOSE")
@@ -48,7 +47,7 @@ var rootCmd = &cobra.Command{
 		styled = cli.Colour(os.Stdout)
 		style = cli.StyleFor(os.Stdout)
 		traceConfig()
-		if noBannerFlag || jsonFlag {
+		if noBannerFlag || output.JSON {
 			bannerSuppressed.Store(true)
 		}
 		return nil
@@ -133,7 +132,7 @@ func init() {
 	flags := rootCmd.PersistentFlags()
 	rootFlags = flags
 	settings.Flags(rootCmd)
-	flags.BoolVar(&jsonFlag, "json", false, "print json instead of a table, NIMON_OUTPUT=json")
+	output.Flags(rootCmd)
 	flags.BoolVar(&noBannerFlag, "no-banner", false, "never print the banner, NIMON_NO_BANNER")
 	flags.BoolVar(&noColorFlag, "no-color", false, "never colour the output, NIMON_NO_COLOR")
 	flags.BoolVar(&verboseFlag, "verbose", false, "print the call chain to stderr, NIMON_VERBOSE")

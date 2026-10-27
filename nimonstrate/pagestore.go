@@ -201,7 +201,7 @@ var pageFilesCmd = &cobra.Command{
 			return err
 		}
 		record := gatherPage(target)
-		if jsonFlag {
+		if machine(cmd.OutOrStdout()) {
 			return printValue(cmd.OutOrStdout(), record)
 		}
 		cmd.Println(style.Bold(orDefault(record.Title, record.Route)) + style.Dim("  "+record.Host+" "+record.Route))

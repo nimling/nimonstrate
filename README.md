@@ -36,7 +36,7 @@ It is different from the browser-agent and scraping tools it sits beside in thre
 
 5. **Learns each host and only re-reads what changed**. A per-host model keeps page fingerprints, shared regions, a css class census and learned selectors, so shared chrome is written once, unchanged pages are skipped, and `report` names what is new or gone since the last run.
 
-6. **Attaches, or launches your default browser**. `attach <url>` drives a tab you already have open; otherwise it launches the machine's default browser, or the first Chromium one, on its own profile, and routes any triggered download into the store instead of a native save dialog.
+6. **Attaches, or launches Brave**. `attach <url>` drives a tab you already have open; otherwise it launches Brave, or the Chromium browser `nimon config set browser=<name|path>` names, on its own profile, and routes any triggered download into the store instead of a native save dialog.
 
 7. **Preps a page for search, sharing, AI and everyone**. `prep` scores search metadata and keywords, what link unfurlers and AI crawlers read without javascript, the share image against each platform's limits, json-ld, llms.txt and robots.txt verdicts per bot, and accessibility and aria with a selector per finding, and renders the link as it unfurls on Google, Slack, Facebook, X, LinkedIn, Discord, iMessage and WhatsApp.
 

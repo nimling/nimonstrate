@@ -320,7 +320,7 @@ var chartPageCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		if jsonFlag {
+		if machine(cmd.OutOrStdout()) {
 			return printValue(cmd.OutOrStdout(), entry)
 		}
 		cmd.Print(entry.Markdown)
@@ -342,7 +342,7 @@ var chartDescribeCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		if jsonFlag {
+		if machine(cmd.OutOrStdout()) {
 			return printValue(cmd.OutOrStdout(), entry)
 		}
 		cmd.Print(entry.Markdown)
@@ -380,7 +380,7 @@ var chartSiteCmd = &cobra.Command{
 		if err := model.save(modelPath); err != nil {
 			return err
 		}
-		if jsonFlag {
+		if machine(cmd.OutOrStdout()) {
 			return printValue(cmd.OutOrStdout(), charts)
 		}
 		dir := chartOut

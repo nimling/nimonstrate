@@ -461,7 +461,7 @@ var prPrepareCmd = &cobra.Command{
 		for _, entry := range entries {
 			files = append(files, filepath.Join(dir, entry.Name()))
 		}
-		if jsonFlag {
+		if machine(cmd.OutOrStdout()) {
 			return printValue(cmd.OutOrStdout(), map[string]any{"dir": dir, "files": files})
 		}
 		for _, file := range files {

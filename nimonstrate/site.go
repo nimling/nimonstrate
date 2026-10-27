@@ -269,7 +269,7 @@ var siteShowCmd = &cobra.Command{
 		if len(model.Pages) == 0 {
 			return cli.Refused("nothing learned about "+hostSlug(pageURL)+" yet; nimon site learn, explore scan or chart site teach it", "")
 		}
-		if jsonFlag {
+		if machine(cmd.OutOrStdout()) {
 			return printValue(cmd.OutOrStdout(), model)
 		}
 		cmd.Print(model.summary())
@@ -338,7 +338,7 @@ var siteDiffCmd = &cobra.Command{
 		if err := model.save(path); err != nil {
 			return err
 		}
-		if jsonFlag {
+		if machine(cmd.OutOrStdout()) {
 			return printValue(cmd.OutOrStdout(), change)
 		}
 		cmd.Println(change.Route + ": " + change.State + orDefault(prefixed(", regions ", strings.Join(change.Changed, ", ")), ""))

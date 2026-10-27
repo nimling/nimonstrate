@@ -46,16 +46,17 @@ type browserKind struct {
 	Name    string
 	Markers []string
 	App     string
+	Bins    []string
 	DataDir map[string]string
 }
 
 var browserKinds = []browserKind{
-	{Name: "Brave", Markers: []string{"Brave Browser", "brave-browser", "/brave"}, App: "Brave Browser", DataDir: map[string]string{"darwin": "Library/Application Support/BraveSoftware/Brave-Browser", "linux": ".config/BraveSoftware/Brave-Browser"}},
-	{Name: "Chrome", Markers: []string{"Google Chrome", "google-chrome", "/chrome"}, App: "Google Chrome", DataDir: map[string]string{"darwin": "Library/Application Support/Google/Chrome", "linux": ".config/google-chrome"}},
-	{Name: "Chromium", Markers: []string{"Chromium", "chromium"}, App: "Chromium", DataDir: map[string]string{"darwin": "Library/Application Support/Chromium", "linux": ".config/chromium"}},
-	{Name: "Edge", Markers: []string{"Microsoft Edge", "msedge"}, App: "Microsoft Edge", DataDir: map[string]string{"darwin": "Library/Application Support/Microsoft Edge", "linux": ".config/microsoft-edge"}},
+	{Name: "Brave", Markers: []string{"Brave Browser", "brave-browser", "/brave"}, App: "Brave Browser", Bins: []string{"brave-browser", "brave"}, DataDir: map[string]string{"darwin": "Library/Application Support/BraveSoftware/Brave-Browser", "linux": ".config/BraveSoftware/Brave-Browser"}},
+	{Name: "Chrome", Markers: []string{"Google Chrome", "google-chrome", "/chrome"}, App: "Google Chrome", Bins: []string{"google-chrome", "google-chrome-stable"}, DataDir: map[string]string{"darwin": "Library/Application Support/Google/Chrome", "linux": ".config/google-chrome"}},
+	{Name: "Chromium", Markers: []string{"Chromium", "chromium"}, App: "Chromium", Bins: []string{"chromium", "chromium-browser"}, DataDir: map[string]string{"darwin": "Library/Application Support/Chromium", "linux": ".config/chromium"}},
+	{Name: "Edge", Markers: []string{"Microsoft Edge", "msedge"}, App: "Microsoft Edge", Bins: []string{"microsoft-edge"}, DataDir: map[string]string{"darwin": "Library/Application Support/Microsoft Edge", "linux": ".config/microsoft-edge"}},
 	{Name: "Arc", Markers: []string{"Arc.app/Contents/MacOS/Arc", "/Arc.app"}, App: "Arc", DataDir: map[string]string{"darwin": "Library/Application Support/Arc/User Data"}},
-	{Name: "Vivaldi", Markers: []string{"Vivaldi"}, App: "Vivaldi", DataDir: map[string]string{"darwin": "Library/Application Support/Vivaldi", "linux": ".config/vivaldi"}},
+	{Name: "Vivaldi", Markers: []string{"Vivaldi"}, App: "Vivaldi", Bins: []string{"vivaldi"}, DataDir: map[string]string{"darwin": "Library/Application Support/Vivaldi", "linux": ".config/vivaldi"}},
 	{Name: "Safari", Markers: []string{"Safari.app/Contents/MacOS/Safari"}, App: "Safari"},
 	{Name: "Firefox", Markers: []string{"Firefox"}, App: "Firefox"},
 }

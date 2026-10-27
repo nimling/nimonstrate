@@ -1276,7 +1276,7 @@ func prep(cmd *cobra.Command, args []string, site bool) error {
 	if err := os.WriteFile(filepath.Join(dir, "index.md"), []byte(index.String()), 0o644); err != nil {
 		return err
 	}
-	if jsonFlag {
+	if machine(cmd.OutOrStdout()) {
 		return printValue(cmd.OutOrStdout(), reports)
 	}
 	if !site && prepViewports == "" {

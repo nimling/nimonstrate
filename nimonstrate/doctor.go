@@ -37,7 +37,7 @@ var doctorCmd = &cobra.Command{
 			checkProjectConfig(),
 		}
 
-		if jsonFlag {
+		if machine(cmd.OutOrStdout()) {
 			return printValue(cmd.OutOrStdout(), rows)
 		}
 
@@ -65,7 +65,7 @@ var doctorCmd = &cobra.Command{
 }
 
 func checkBrowser() checkRow {
-	row := checkRow{Check: "browser", Fix: "nimon config set browser=/Applications/<name>.app"}
+	row := checkRow{Check: "browser", Fix: "nimon config set browser=<Brave|Chrome|Edge|Arc|Chromium|Vivaldi> or a path to a .app"}
 	path, err := browserExecutable()
 	if err != nil {
 		row.State = stateBroken

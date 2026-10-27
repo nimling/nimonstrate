@@ -48,7 +48,7 @@ sessions                                 every session on the machine: state, da
 service up|down|status|logs [name]      .nimon/services.json: {name, command, cwd, env, ready, timeout}
 ```
 
-A route resolves against `NIMON_BASE_URL`. `ready` is an http url answering below 500 or `log:<regex>`. A ready service is reused. `--session` or `NIMON_SESSION` names a second session. Every session is registered in `~/.nimon/run/<session>.json`; a second session on a profile a live session already holds opens as a new tab in that browser instead of a second browser, and closing it closes only its tab. A session ends itself after `--idle` (`NIMON_IDLE`, 30m, 0 never) with no command and no tab of another session in its browser, when the `--owner` process exits, or when its browser dies; ending it kills the browser's whole process group. A command that has to open a session for itself, `chart`, `explore`, `review`, `collect`, `prep`, `security`, `design` and `site`, opens it owned by its own process, headless at scale 1 unless `NIMON_BROWSER_SCALE` is set, and closes it when it ends, also on an error or an interrupt; `open` first to keep one. A launch drops the profile's restored tabs, so a reused profile starts with one tab. `sessions` shows what is open; `close --stale` cleans up after runs that were killed.
+The browser is Brave unless `browser` names another, `nimon config set browser=Chrome`, a name Brave, Chrome, Edge, Arc, Chromium or Vivaldi, or a path to a .app or an executable. A route resolves against `NIMON_BASE_URL`. `ready` is an http url answering below 500 or `log:<regex>`. A ready service is reused. `--session` or `NIMON_SESSION` names a second session. Every session is registered in `~/.nimon/run/<session>.json`; a second session on a profile a live session already holds opens as a new tab in that browser instead of a second browser, and closing it closes only its tab. A session ends itself after `--idle` (`NIMON_IDLE`, 30m, 0 never) with no command and no tab of another session in its browser, when the `--owner` process exits, or when its browser dies; ending it kills the browser's whole process group. A command that has to open a session for itself, `chart`, `explore`, `review`, `collect`, `prep`, `security`, `design` and `site`, opens it owned by its own process, headless at scale 1 unless `NIMON_BROWSER_SCALE` is set, and closes it when it ends, also on an error or an interrupt; `open` first to keep one. A launch drops the profile's restored tabs, so a reused profile starts with one tab. `sessions` shows what is open; `close --stale` cleans up after runs that were killed.
 
 When the person names a url they already have open, `attach` it rather than `open` it: the page, its login and its state are theirs. `attach` reads every browser process; a Chromium browser with a DevTools port, started with `--remote-debugging-port` or by `nimon open`, is asked for its tabs and the one showing the url becomes the session. A browser without a port is found through its tabs on macOS and named with what to do; `--relaunch` quits it and starts it again with a port on the same profile, tabs restored. Safari and Firefox speak no DevTools protocol and are only named.
 
@@ -129,7 +129,7 @@ story start <name> [--video --gif]          journal every command run in this se
 story stop [--gif]                          write the story to <store>/<host>/stories/<name>.md
 story new <name> [--start <route>] "step" ...   write one by hand, prose only
 story list [--unresolved] | resolve <name> | check [name]...
-story run <name>... [--mp4 --gif --cursor 2 --typing 80ms --every 30m --strict --no-record]
+story run <name>... [--mp4 --gif --speed 2 --typing 80ms --every 30m --strict --no-record]
 ```
 
 A story is a repeatable flow: frontmatter, then numbered prose steps, each with a fenced block of command lines. `run` replays it with no model, captions each step, records it, and writes `last_run`, `last_result` and `video` back into the frontmatter; `--every` repeats it until interrupted. Establish a story by doing it: `story start`, caption, act with `run`, `story stop`.
@@ -137,7 +137,7 @@ A story is a repeatable flow: frontmatter, then numbered prose steps, each with 
 ## Pace and settling
 
 ```
-pace [--instant on|off --cursor 0.5 --typing 80ms --settle 4s --hold 400ms]   bare, prints the session pace
+pace [--instant on|off --speed 0.5 --typing 80ms --settle 4s --hold 400ms]   bare, prints the session pace
 still [--for 4s]                                             wait for the page to go still
 resize <WxH|mobile|tablet|desktop|wide>                     set the viewport so the page relayouts
 download <target>                            click a download trigger and save the file under <store>/<host>/downloads
@@ -245,4 +245,4 @@ config get | list | set [--to <name>|--local] key=value... | use <name> | init [
 doctor | skill get|install | plugin install|desktop|status | mcp | completion --auto | version | help
 ```
 
-`--no-banner`, `--no-color`, `--verbose`. Exit 4 is not authenticated, 3 refused, 2 rejected or an unknown command, 1 failed, 130 interrupted. A table on a terminal, json in a pipe, with no colour; `--json` forces json. Every output of a page lands under `<store>/<host>/`: `recordings`, `shots`, `chart`, `features`; `NIMON_STORE` moves the root. Through the mcp every command but the tooling is a tool; `run` is the one to reach for.
+`--no-banner`, `--no-color`, `--verbose`. Exit 4 is not authenticated, 3 refused, 2 rejected or an unknown command, 1 failed, 130 interrupted. A table on a terminal, json in a pipe and under mcp, with no colour; `--json` forces json, `--raw` keeps the list envelope, `--plain` prints tab separated lines. Shape any output with `--fields a,b.c`, `--sort field[:desc]`, `--jq <expr>` or `--template <go template>`; a list takes `--limit <n>` and `--cursor <offset>`, and a truncated one ends with a line naming the next cursor. Every output of a page lands under `<store>/<host>/`: `recordings`, `shots`, `chart`, `features`; `NIMON_STORE` moves the root. Through the mcp every command but the tooling is a tool; `run` is the one to reach for.

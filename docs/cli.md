@@ -54,7 +54,7 @@ nimon
   routes                                                         the urls behind the page's tab bar buttons
   page show|files [route|url] [--only feature,bug,review,...]    everything stored about a page, as one document or a file list
   story start|stop|new|list|resolve|run|check                    repeatable flows per host, recorded by doing them
-  pace [--cursor --typing --settle --hold]   still [--for]       cursor and typing speed, waiting for the page to go still
+  pace [--instant --speed --typing --settle --hold]   still [--for]   cursor and typing speed, waiting for the page to go still
   site show|learn|diff|selectors [url]                           the host model: fingerprints, shared regions, class census, selectors, versions, cached diff
   prep page|site [route|url]                                     search, share preview, embed, AI, app, accessibility and content readiness, scored, with a preview image per platform and version detection
   mode [read|post|write]                                         read refuses everything that changes state; post fills and submits forms, refuses deletes, payments and sign outs, and writes each submit with what was sent and received
@@ -64,6 +64,8 @@ nimon
 ```
 
 `help` with no arguments prints the embedded skill as the manual, as `nimp help` does.
+
+Every command that prints data takes the shared `cli.Output` flags of `github.com/nimling/nimbody/cli`: `--json`, `--raw`, `--plain`, `--fields a,b.c`, `--sort <field>[:desc]`, `--jq <expr>`, `--template <go template>|@file`, and on a list `--limit <n>` and `--cursor <offset>`; a truncated list ends with a line on stderr naming the next `--cursor`. A table on a terminal, json in a pipe and under mcp. Exit codes: 0 ok, 1 failed, 2 rejected or usage, 3 refused, 4 not authenticated, 130 interrupted.
 
 ## Target grammar
 
@@ -95,7 +97,7 @@ Keys:
 
 | Key | Default |
 |---|---|
-| `NIMON_BROWSER` | `/Applications/Brave Browser.app` |
+| `NIMON_BROWSER` | `Brave`; a browser name, Brave, Chrome, Edge, Arc, Chromium or Vivaldi, found where it installs, or a path to a .app or an executable |
 | `NIMON_PROFILE` | `default` |
 | `NIMON_HEADLESS` | `false` |
 | `NIMON_VIEWPORT` | `1440x900` |

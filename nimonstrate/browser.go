@@ -16,9 +16,9 @@ import (
 )
 
 func browserExecutable() (string, error) {
-	path, _, _ := chosenBrowser()
+	path, name, _ := chosenBrowser()
 	if path == "" {
-		return "", cli.Refused("no Chromium browser found; set NIMON_BROWSER to a .app or an executable", "")
+		return "", cli.Refused(name+" is not installed", "Install it, or pick another with nimon config set browser=<Brave|Chrome|Edge|Arc|Chromium|Vivaldi> or a path to a .app or an executable.")
 	}
 	return resolveExecutable(path)
 }
@@ -85,31 +85,7 @@ func launchBrowser(ctx context.Context, profile string, headless bool, width int
 	if err != nil {
 		return nil, err
 	}
-	candidates := []string{executable}
-	if Setting("NIMON_BROWSER") == "" {
-		for _, candidate := range installedChromiums() {
-			if candidate != executable {
-				candidates = append(candidates, candidate)
-			}
-		}
-	}
-	var failures []string
-	for _, candidate := range candidates {
-		resolved, err := resolveExecutable(candidate)
-		if err != nil {
-			failures = append(failures, err.Error())
-			continue
-		}
-		started, err := launchExecutable(ctx, resolved, profile, headless, width, height)
-		if err == nil {
-			return started, nil
-		}
-		failures = append(failures, filepath.Base(candidate)+": "+err.Error())
-		if ctx.Err() != nil {
-			break
-		}
-	}
-	return nil, cli.Refused("no browser came up: "+strings.Join(failures, "; "), "")
+	return launchExecutable(ctx, executable, profile, headless, width, height)
 }
 
 func launchExecutable(ctx context.Context, executable string, profile string, headless bool, width int, height int) (*launch, error) {

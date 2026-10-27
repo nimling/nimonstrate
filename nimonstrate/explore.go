@@ -343,7 +343,7 @@ func explore(cmd *cobra.Command, args []string, site bool, describe bool) error 
 		if err != nil {
 			return err
 		}
-		if jsonFlag {
+		if machine(cmd.OutOrStdout()) {
 			return printValue(cmd.OutOrStdout(), features)
 		}
 		return nil
@@ -435,7 +435,7 @@ func explore(cmd *cobra.Command, args []string, site bool, describe bool) error 
 	if failure != nil {
 		return failure
 	}
-	if jsonFlag {
+	if machine(cmd.OutOrStdout()) {
 		return printValue(cmd.OutOrStdout(), all)
 	}
 	cmd.Println(filepath.Join(dir, "index.md"))

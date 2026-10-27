@@ -579,7 +579,7 @@ func look(cmd *cobra.Command, marks bool) error {
 	if err := call("snapshot", snapshotRequest{Marks: marks, A11y: !marks, Clean: lookClean}, &reply); err != nil {
 		return err
 	}
-	if jsonFlag {
+	if machine(cmd.OutOrStdout()) {
 		return printValue(cmd.OutOrStdout(), reply)
 	}
 	if reply.Path != "" {
@@ -602,7 +602,7 @@ var shotCmd = &cobra.Command{
 		if err := call("shot", request, &reply); err != nil {
 			return err
 		}
-		if jsonFlag {
+		if machine(cmd.OutOrStdout()) {
 			return printValue(cmd.OutOrStdout(), reply)
 		}
 		cmd.Println(reply["path"])

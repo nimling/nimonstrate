@@ -125,7 +125,7 @@ func init() {
 		if request.Cursor != "" {
 			speed, err := strconv.ParseFloat(request.Cursor, 64)
 			if err != nil || speed <= 0 {
-				return nil, cli.Rejected("--cursor is a multiplier above zero, such as 0.5 or 2", "")
+				return nil, cli.Rejected("--speed is a multiplier above zero, such as 0.5 or 2", "")
 			}
 			s.speed = speed
 		}
@@ -161,7 +161,7 @@ func init() {
 		return map[string]any{"still": state.still(), "waited": time.Since(started).Round(time.Millisecond).String(), "state": state}, nil
 	}
 	paceCmd.Flags().StringVar(&pace.Instant, "instant", "", "on: the cursor jumps, text lands at once and recordings do not hold; off: natural motion")
-	paceCmd.Flags().StringVar(&pace.Cursor, "cursor", "", "cursor speed multiplier, 1 is natural, 0.5 slower, 2 faster")
+	paceCmd.Flags().StringVar(&pace.Cursor, "speed", "", "cursor speed multiplier, 1 is natural, 0.5 slower, 2 faster")
 	paceCmd.Flags().StringVar(&pace.Typing, "typing", "", "delay between typed keys, such as 80ms")
 	paceCmd.Flags().StringVar(&pace.Settle, "settle", "", "the longest an action waits for the page to go still, 0 turns it off")
 	paceCmd.Flags().StringVar(&pace.Hold, "hold", "", "how long a recording holds on each settled result")

@@ -163,3 +163,17 @@ func TestOverlayBurst(t *testing.T) {
 	}
 	t.Fatal("no overlay tool")
 }
+
+func TestBrowserDefaultsToBrave(t *testing.T) {
+	pinHome(t)
+
+	okCLI(t, "config", "get")
+	if _, name, source := chosenBrowser(); name != defaultBrowserName || source != "the default browser" {
+		t.Fatalf("with nothing configured the browser is %s from %s, not Brave", name, source)
+	}
+	okCLI(t, "config", "set", "browser=Chrome")
+	okCLI(t, "config", "get")
+	if _, name, source := chosenBrowser(); name != "Chrome" || !strings.Contains(source, cli.LayerConfig) {
+		t.Fatalf("a configured browser name is not used: %s from %s", name, source)
+	}
+}
