@@ -290,58 +290,47 @@ func (w *worker) finish() {
 	_, _ = runOwn("close", "--session", w.session)
 }
 
-func freeProfile(index int, taken map[string]bool) string {
-	for n := index; ; n++ {
-		name := "test-" + strconv.Itoa(n)
-		if !taken[name] {
-			taken[name] = true
-			return name
-		}
+func (w *worker) open(headed bool) error {
+	args := []string{"open", "--session", w.session, "--isolated", "--headless=" + strconv.FormatBool(!headed), "--owner", strconv.Itoa(os.Getpid()), "--idle", "10m"}
+	if text, err := runOwn(args...); err != nil {
+		return &cli.Error{Code: cli.ExitFailure, Message: "worker " + strconv.Itoa(w.index) + " did not open: " + text}
 	}
+	pace := []string{"pace", "--settle", "0", "--hold", "0", "--instant", "on", "--session", w.session}
+	if natural {
+		pace = []string{"pace", "--instant", "off", "--session", w.session}
+	}
+	if text, err := runOwn(pace...); err != nil {
+		return &cli.Error{Code: cli.ExitFailure, Message: "worker " + strconv.Itoa(w.index) + ": " + text}
+	}
+	return nil
 }
 
 func runSpecs(cmd *cobra.Command, cases []specCase, options runOptions) ([]caseResult, error) {
-	workers := options.Workers
 	if options.Update {
 		if err := os.Setenv("NIMON_UPDATE_SNAPSHOTS", "true"); err != nil {
 			return nil, err
 		}
 	}
-	taken := map[string]bool{}
-	for _, entry := range readRegistry() {
-		if entry.State != stateDead {
-			taken[entry.Profile] = true
-		}
-	}
 	report := stream.Report(cmd.ErrOrStderr())
-	pool := make([]*worker, workers)
-	var opening sync.WaitGroup
+	pool := make([]*worker, options.Workers)
+	for index := range pool {
+		pool[index] = &worker{index: index, session: sessionName() + "-test-" + strconv.Itoa(os.Getpid()) + "-" + strconv.Itoa(index), options: options, seen: map[string]*story{}, failed: map[string]string{}}
+	}
 	var openErr error
 	var once sync.Once
-	for index := range pool {
-		w := &worker{index: index, session: sessionName() + "-test-" + strconv.Itoa(os.Getpid()) + "-" + strconv.Itoa(index), options: options, seen: map[string]*story{}, failed: map[string]string{}}
-		pool[index] = w
-		profile := freeProfile(index+1, taken)
+	var opening sync.WaitGroup
+	for index, w := range pool {
+		open := func() {
+			if err := w.open(options.Headed); err != nil {
+				once.Do(func() { openErr = err })
+			}
+		}
+		if index == 0 {
+			open()
+			continue
+		}
 		opening.Add(1)
-		go func() {
-			defer opening.Done()
-			args := []string{"open", "--session", w.session, "--profile", profile, "--headless=" + strconv.FormatBool(!options.Headed), "--owner", strconv.Itoa(os.Getpid()), "--idle", "10m"}
-			if text, err := runOwn(args...); err != nil {
-				once.Do(func() {
-					openErr = &cli.Error{Code: cli.ExitFailure, Message: "worker " + strconv.Itoa(w.index) + " did not open: " + text}
-				})
-				return
-			}
-			pace := []string{"pace", "--settle", "0", "--hold", "0", "--instant", "on", "--session", w.session}
-			if natural {
-				pace = []string{"pace", "--instant", "off", "--session", w.session}
-			}
-			if text, err := runOwn(pace...); err != nil {
-				once.Do(func() {
-					openErr = &cli.Error{Code: cli.ExitFailure, Message: "worker " + strconv.Itoa(w.index) + ": " + text}
-				})
-			}
-		}()
+		go func() { defer opening.Done(); open() }()
 	}
 	opening.Wait()
 	defer func() {

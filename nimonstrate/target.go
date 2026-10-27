@@ -103,7 +103,6 @@ const (
 type targetState struct {
 	hit
 	Visible  bool   `json:"visible"`
-	Stable   bool   `json:"stable"`
 	Enabled  bool   `json:"enabled"`
 	Editable bool   `json:"editable"`
 	Receives bool   `json:"receives"`
@@ -130,16 +129,19 @@ func (s *Session) actionable(target string, wanted need, timeout string) (hit, e
 	}
 	deadline := time.Now().Add(limit)
 	why := "nothing on the page matches it"
+	var last *box
 	for {
 		var state *targetState
 		if err := s.overlayInto(&state, "state", target); err != nil {
 			return hit{}, err
 		}
 		if state != nil {
+			still := last != nil && *last == state.Box
+			last = &state.Box
 			switch {
 			case !state.Visible:
 				why = "it is not visible"
-			case !state.Stable:
+			case !still:
 				why = "it is still moving"
 			case wanted >= needEnabled && !state.Enabled:
 				why = "it is disabled"
@@ -154,6 +156,6 @@ func (s *Session) actionable(target string, wanted need, timeout string) (hit, e
 		if time.Now().After(deadline) {
 			return hit{}, &cli.Error{Code: cli.ExitRefused, Message: target + " is not ready after " + limit.String() + ": " + why, Hint: "Run nimon look to see what the page holds, or raise --timeout."}
 		}
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(30 * time.Millisecond)
 	}
 }

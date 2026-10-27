@@ -114,7 +114,7 @@ func TestRegistryCommands(t *testing.T) {
 		tools[tool.Name] = tool.InputSchema["properties"].(map[string]any)["flags"].(map[string]any)["properties"].(map[string]any)
 		readOnly[tool.Name] = tool.Annotations["readOnlyHint"] == true
 	}
-	for name, flags := range map[string][]string{"review_site": {"parallel", "repo", "stored"}, "explore_site": {"parallel", "repo", "stored"}, "explore_scan": {"repo", "stored"}, "open": {"owner", "idle"}, "close": {"all", "stale"}, "sessions": {}} {
+	for name, flags := range map[string][]string{"review_site": {"parallel", "repo", "stored"}, "explore_site": {"parallel", "repo", "stored"}, "explore_scan": {"repo", "stored"}, "open": {"owner", "idle", "new-browser", "isolated"}, "close": {"all", "stale", "browser"}, "sessions": {}} {
 		got, ok := tools[name]
 		if !ok {
 			t.Fatalf("no tool %s", name)

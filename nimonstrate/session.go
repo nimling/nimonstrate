@@ -53,6 +53,7 @@ type Session struct {
 	scale      float64
 	headless   bool
 	ownTab     bool
+	context    cdp.BrowserContextID
 	browserPID int
 
 	mu          sync.Mutex
@@ -93,13 +94,14 @@ func newSession(parent context.Context, options serveOptions) (*Session, error) 
 		launched = started
 		wsURL = started.wsURL
 	}
-	ownTab := launched == nil && options.Shared != "" && options.Target == ""
+	ownTab := (launched == nil && options.Shared != "" || options.Isolated) && options.Target == ""
+	var browserContext cdp.BrowserContextID
 	if ownTab {
-		tab, err := newTab(parent, wsURL)
+		tab, created, err := newTab(parent, wsURL, options.Isolated)
 		if err != nil {
 			return nil, err
 		}
-		options.Target = tab
+		options.Target, browserContext = tab, created
 	}
 	allocCtx, allocCancel := chromedp.NewRemoteAllocator(parent, wsURL, chromedp.NoModifyURL)
 	var contextOptions []chromedp.ContextOption
@@ -126,6 +128,7 @@ func newSession(parent context.Context, options serveOptions) (*Session, error) 
 		scale:    options.Scale,
 		headless: options.Headless,
 		ownTab:   ownTab,
+		context:  browserContext,
 		mode:     modeWrite,
 		speed:    settingFloat("NIMON_CURSOR_SPEED", 1),
 		typing:   settingDuration("NIMON_TYPING_DELAY", 40*time.Millisecond),
@@ -406,28 +409,40 @@ func (s *Session) pageInfo() (string, string) {
 	return url, title
 }
 
-func (s *Session) close() {
+func (s *Session) close(withBrowser bool) {
 	if s.recorder != nil {
 		_ = s.recordStop()
 	}
-	if s.launch == nil {
-		if s.ownTab {
-			_ = chromedp.Run(s.ctx, page.Close())
+	if s.launch == nil && !s.ownTab {
+		_, _ = s.overlay("show", false)
+		s.cancel()
+		return
+	}
+	if !withBrowser {
+		if s.launch != nil {
+			if wsURL := s.launch.wsURL; wsURL != "" {
+				_, _, _ = newTab(context.Background(), wsURL, false)
+			}
+		}
+		if s.context != "" {
+			_ = target.DisposeBrowserContext(s.context).Do(s.browserExecutor())
 		} else {
-			_, _ = s.overlay("show", false)
+			_ = chromedp.Run(s.ctx, page.Close())
 		}
 		s.cancel()
 		return
 	}
-	_ = chromedp.Cancel(s.ctx)
+	_ = browser.Close().Do(s.browserExecutor())
 	s.cancel()
-	if s.launch.cmd != nil && s.launch.cmd.Process != nil {
-		pid := s.launch.cmd.Process.Pid
-		_ = s.launch.cmd.Process.Kill()
-		deadline := time.Now().Add(10 * time.Second)
-		for time.Now().Before(deadline) && alive(pid) {
-			time.Sleep(100 * time.Millisecond)
-		}
+	pid := s.browserPID
+	if s.launch != nil && s.launch.cmd != nil && s.launch.cmd.Process != nil {
+		pid = s.launch.cmd.Process.Pid
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) && alive(pid) {
+		time.Sleep(100 * time.Millisecond)
+	}
+	if alive(pid) {
 		killTree(pid)
 	}
 }
@@ -444,23 +459,41 @@ func (s *Session) gone() bool {
 	return s.launch.cmd == nil || s.launch.cmd.ProcessState != nil
 }
 
-func newTab(ctx context.Context, wsURL string) (string, error) {
+func newTab(ctx context.Context, wsURL string, isolated bool) (string, cdp.BrowserContextID, error) {
+	if isolated {
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		connection, err := chromedp.NewBrowser(ctx, wsURL)
+		if err != nil {
+			return "", "", &cli.Error{Code: cli.ExitFailure, Message: "could not reach the browser", Cause: err}
+		}
+		executor := cdp.WithExecutor(ctx, connection)
+		created, err := target.CreateBrowserContext().Do(executor)
+		if err != nil {
+			return "", "", &cli.Error{Code: cli.ExitFailure, Message: "could not open a private context in the browser", Cause: err}
+		}
+		tab, err := target.CreateTarget("about:blank").WithBrowserContextID(created).WithNewWindow(true).WithBackground(true).Do(executor)
+		if err != nil {
+			return "", "", &cli.Error{Code: cli.ExitFailure, Message: "could not open a tab in the private context", Cause: err}
+		}
+		return string(tab), created, nil
+	}
 	endpoint, err := url.Parse(wsURL)
 	if err != nil {
-		return "", cli.Rejected("unreadable browser address "+wsURL, "")
+		return "", "", cli.Rejected("unreadable browser address "+wsURL, "")
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPut, "http://"+endpoint.Host+"/json/new?about:blank", nil)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	response, err := (&http.Client{Timeout: 5 * time.Second}).Do(request)
 	if err != nil {
-		return "", &cli.Error{Code: cli.ExitFailure, Message: "could not open a tab in the shared browser", Cause: err}
+		return "", "", &cli.Error{Code: cli.ExitFailure, Message: "could not open a tab in the shared browser", Cause: err}
 	}
 	defer response.Body.Close()
 	var tab browserTab
 	if err := json.NewDecoder(response.Body).Decode(&tab); err != nil || tab.ID == "" {
-		return "", &cli.Error{Code: cli.ExitFailure, Message: "the shared browser did not open a tab: " + response.Status}
+		return "", "", &cli.Error{Code: cli.ExitFailure, Message: "the shared browser did not open a tab: " + response.Status}
 	}
-	return tab.ID, nil
+	return tab.ID, "", nil
 }

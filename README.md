@@ -36,7 +36,7 @@ It is different from the browser-agent and scraping tools it sits beside in thre
 
 5. **Learns each host and only re-reads what changed**. A per-host model keeps page fingerprints, shared regions, a css class census and learned selectors, so shared chrome is written once, unchanged pages are skipped, and `report` names what is new or gone since the last run.
 
-6. **Attaches, or launches Brave**. `attach <url>` drives a tab you already have open; otherwise it launches Brave, or the Chromium browser `nimon config set browser=<name|path>` names, on its own profile, and routes any triggered download into the store instead of a native save dialog.
+6. **One browser, many tabs**. Every session, command, test worker and agent opens a tab in the one browser running on its profile and leaves it running when done; `attach <url>` drives a tab you already have open; otherwise it launches Brave, or the Chromium browser `nimon config set browser=<name|path>` names, on its own profile, once, and routes any triggered download into the store instead of a native save dialog.
 
 7. **Preps a page for search, sharing, AI and everyone**. `prep` scores search metadata and keywords, what link unfurlers and AI crawlers read without javascript, the share image against each platform's limits, json-ld, llms.txt and robots.txt verdicts per bot, and accessibility and aria with a selector per finding, and renders the link as it unfurls on Google, Slack, Facebook, X, LinkedIn, Discord, iMessage and WhatsApp.
 
@@ -44,11 +44,11 @@ It is different from the browser-agent and scraping tools it sits beside in thre
 
 9. **Judges design and content against the project's own system**. `review` reads the project's `DESIGN.md` and `PRODUCT.md` when they exist and files a `design` bug for a colour, font or spacing off the system, a component unlike its siblings, a broken or overlapping region, or a known anti-pattern, and a `content` bug for placeholder, untranslated, contradictory or invented text.
 
-10. **Reviews a whole site in one browser**. `review site` and `explore site` discover every page first, from the walk and optionally from the repository's file router with `--repo`, store the list in `routes.json` for `--stored` reruns, then test `--parallel` pages at once, each in its own tab of the one browser, sharing its sign in. The run stays on the start host and stops with exit 4 when a page lands on a login. A browser that dies mid run is reopened on its profile and the page retried, a run that cannot finish exits non zero, and sessions a run opens close with it; `sessions` and `close --stale` show and clean what is left.
+10. **Reviews a whole site in one browser**. `review site` and `explore site` discover every page first, from the walk and optionally from the repository's file router with `--repo`, store the list in `routes.json` for `--stored` reruns, then test `--parallel` pages at once, each in its own tab of the one browser, sharing its sign in. The run stays on the start host and stops with exit 4 when a page lands on a login. A browser that dies mid run is reopened on its profile and the page retried, a run that cannot finish exits non zero, and sessions a run opens close their tabs with it while the browser keeps running; `sessions` and `close --stale` show and clean what is left.
 
 11. **Reads a page the way a person would**. `review read --prompt "<what to judge>"` lets the agent click, scroll, open menus and sub pages in read mode, take screenshots and look at them, then write what it thinks the page is and says, whether the point lands, what the product is, how the presentation reads, how intuitive it is and how the flow between pages feels, each claim grounded in a shot, to `reviews/<route>.md`; `--depth` reads the sub pages too and sums up the flow in `reviews/index.md`.
 
-12. **Writes and runs browser tests the way Playwright does, from one binary**. A test file is markdown, `tests/home.nimon.md`, with fixtures in the frontmatter, one test per section and before and after hooks, its steps the same command lines the cli takes. Locators by role and name, text, label, placeholder, test id, css and xpath chain with `>>` and filter with `has-text`, `nth` and `visible`; every action waits for its target to be visible, still and enabled, and runs instantly; `expect` retries text, value, count, attribute, class, css, url, title, javascript and screenshot assertions; `eval`, `network wait`, `network route` and `storage save|load` cover scripting, mocking and signing in. `tests run` runs them headless on parallel workers with retries, a trace per test and junit and json reports, and `story start --codegen` turns what you click into a test file.
+12. **Writes and runs browser tests the way Playwright does, from one binary**. A test file is markdown, `tests/home.nimon.md`, with fixtures in the frontmatter, one test per section and before and after hooks, its steps the same command lines the cli takes. Locators by role and name, text, label, placeholder, test id, css and xpath chain with `>>` and filter with `has-text`, `nth` and `visible`; every action waits for its target to be visible, still and enabled, and runs instantly; `expect` retries text, value, count, attribute, class, css, url, title, javascript and screenshot assertions; `eval`, `network wait`, `network route` and `storage save|load` cover scripting, mocking and signing in. `tests run` runs them on parallel workers, private contexts of the one running browser, with retries, a trace per test and junit and json reports, and `story start --codegen` turns what you click into a test file.
 
 ## Installation
 
@@ -130,7 +130,7 @@ Everything lands under `<store>/<host>/`, where the store is the project's `.nim
    nimon story run apply-coupon --every 30m
    ```
 
-3. **Test a page on every change.** Write `tests/home.nimon.md`, or record one with `story start home --codegen` and `story stop --file tests/home.nimon.md`, then run every test file headless on parallel workers with reports and traces.
+3. **Test a page on every change.** Write `tests/home.nimon.md`, or record one with `story start home --codegen` and `story stop --file tests/home.nimon.md`, then run every test file on parallel workers with reports and traces.
 
    ```sh
    nimon tests list

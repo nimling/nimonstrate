@@ -56,7 +56,6 @@ export interface Test {
 
 export interface State extends Hit {
   visible: boolean
-  stable: boolean
   enabled: boolean
   editable: boolean
   receives: boolean
@@ -748,22 +747,16 @@ function receives(e: Element, top: Element | null): boolean {
   return label !== null && (label.control === e || label.contains(e))
 }
 
-const frame = () => new Promise<void>((done) => setTimeout(done, 16))
-
-async function state(target: string): Promise<State | null> {
+function state(target: string): State | null {
   attach()
   const e = find(target)
   if (!e) return null
   scrollTo(e)
-  const before = box(e)
-  await frame()
-  await frame()
   const h = hit(e)
-  const stable = Math.abs(before.x - h.box.x) < 0.5 && Math.abs(before.y - h.box.y) < 0.5 && Math.abs(before.w - h.box.w) < 0.5 && Math.abs(before.h - h.box.h) < 0.5
   const shown = visible(e) && h.box.w > 0 && h.box.h > 0
   const top = shown ? topAt(h.cx, h.cy) : null
   const reached = shown && receives(e, top)
-  return { ...h, visible: shown, stable, enabled: enabled(e), editable: editable(e), receives: reached, covered: reached || !top ? '' : uniqueSelector(top) }
+  return { ...h, visible: shown, enabled: enabled(e), editable: editable(e), receives: reached, covered: reached || !top ? '' : uniqueSelector(top) }
 }
 
 function probe(target: string, what: string, arg: string): Probe {

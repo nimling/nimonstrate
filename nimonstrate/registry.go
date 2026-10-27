@@ -196,7 +196,7 @@ func strayIn(listing string, profiles string, known map[int]bool) []sessionEntry
 	return out
 }
 
-func reap(entry sessionEntry) {
+func reap(entry sessionEntry, withBrowser bool) {
 	if entry.State != stateDead && entry.State != stateStray && alive(entry.PID) {
 		if process, err := os.FindProcess(entry.PID); err == nil {
 			_ = process.Signal(os.Interrupt)
@@ -209,7 +209,7 @@ func reap(entry sessionEntry) {
 			killTree(entry.PID)
 		}
 	}
-	if entry.Shared == "" && !entry.Attached && alive(entry.BrowserPID) {
+	if withBrowser && entry.Shared == "" && !entry.Attached && alive(entry.BrowserPID) {
 		killTree(entry.BrowserPID)
 	}
 	if entry.Session != "" {
@@ -229,11 +229,14 @@ func closeRegistry(stale bool) []sessionEntry {
 		if stale && entry.State == stateLive {
 			continue
 		}
-		reap(entry)
+		reap(entry, !stale)
 		closed = append(closed, entry)
 	}
+	if stale {
+		return closed
+	}
 	for _, stray := range strayBrowsers(readRegistry()) {
-		reap(stray)
+		reap(stray, true)
 		closed = append(closed, stray)
 	}
 	return closed
@@ -273,4 +276,44 @@ func closeAll(cmd *cobra.Command, stale bool) error {
 
 func init() {
 	rootCmd.AddCommand(sessionsCmd)
+}
+
+func listeningPort(pid int) int {
+	raw, err := exec.Command("lsof", "-a", "-p", strconv.Itoa(pid), "-iTCP", "-sTCP:LISTEN", "-Fn").Output()
+	if err != nil {
+		return 0
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		if _, port, found := strings.Cut(strings.TrimPrefix(line, "n"), ":"); found && strings.HasPrefix(line, "n") {
+			if number, err := strconv.Atoi(port); err == nil && portOpen(number) {
+				return number
+			}
+		}
+	}
+	return 0
+}
+
+func profileBrowser(profile string) (browserProcess, string, bool) {
+	dir, err := profileDir(profile)
+	if err != nil {
+		return browserProcess{}, "", false
+	}
+	processes, _ := browserProcesses()
+	for _, process := range processes {
+		if process.DataDir != dir {
+			continue
+		}
+		if process.Port == 0 {
+			process.Port = listeningPort(process.PID)
+		}
+		if process.Port == 0 {
+			return browserProcess{}, "", false
+		}
+		_, ws, err := debuggerTabs(process.Port)
+		if err != nil || ws == "" {
+			return browserProcess{}, "", false
+		}
+		return process, ws, true
+	}
+	return browserProcess{}, "", false
 }

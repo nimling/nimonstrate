@@ -93,6 +93,9 @@ func launchExecutable(ctx context.Context, executable string, profile string, he
 	if err != nil {
 		return nil, err
 	}
+	if _, _, running := profileBrowser(profile); running {
+		return nil, cli.Refused("a browser already runs on the profile "+profile, "nimon open opens a tab in it; --new-browser needs a --profile no browser holds.")
+	}
 	_ = os.Remove(filepath.Join(dir, "DevToolsActivePort"))
 	for _, restored := range []string{"Sessions", "Current Session", "Current Tabs", "Last Session", "Last Tabs"} {
 		_ = os.RemoveAll(filepath.Join(dir, "Default", restored))
@@ -108,6 +111,7 @@ func launchExecutable(ctx context.Context, executable string, profile string, he
 		"--disable-infobars",
 		"--disable-background-timer-throttling",
 		"--disable-renderer-backgrounding",
+		"--disable-backgrounding-occluded-windows",
 		"--window-size=" + strconv.Itoa(width) + "," + strconv.Itoa(height+88),
 	}
 	if headless {

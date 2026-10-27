@@ -100,7 +100,7 @@ func (s *Session) storageSave(request storageRequest) (storageReply, error) {
 	if err != nil {
 		return storageReply{}, err
 	}
-	cookies, err := storage.GetCookies().Do(s.executor())
+	cookies, err := storage.GetCookies().WithBrowserContextID(s.context).Do(s.browserExecutor())
 	if err != nil {
 		return storageReply{}, err
 	}
@@ -150,7 +150,7 @@ func (s *Session) storageLoad(request storageRequest) (storageReply, error) {
 		params = append(params, param)
 	}
 	if len(params) > 0 {
-		if err := network.SetCookies(params).Do(s.executor()); err != nil {
+		if err := storage.SetCookies(params).WithBrowserContextID(s.context).Do(s.browserExecutor()); err != nil {
 			return storageReply{}, err
 		}
 	}
@@ -175,7 +175,7 @@ func (s *Session) storageLoad(request storageRequest) (storageReply, error) {
 }
 
 func (s *Session) storageClear() (map[string]int, error) {
-	if err := network.ClearBrowserCookies().Do(s.executor()); err != nil {
+	if err := storage.ClearCookies().WithBrowserContextID(s.context).Do(s.browserExecutor()); err != nil {
 		return nil, err
 	}
 	s.mu.Lock()

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/nimling/nimbody/cli"
@@ -22,6 +23,8 @@ var (
 	openOwner    int
 	openIdle     string
 	openTabOf    string
+	openNew      bool
+	openIsolated bool
 )
 
 type serveOptions struct {
@@ -38,6 +41,7 @@ type serveOptions struct {
 	Shared     string  `json:"shared,omitempty"`
 	Owner      int     `json:"owner,omitempty"`
 	Idle       string  `json:"idle,omitempty"`
+	Isolated   bool    `json:"isolated,omitempty"`
 }
 
 var serveCmd = &cobra.Command{
@@ -51,6 +55,10 @@ var serveCmd = &cobra.Command{
 		}
 		return serveSession(cmd.Context(), options)
 	},
+}
+
+type closeRequest struct {
+	Browser bool `json:"browser,omitempty"`
 }
 
 type op func(s *Session, payload json.RawMessage) (any, error)
@@ -77,11 +85,15 @@ func serveSession(ctx context.Context, options serveOptions) error {
 	if err != nil {
 		return err
 	}
-	defer session.close()
+	var closeBrowser atomic.Bool
+	defer func() { session.close(closeBrowser.Load()) }()
 
 	closing := make(chan struct{}, 1)
 	server, err := listenIPC(path, func(envelope Envelope) Reply {
 		if envelope.Command == "close" {
+			if request, err := decode[closeRequest](envelope.Payload); err == nil && request.Browser {
+				closeBrowser.Store(true)
+			}
 			select {
 			case closing <- struct{}{}:
 			default:
@@ -259,7 +271,7 @@ func opStatus(s *Session, payload json.RawMessage) (any, error) {
 
 var openCmd = &cobra.Command{
 	Use:     "open [route|url]",
-	Short:   "Launch the browser and the session, or a new tab in the browser another session holds on the same profile, and go to a route",
+	Short:   "Open a session as a tab in the one browser running on the profile, launching it only when none runs, and go to a route; --new-browser launches another",
 	Example: "  nimon open /checkout --headless --owner $$ --idle 10m",
 	Args:    cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -277,11 +289,11 @@ var openCmd = &cobra.Command{
 			if _, err := parseDuration(openIdle, 0); err != nil {
 				return err
 			}
-			options := serveOptions{Session: session, Profile: openProfile, Headless: openHeadless, Width: width, Height: height, Scale: scale, Owner: openOwner, Idle: openIdle}
+			options := serveOptions{Session: session, Profile: openProfile, Headless: openHeadless, Width: width, Height: height, Scale: scale, Owner: openOwner, Idle: openIdle, Isolated: openIsolated}
 			entries := readRegistry()
 			for _, entry := range entries {
 				if entry.State == stateDead && entry.Profile == openProfile && openTabOf == "" {
-					reap(entry)
+					reap(entry, false)
 				}
 			}
 			if openTabOf != "" {
@@ -294,11 +306,20 @@ var openCmd = &cobra.Command{
 				if host.Shared != "" {
 					options.Shared = host.Shared
 				}
+			} else if openNew {
+				if _, _, running := profileBrowser(openProfile); running {
+					return cli.Refused("the profile "+openProfile+" already has a running browser, and two cannot share one profile", "Pass --profile <another> with --new-browser, or leave --new-browser off to open a tab in it.")
+				}
+				if _, err := browserExecutable(); err != nil {
+					return err
+				}
 			} else if host, found := hostBrowser(entries, openProfile, alive); found {
 				options.Attach, options.Browser, options.BrowserPID, options.Shared = host.WS, host.Browser, host.BrowserPID, host.Session
 				if host.Shared != "" {
 					options.Shared = host.Shared
 				}
+			} else if running, ws, found := profileBrowser(openProfile); found {
+				options.Attach, options.Browser, options.BrowserPID, options.Shared = ws, running.Name, running.PID, "browser"
 			} else if _, err := browserExecutable(); err != nil {
 				return err
 			}
@@ -325,23 +346,24 @@ var openCmd = &cobra.Command{
 }
 
 var (
-	closeEvery bool
-	closeStale bool
+	closeEvery   bool
+	closeStale   bool
+	closeBrowser bool
 )
 
 var closeCmd = &cobra.Command{
 	Use:     "close",
-	Short:   "Stop the recording if one runs, close the browser and end the session; --all or --stale close every session or the stale ones with their browsers",
-	Example: "  nimon close --stale",
+	Short:   "Stop the recording if one runs and close the session and its tab, leaving the browser running; --browser quits the browser, --all closes every session and browser, --stale the dead, orphaned and idle sessions",
+	Example: "  nimon close\n  nimon close --stale\n  nimon close --browser",
 	Args:    cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if closeEvery || closeStale {
 			return closeAll(cmd, closeStale && !closeEvery)
 		}
 		var result map[string]string
-		if err := call("close", nil, &result); err != nil {
+		if err := call("close", closeRequest{Browser: closeBrowser}, &result); err != nil {
 			if entry, found := registered(sessionName()); found {
-				reap(entry)
+				reap(entry, closeBrowser)
 				cmd.Println("closed " + sessionName())
 				return nil
 			}
@@ -375,6 +397,9 @@ func init() {
 	openCmd.Flags().StringVar(&openIdle, "idle", "", "close the session after this long with no command, 0 never, NIMON_IDLE")
 	openCmd.Flags().StringVar(&openTabOf, "tab-of", "", "open a tab in the browser this session holds, sharing its profile and cookies, and never launch one")
 	_ = openCmd.Flags().MarkHidden("tab-of")
+	openCmd.Flags().BoolVar(&openNew, "new-browser", false, "launch a browser of its own even when one runs, on a --profile no running browser holds")
+	openCmd.Flags().BoolVar(&openIsolated, "isolated", false, "open the tab in a private context of the browser: its own cookies and storage, gone when the session closes")
+	closeCmd.Flags().BoolVar(&closeBrowser, "browser", false, "also quit the browser, closing every session that has a tab in it")
 	closeCmd.Flags().BoolVar(&closeEvery, "all", false, "close every session on this machine and every browser nimon launched that no session holds")
 	closeCmd.Flags().BoolVar(&closeStale, "stale", false, "close the sessions whose daemon, owner or browser is gone or that sat idle past their timeout, and stray browsers")
 	openCmd.PreRun = func(cmd *cobra.Command, args []string) {

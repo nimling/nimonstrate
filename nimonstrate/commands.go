@@ -799,10 +799,10 @@ var testsListCmd = &cobra.Command{
 
 var testsRunCmd = &cobra.Command{
 	Use:   "run [file|dir|story|tag-id]...",
-	Short: "Run tests headless on parallel workers, each test in a cleared browser, with retries, a trace per test and list, junit and json reports; a tag id runs that data-nim test on the open page",
+	Short: "Run tests on parallel workers, private contexts of the one browser, each test cleared first, with retries, a trace per test and list, junit and json reports; a tag id runs that data-nim test on the open page",
 	Long: `Run the tests of *` + specSuffix + ` files and stories, every one in the project when none is named.
-Each worker is its own headless browser; before every test its cookies and storage are cleared, the viewport set and the
-file's storage state loaded, then the before each hooks, the test and the after each hooks run, with actions instant and
+Each worker is a private context of the one running browser, launched headless when none runs; before every test its
+cookies and storage are cleared, the viewport set and the file's storage state loaded, then the before each hooks, the test and the after each hooks run, with actions instant and
 auto-waiting. A failed test is retried --retries times and passes as flaky when a retry passes. Each test writes
 trace.json, and screenshots per --trace, under --output; --video records each test. An argument that is no file and no
 story is a data-nim tag id, run in the open session as before.`,
@@ -880,13 +880,13 @@ func init() {
 	testsListCmd.Flags().BoolVar(&testsCheck, "check", false, "with --tags, resolve every step and flag the stale ones")
 	testsListCmd.Flags().StringVar(&runFlags.Grep, "grep", "", "only tests whose title, name or file matches this regular expression")
 	testsRunCmd.Flags().StringVar(&runFlags.Grep, "grep", "", "only tests whose title, name or file matches this regular expression")
-	testsRunCmd.Flags().IntVar(&runFlags.Workers, "workers", 0, "how many browsers run tests at once, half the cpus by default")
+	testsRunCmd.Flags().IntVar(&runFlags.Workers, "workers", 0, "how many private contexts of the browser run tests at once, half the cpus by default")
 	testsRunCmd.Flags().IntVar(&runFlags.Retries, "retries", -1, "retry a failed test this many times, the file's retries by default, else 0")
 	testsRunCmd.Flags().StringSliceVar(&runFlags.Reporter, "reporter", []string{"list"}, "list prints the results, junit writes junit.xml and json results.json under --output")
 	testsRunCmd.Flags().StringVar(&runFlags.Output, "output", "", "where results and traces go, <store>/test-results by default")
 	testsRunCmd.Flags().StringVar(&runFlags.Trace, "trace", traceFail, "on: a screenshot after every step; failure: one at the failing step; off: no trace")
 	testsRunCmd.Flags().BoolVar(&runFlags.Video, "video", false, "record each test to mp4 with the recorder")
-	testsRunCmd.Flags().BoolVar(&runFlags.Headed, "headed", false, "show the browsers instead of running headless")
+	testsRunCmd.Flags().BoolVar(&runFlags.Headed, "headed", false, "when no browser runs yet, launch it with a window instead of headless")
 	testsRunCmd.Flags().BoolVar(&runFlags.Update, "update-snapshots", false, "write the screenshot baselines instead of comparing")
 	testsCmd.AddCommand(testsListCmd, testsRunCmd)
 

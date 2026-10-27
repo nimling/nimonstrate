@@ -4,10 +4,10 @@
 
 ```
 nimon
-  open [route|url] [--session --profile --headless --viewport WxH --scale --owner <pid> --idle 30m]   launch a browser, or a tab in the one a live session holds on the profile, and the daemon
+  open [route|url] [--session --profile --headless --viewport WxH --scale --owner <pid> --idle 30m --isolated --new-browser]   a tab in the one browser running on the profile, found by its DevTools port, launched only when none runs
   attach <url> [--relaunch]                                      drive a tab the person already has open, in whatever browser holds it
   browsers                                                       every running browser, its DevTools port and profile, cached in ~/.nimon/browsers.json
-  close [--all --stale] | status | doctor                        --stale: dead, orphaned and idle sessions and stray browsers; doctor: browser path, ffmpeg, claude, gh
+  close [--browser --all --stale] | status | doctor              close ends the session and its tab, the browser keeps running; --browser quits it; --all every session and browser; --stale the dead, orphaned and idle sessions; doctor: browser path, ffmpeg, claude, gh
   sessions                                                       every session: state, daemon and owner pid, profile, browser pid, last use; stray browsers
   service up|down|status|logs [name]
   go <route|url>                                                 route resolved against NIMON_BASE_URL
