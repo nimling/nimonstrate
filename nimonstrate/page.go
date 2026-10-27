@@ -89,7 +89,7 @@ type waitRequest struct {
 }
 
 func (s *Session) wait(request waitRequest) (any, error) {
-	timeout, err := parseDuration(request.Timeout, 10*time.Second)
+	timeout, err := patience(request.Timeout)
 	if err != nil {
 		return nil, err
 	}
@@ -392,112 +392,6 @@ func (s *Session) inspect(request inspectRequest) (any, error) {
 	return nil, cli.Rejected("inspect console, network, a11y or clear", "")
 }
 
-type expectRequest struct {
-	Target string `json:"target"`
-	Kind   string `json:"kind"`
-	Arg    string `json:"arg,omitempty"`
-}
-
-func (s *Session) expect(request expectRequest) (any, error) {
-	s.step("expect", request.Target, request.Kind+" "+request.Arg)
-	switch request.Kind {
-	case "visible":
-		return s.resolveWithin(request.Target, 5*time.Second)
-	case "hidden":
-		return s.wait(waitRequest{Gone: request.Target, Timeout: "5s"})
-	case "url":
-		return s.wait(waitRequest{URL: request.Arg, Timeout: "5s"})
-	case "text":
-		if request.Target == "" {
-			return s.wait(waitRequest{Text: request.Arg, Timeout: "5s"})
-		}
-		found, err := s.resolveWithin(request.Target, 5*time.Second)
-		if err != nil {
-			return nil, err
-		}
-		var text string
-		if err := chromedp.Run(s.ctx, chromedp.Evaluate(pointScript(found.CX, found.CY, "innerText"), &text)); err != nil {
-			return nil, err
-		}
-		if !strings.Contains(text, request.Arg) {
-			return nil, cli.Refused(request.Target+" reads "+strconv.Quote(strings.TrimSpace(text))+", not "+strconv.Quote(request.Arg), "")
-		}
-		return map[string]string{"text": text}, nil
-	case "value":
-		found, err := s.resolveWithin(request.Target, 5*time.Second)
-		if err != nil {
-			return nil, err
-		}
-		var value string
-		if err := chromedp.Run(s.ctx, chromedp.Evaluate(pointScript(found.CX, found.CY, "value"), &value)); err != nil {
-			return nil, err
-		}
-		if value != request.Arg {
-			return nil, cli.Refused(request.Target+" holds "+strconv.Quote(value)+", not "+strconv.Quote(request.Arg), "")
-		}
-		return map[string]string{"value": value}, nil
-	case "count":
-		op, number, err := parseCount(request.Arg)
-		if err != nil {
-			return nil, err
-		}
-		selector := strings.TrimPrefix(request.Target, "css=")
-		if selector == request.Target {
-			return nil, cli.Rejected("count expects a css= target", "")
-		}
-		var count int
-		if err := chromedp.Run(s.ctx, chromedp.Evaluate("document.querySelectorAll("+strconv.Quote(selector)+").length", &count)); err != nil {
-			return nil, err
-		}
-		if !compare(count, op, number) {
-			return nil, cli.Refused(selector+" matches "+strconv.Itoa(count)+" elements, expected "+op+" "+strconv.Itoa(number), "")
-		}
-		return map[string]int{"count": count}, nil
-	}
-	return nil, cli.Rejected("expect visible, hidden, text:<str>, value:<str>, url:<str> or count<op><n>", "")
-}
-
-func pointScript(x float64, y float64, property string) string {
-	return "(() => { const el = document.elementFromPoint(" + ftoa(x) + ", " + ftoa(y) + "); return el ? String(el." + property + " ?? '') : ''; })()"
-}
-
-func parseCount(text string) (string, int, error) {
-	text = strings.TrimSpace(text)
-	for _, op := range []string{">=", "<=", "==", "!=", ">", "<", "="} {
-		if strings.HasPrefix(text, op) {
-			number, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(text, op)))
-			if err != nil {
-				return "", 0, cli.Rejected("count looks like count>=3, got "+text, "")
-			}
-			if op == "=" {
-				op = "=="
-			}
-			return op, number, nil
-		}
-	}
-	number, err := strconv.Atoi(text)
-	if err != nil {
-		return "", 0, cli.Rejected("count looks like count>=3, got "+text, "")
-	}
-	return "==", number, nil
-}
-
-func compare(count int, op string, number int) bool {
-	switch op {
-	case ">=":
-		return count >= number
-	case "<=":
-		return count <= number
-	case ">":
-		return count > number
-	case "<":
-		return count < number
-	case "!=":
-		return count != number
-	}
-	return count == number
-}
-
 func (s *Session) handleDialog(accept bool, text string) error {
 	if accept {
 		if err := s.guardInput("accepting a dialog"); err != nil {
@@ -526,6 +420,7 @@ func (s *Session) tests() ([]tagTest, error) {
 }
 
 func (s *Session) step(kind string, target string, detail string) {
+	s.markAction(kind)
 	if s.recorder != nil {
 		s.recorder.step(kind, target, detail)
 	}

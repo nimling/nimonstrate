@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/chromedp/cdproto/fetch"
 	"github.com/chromedp/cdproto/network"
 	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
@@ -61,6 +62,7 @@ func (s *Session) onRequest(event *network.EventRequestWillBeSent) {
 	if !captured(event.Type) || event.Request == nil {
 		return
 	}
+	s.seeOrigin(event.Request.URL)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if event.RedirectResponse != nil {
@@ -615,6 +617,266 @@ func init() {
 	networkLogCmd.Flags().BoolVar(&networkFull, "full", false, "every request as markdown: headers and bodies sent and received, credentials redacted")
 	networkPageCmd.Flags().BoolVar(&networkGlobal, "global", false, "write under ~/"+projectDirName+"/<host> even inside a project")
 	networkExportCmd.Flags().StringVar(&networkOut, "out", "", "write the document here instead of stdout")
-	networkCmd.AddCommand(networkLogCmd, networkClearCmd, networkPageCmd, networkListCmd, networkShowCmd, networkExportCmd)
+	networkCmd.AddCommand(networkLogCmd, networkClearCmd, networkPageCmd, networkListCmd, networkShowCmd, networkExportCmd, networkWaitCmd, networkRouteCmd, networkUnrouteCmd)
 	rootCmd.AddCommand(networkCmd)
+}
+
+var acting = map[string]bool{"go": true, "click": true, "drag": true, "type": true, "fill": true, "check": true, "press": true, "select": true, "upload": true}
+
+type networkWaitRequest struct {
+	URL     string `json:"url"`
+	Method  string `json:"method,omitempty"`
+	Status  int    `json:"status,omitempty"`
+	Request bool   `json:"request,omitempty"`
+	Timeout string `json:"timeout,omitempty"`
+}
+
+type routeRule struct {
+	URL         string            `json:"url"`
+	Method      string            `json:"method,omitempty"`
+	Status      int               `json:"status"`
+	Body        string            `json:"body,omitempty"`
+	ContentType string            `json:"content_type,omitempty"`
+	Headers     map[string]string `json:"headers,omitempty"`
+	Abort       bool              `json:"abort,omitempty"`
+	Hits        int               `json:"hits"`
+}
+
+func urlMatcher(pattern string) (*regexp.Regexp, error) {
+	if len(pattern) > 1 && strings.HasPrefix(pattern, "/") && strings.HasSuffix(pattern, "/") {
+		return regexp.Compile(pattern[1 : len(pattern)-1])
+	}
+	if !strings.ContainsAny(pattern, "*?") {
+		return regexp.Compile(regexp.QuoteMeta(pattern))
+	}
+	quoted := regexp.QuoteMeta(pattern)
+	quoted = strings.ReplaceAll(quoted, `\*\*`, ".*")
+	quoted = strings.ReplaceAll(quoted, `\*`, "[^/]*")
+	quoted = strings.ReplaceAll(quoted, `\?`, ".")
+	return regexp.Compile("^" + quoted + "$")
+}
+
+func (s *Session) markAction(kind string) {
+	if !acting[kind] {
+		return
+	}
+	s.mu.Lock()
+	s.actionSeq = s.exchangeSeq
+	s.mu.Unlock()
+}
+
+func (s *Session) networkWait(request networkWaitRequest) (networkRow, error) {
+	match, err := urlMatcher(request.URL)
+	if err != nil {
+		return networkRow{}, cli.Rejected("unreadable url pattern "+request.URL+": "+err.Error(), "")
+	}
+	limit, err := patience(request.Timeout)
+	if err != nil {
+		return networkRow{}, err
+	}
+	deadline := time.Now().Add(limit)
+	for {
+		s.mu.Lock()
+		var found *exchange
+		for _, ex := range s.exchanges {
+			if ex.Seq <= s.actionSeq || !match.MatchString(ex.URL) || (request.Method != "" && !strings.EqualFold(ex.Method, request.Method)) {
+				continue
+			}
+			if request.Request || !ex.Pending {
+				copied := *ex
+				found = &copied
+				break
+			}
+		}
+		s.mu.Unlock()
+		if found != nil {
+			row := networkRow{Seq: found.Seq, Method: found.Method, Status: found.outcome(), Ms: found.Millis, Type: found.Type, URL: found.URL}
+			if request.Status != 0 && found.Status != request.Status {
+				return row, &cli.Error{Code: cli.ExitFailure, Message: found.Method + " " + found.URL + " answered " + found.outcome() + ", expected " + strconv.Itoa(request.Status)}
+			}
+			return row, nil
+		}
+		if time.Now().After(deadline) {
+			return networkRow{}, &cli.Error{Code: cli.ExitFailure, Message: "no request to " + request.URL + " since the last action within " + limit.String(), Hint: "Run nimon network log to see what was sent."}
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+func (s *Session) route(rule routeRule) ([]routeRule, error) {
+	if _, err := urlMatcher(rule.URL); err != nil {
+		return nil, cli.Rejected("unreadable url pattern "+rule.URL+": "+err.Error(), "")
+	}
+	s.mu.Lock()
+	s.routes = append(s.routes, rule)
+	start := !s.fetching
+	s.fetching = true
+	rules := append([]routeRule{}, s.routes...)
+	s.mu.Unlock()
+	if start {
+		if err := fetch.Enable().WithPatterns([]*fetch.RequestPattern{{URLPattern: "*", RequestStage: fetch.RequestStageRequest}}).Do(s.executor()); err != nil {
+			return nil, err
+		}
+	}
+	return rules, nil
+}
+
+func (s *Session) unroute(pattern string) ([]routeRule, error) {
+	s.mu.Lock()
+	var kept []routeRule
+	for _, rule := range s.routes {
+		if pattern != "" && rule.URL != pattern {
+			kept = append(kept, rule)
+		}
+	}
+	s.routes = kept
+	stop := len(kept) == 0 && s.fetching
+	if stop {
+		s.fetching = false
+	}
+	rules := append([]routeRule{}, kept...)
+	s.mu.Unlock()
+	if stop {
+		if err := fetch.Disable().Do(s.executor()); err != nil {
+			return nil, err
+		}
+	}
+	return rules, nil
+}
+
+func (s *Session) onPaused(event *fetch.EventRequestPaused) {
+	executor := s.executor()
+	s.mu.Lock()
+	var rule *routeRule
+	for index := len(s.routes) - 1; index >= 0; index-- {
+		candidate := &s.routes[index]
+		match, err := urlMatcher(candidate.URL)
+		if err == nil && match.MatchString(event.Request.URL) && (candidate.Method == "" || strings.EqualFold(candidate.Method, event.Request.Method)) {
+			candidate.Hits++
+			copied := *candidate
+			rule = &copied
+			break
+		}
+	}
+	s.mu.Unlock()
+	switch {
+	case rule == nil:
+		_ = fetch.ContinueRequest(event.RequestID).Do(executor)
+	case rule.Abort:
+		_ = fetch.FailRequest(event.RequestID, network.ErrorReasonFailed).Do(executor)
+	default:
+		headers := []*fetch.HeaderEntry{{Name: "Content-Type", Value: rule.ContentType}, {Name: "Access-Control-Allow-Origin", Value: "*"}}
+		for name, value := range rule.Headers {
+			headers = append(headers, &fetch.HeaderEntry{Name: name, Value: value})
+		}
+		_ = fetch.FulfillRequest(event.RequestID, int64(rule.Status)).WithResponseHeaders(headers).WithBody(base64.StdEncoding.EncodeToString([]byte(rule.Body))).Do(executor)
+	}
+}
+
+var (
+	networkWaitMethod string
+	networkWaitStatus int
+	networkWaitSent   bool
+	routeMethod       string
+	routeStatus       int
+	routeBody         string
+	routeFile         string
+	routeType         string
+	routeHeaders      []string
+	routeAbort        bool
+)
+
+var networkWaitCmd = &cobra.Command{
+	Use:         "wait <url-pattern>",
+	Annotations: map[string]string{"mcp": "read"},
+	Short:       "Wait for a request since the last action to answer, and with --status assert its status",
+	Long: `Wait for a fetch, xhr or document request made since the last action, go, click, fill, press and the like, to answer.
+The pattern is a substring, a glob with * and ** or a /regular expression/. --request waits only for it to be sent.`,
+	Example: "  nimon run 'click role=button[name=\"Save\"]' 'network wait /api/pages --method POST --status 201'",
+	Args:    cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		request := networkWaitRequest{URL: args[0], Method: networkWaitMethod, Status: networkWaitStatus, Request: networkWaitSent, Timeout: Setting("NIMON_TIMEOUT")}
+		return remote("network.wait", request)(cmd, args)
+	},
+}
+
+var networkRouteCmd = &cobra.Command{
+	Use:   "route <url-pattern>",
+	Short: "Answer every matching request with a mocked response, or fail it with --abort, until unrouted or the session ends",
+	Long: `Answer every request whose url matches with --status, --body or --file, --content-type and --header name=value,
+or fail it with --abort. The newest matching route wins. The pattern is a substring, a glob with * and ** or a /regular expression/.`,
+	Example: "  nimon network route '**/api/pages' --body '[{\"id\":1,\"title\":\"Ingest\"}]'\n  nimon network route '**/api/metrics*' --status 500\n  nimon network route '*.png' --abort",
+	Args:    cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		rule := routeRule{URL: args[0], Method: routeMethod, Status: routeStatus, Body: routeBody, ContentType: routeType, Abort: routeAbort, Headers: map[string]string{}}
+		if routeFile != "" {
+			raw, err := os.ReadFile(routeFile)
+			if err != nil {
+				return cli.Rejected("cannot read "+routeFile+": "+err.Error(), "")
+			}
+			rule.Body = string(raw)
+		}
+		if rule.ContentType == "" {
+			rule.ContentType = "text/plain"
+			if json.Valid([]byte(rule.Body)) && strings.TrimSpace(rule.Body) != "" {
+				rule.ContentType = "application/json"
+			}
+		}
+		for _, header := range routeHeaders {
+			name, value, found := strings.Cut(header, "=")
+			if !found {
+				return cli.Rejected("a header looks like name=value, got "+header, "")
+			}
+			rule.Headers[name] = value
+		}
+		return remote("network.route", rule)(cmd, args)
+	},
+}
+
+var networkUnrouteCmd = &cobra.Command{
+	Use:     "unroute [url-pattern]",
+	Short:   "Remove the route with this pattern, or every route, and let requests through again",
+	Example: "  nimon network unroute '**/api/pages'",
+	Args:    cobra.MaximumNArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		pattern := ""
+		if len(args) == 1 {
+			pattern = args[0]
+		}
+		return remote("network.unroute", routeRule{URL: pattern})(cmd, args)
+	},
+}
+
+func init() {
+	ops["network.wait"] = func(s *Session, payload json.RawMessage) (any, error) {
+		request, err := decode[networkWaitRequest](payload)
+		if err != nil {
+			return nil, err
+		}
+		return s.networkWait(request)
+	}
+	ops["network.route"] = func(s *Session, payload json.RawMessage) (any, error) {
+		rule, err := decode[routeRule](payload)
+		if err != nil {
+			return nil, err
+		}
+		return s.route(rule)
+	}
+	ops["network.unroute"] = func(s *Session, payload json.RawMessage) (any, error) {
+		rule, err := decode[routeRule](payload)
+		if err != nil {
+			return nil, err
+		}
+		return s.unroute(rule.URL)
+	}
+	networkWaitCmd.Flags().StringVar(&networkWaitMethod, "method", "", "only a request with this method")
+	networkWaitCmd.Flags().IntVar(&networkWaitStatus, "status", 0, "fail unless the response has this status")
+	networkWaitCmd.Flags().BoolVar(&networkWaitSent, "request", false, "wait for the request to be sent, not answered")
+	networkRouteCmd.Flags().StringVar(&routeMethod, "method", "", "only requests with this method")
+	networkRouteCmd.Flags().IntVar(&routeStatus, "status", 200, "the status of the mocked response")
+	networkRouteCmd.Flags().StringVar(&routeBody, "body", "", "the body of the mocked response")
+	networkRouteCmd.Flags().StringVar(&routeFile, "file", "", "read the body from this file")
+	networkRouteCmd.Flags().StringVar(&routeType, "content-type", "", "the content type, application/json when the body is json, else text/plain")
+	networkRouteCmd.Flags().StringArrayVar(&routeHeaders, "header", nil, "a response header as name=value, repeatable")
+	networkRouteCmd.Flags().BoolVar(&routeAbort, "abort", false, "fail the request instead of answering it")
 }

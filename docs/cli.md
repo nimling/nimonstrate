@@ -11,12 +11,17 @@ nimon
   sessions                                                       every session: state, daemon and owner pid, profile, browser pid, last use; stray browsers
   service up|down|status|logs [name]
   go <route|url>                                                 route resolved against NIMON_BASE_URL
-  click|dblclick|rightclick|hover <target> [--duration]
+  click <target> [--double --right]   move <target>               every action waits for its target to be attached, visible, still, enabled and hit, up to --timeout
+  fill <target> <value>   check <target>   uncheck <target>     clear and fill a field; check or uncheck only when it is not already
   move <target|@x,y>   drag <from> <to>   scroll [target] --by <dy>
   type <target> <text> [--delay]   press <keys>                  e.g. "Meta+K", "Enter"
   select <target> <value>   upload <target> <file>...   dialog [text] [--dismiss]
   wait <target|--text|--url|--idle|--gone> [--timeout]
-  expect <target> visible|hidden|text:<str>|value:<str>|url:<str>|count<op><n>   the expect grammar of vite-plugin.md, non zero on failure
+  expect <target|page> [assertion] [--not --timeout]               retried until it holds: visible, hidden, enabled, disabled, editable, checked, unchecked, focused, text:, exact:, value:, attr:<n>[=<v>], class:, css:<p>=<v>, count<op><n>, url:, title:, js:<expr>, screenshot:<name>; /regex/ for any string
+  eval <expression|function> [--on <target>]                       javascript in the page, or a function called with the element
+  storage save <name> | load <name> | clear                       cookies and local storage in ~/.nimon/storage/<name>.json, a signed in state for tests
+  network wait <url-pattern> [--method --status --request]        a request since the last action, its status asserted
+  network route <url-pattern> [--status --body --file --content-type --header --abort] | unroute [pattern]   mock or fail matching requests
   focus <target> [--dim --pad --for] | focus off                 spotlight dimming
   zoom <target|x,y,w,h> [--scale --duration] | zoom reset
   caption <text> [--for]   overlay keys|cursor|all on|off | overlay burst confetti|emoji|off [--when click,keys --emoji]
@@ -25,7 +30,8 @@ nimon
   inspect console|network|a11y|clear
   run <command>... | -                                           several commands in one call, stops at the first failure
   auto "<goal>" [--max-steps --model --record --post]            the claude cli drives the session with the nimon skill; --post in post mode
-  tests list [--route --file] | tests run <id...>                data-nim tags
+  tests list [file|dir|story]... [--grep] | tests list --tags [--route --check]   the tests of *.nimon.md files and stories, or the data-nim tags of the page
+  tests run [file|dir|story|tag-id]... [--workers --retries --grep --reporter list,junit,json --output --trace on|off|failure --video --headed --update-snapshots]   story.md
   story new <name> [--start] | list [--unresolved] | resolve <name>
            | run <name...> [--strict --mp4 --gif --no-record] | check [name...]     story.md
   record start [--name] | stop [--mp4 --gif] | status | list | export <id> --format mp4|gif [--no-zoom]
@@ -53,7 +59,7 @@ nimon
   prep page|site [route|url] [--viewport mobile,tablet,desktop]   readiness, optionally across named viewports; --a11y lists every accessibility finding, --previews=false skips the share preview render
   routes                                                         the urls behind the page's tab bar buttons
   page show|files [route|url] [--only feature,bug,review,...]    everything stored about a page, as one document or a file list
-  story start|stop|new|list|resolve|run|check                    repeatable flows per host, recorded by doing them
+  story start [--codegen] | stop [--file] | new | list | resolve | run | check   repeatable flows per host, recorded by doing them; --codegen writes what a person does
   pace [--instant --speed --typing --settle --hold]   still [--for]   cursor and typing speed, waiting for the page to go still
   site show|learn|diff|selectors [url]                           the host model: fingerprints, shared regions, class census, selectors, versions, cached diff
   prep page|site [route|url]                                     search, share preview, embed, AI, app, accessibility and content readiness, scored, with a preview image per platform and version detection
@@ -75,12 +81,17 @@ One resolver in the overlay, tried in this order:
 |---|---|
 | tag handle | `nim=checkout.coupon` |
 | test step | `step=coupon#2` |
-| role and name | `role=button[name="Save"]`, searched first among what look lists; a pointer element with no role is `generic` |
+| role and name | `role=button[name="Save"]`, searched first among what look lists; `[exact]` for an exact name, `[level=2]` for a heading level; a pointer element with no role is `generic` |
 | text | `text="Apply"` or bare `Apply`: visible body text, exact then substring, then the name look shows, so an icon button answers to its aria-label |
-| label | `label="Email"` |
-| css | `css=.foo` |
+| label | `label="Email"`, the control a label, aria-label or placeholder names |
+| test id | `testid=search`, `data-testid` |
+| placeholder, alt, title | `placeholder="Search pages"`, `alt="Logo"`, `title="Close"`: exact then substring |
+| css | `css=.foo`, through open shadow roots |
+| xpath | `xpath=//main//h2` |
 | snapshot ref | `ref=12` from the last snapshot, recounted the same way when the page has reloaded or rerendered since |
 | raw coordinates | `@640,312` |
+
+A target chains with `>>`: each part searches inside what the part before it matched, `css=nav >> role=link[name="Pages"]`. A part may instead filter what came before: `nth=<i>` (from 0, negative from the end), `first`, `last`, `visible`, `has-text=<str>`, `has-not-text=<str>`, `has=<target>`, `has-not=<target>`, so `css=li.row >> has-text=Alerts >> role=button`. `expect <target> count<op><n>` counts every match of any target.
 
 ## Config
 
@@ -91,7 +102,7 @@ One resolver in the overlay, tried in this order:
 3. Precedence: flag, then `NIMON_*` env, then `--env <file>` layers (repeatable, every key loaded), then local, then the named config picked by `--config`, `NIMON_CONFIG`, `use:`, `default:`, then the built in default.
 4. `config get` prints the active config and every value with its layer; `config list`, `config set [--to <name>|--local] key=value`, `config use <name>`, `config init [name]`, `config local on|off`, `config path`. A key is the `NIMON_` name lowercased without the prefix.
 5. A `protected: "true"` config guards every write: the plan is printed and `yes` asked for, `--yes` confirms in a pipe, `--plan` prints and stops.
-6. `.nimon/run/`, `.nimon/pr/`, `.nimon/*/recordings/` and `.nimon/*/shots/` are added to `.gitignore` on first write; `config.yaml`, `stories/`, `<host>/chart/` and `<host>/features/` stay tracked.
+6. `.nimon/run/`, `.nimon/pr/`, `.nimon/test-results/`, `.nimon/*/recordings/` and `.nimon/*/shots/` are added to `.gitignore` on first write; `config.yaml`, `snapshots/`, `stories/`, `<host>/chart/` and `<host>/features/` stay tracked.
 
 Keys:
 
@@ -103,7 +114,7 @@ Keys:
 | `NIMON_VIEWPORT` | `1440x900` |
 | `NIMON_BROWSER_SCALE` | `2` |
 | `NIMON_BROWSER_ARGS` | |
-| `NIMON_BASE_URL` | |
+| `NIMON_BASE_URL` | the base a route resolves against, `--base-url` |
 | `NIMON_ROUTES` | glob to route, e.g. `web/src/pages/settings/**=/settings`, used by the PR skill |
 | `NIMON_SESSION` | one per repository |
 | `NIMON_SERVICES` | `.nimon/services.json`, a json array of `{name, command, cwd, env, ready, timeout}` |
@@ -118,6 +129,8 @@ Keys:
 | `NIMON_KEYS_SHOW` | `true` |
 | `NIMON_KEYS_POSITION` | |
 | `NIMON_TYPING_DELAY` | |
+| `NIMON_TIMEOUT` | `5s`; how long an action waits for its target and an expect for its assertion, `--timeout` |
+| `NIMON_UPDATE_SNAPSHOTS` | `false`; write `expect ... screenshot:` baselines instead of comparing, `tests run --update-snapshots` |
 | `NIMON_FOCUS_DIM` | `0.6` |
 | `NIMON_FOCUS_PAD` | |
 | `NIMON_FOCUS_RADIUS` | |

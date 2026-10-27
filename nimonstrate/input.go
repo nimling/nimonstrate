@@ -3,7 +3,6 @@ package nimonstrate
 import (
 	"context"
 	"math"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -99,8 +98,8 @@ func (s *Session) mouse(kind input.MouseType, x float64, y float64, button input
 	return nil
 }
 
-func (s *Session) click(target string, button input.MouseButton, count int64) (hit, error) {
-	found, err := s.resolve(target)
+func (s *Session) click(target string, button input.MouseButton, count int64, timeout string) (hit, error) {
+	found, err := s.actionable(target, needEnabled, timeout)
 	if err != nil {
 		return hit{}, err
 	}
@@ -128,8 +127,8 @@ func (s *Session) click(target string, button input.MouseButton, count int64) (h
 	return found, nil
 }
 
-func (s *Session) hover(target string) (hit, error) {
-	found, err := s.resolve(target)
+func (s *Session) hover(target string, timeout string) (hit, error) {
+	found, err := s.actionable(target, needReceives, timeout)
 	if err != nil {
 		return hit{}, err
 	}
@@ -140,15 +139,15 @@ func (s *Session) hover(target string) (hit, error) {
 	return found, nil
 }
 
-func (s *Session) drag(from string, to string) error {
+func (s *Session) drag(from string, to string, timeout string) error {
 	if err := s.guardInput("drag"); err != nil {
 		return err
 	}
-	start, err := s.resolve(from)
+	start, err := s.actionable(from, needReceives, timeout)
 	if err != nil {
 		return err
 	}
-	end, err := s.resolve(to)
+	end, err := s.actionable(to, needVisible, timeout)
 	if err != nil {
 		return err
 	}
@@ -172,10 +171,10 @@ func (s *Session) drag(from string, to string) error {
 	return nil
 }
 
-func (s *Session) scroll(target string, dy float64) error {
+func (s *Session) scroll(target string, dy float64, timeout string) error {
 	x, y := s.cursor()
 	if target != "" {
-		found, err := s.resolve(target)
+		found, err := s.actionable(target, needVisible, timeout)
 		if err != nil {
 			return err
 		}
@@ -197,12 +196,12 @@ func (s *Session) scroll(target string, dy float64) error {
 	return nil
 }
 
-func (s *Session) typeText(target string, text string, delay time.Duration) error {
+func (s *Session) typeText(target string, text string, delay time.Duration, timeout string) error {
 	if err := s.guardInput("type"); err != nil {
 		return err
 	}
 	if target != "" {
-		if _, err := s.click(target, input.Left, 1); err != nil {
+		if _, err := s.click(target, input.Left, 1, timeout); err != nil {
 			return err
 		}
 	}
@@ -330,11 +329,11 @@ func (s *Session) press(text string) (string, error) {
 	return label, nil
 }
 
-func (s *Session) selectOption(target string, value string) error {
+func (s *Session) selectOption(target string, value string, timeout string) error {
 	if err := s.guardInput("select"); err != nil {
 		return err
 	}
-	found, err := s.click(target, input.Left, 1)
+	found, err := s.click(target, input.Left, 1, timeout)
 	if err != nil {
 		return err
 	}
@@ -374,28 +373,118 @@ func ftoa(value float64) string {
 	return strconv.FormatFloat(value, 'f', 2, 64)
 }
 
-func (s *Session) upload(target string, files []string) error {
+func (s *Session) upload(target string, files []string, timeout string) error {
 	if err := s.guardInput("upload"); err != nil {
 		return err
 	}
-	found, err := s.resolve(target)
+	object, backend, err := s.elementObject(target, timeout)
+	if err != nil {
+		return err
+	}
+	isFile, err := s.callOn(object, "function() { return this instanceof HTMLInputElement && this.type === 'file' }")
+	if err != nil {
+		return err
+	}
+	if string(isFile) != "true" {
+		if _, backend, err = s.elementObject(target+" >> css=input[type=file]", "0"); err != nil {
+			return cli.Refused(target+" is not a file input and holds none", "")
+		}
+	}
+	if err := dom.SetFileInputFiles(files).WithBackendNodeID(backend).Do(s.executor()); err != nil {
+		return cli.Refused("the files were not set: "+err.Error(), "")
+	}
+	_, _ = s.overlay("caption", strings.Join(files, ", "), 1200)
+	s.afterAction()
+	return nil
+}
+
+const fillScript = `function() {
+	const direct = ['date', 'time', 'datetime-local', 'month', 'week', 'color', 'range'];
+	this.focus();
+	if (this instanceof HTMLInputElement && direct.includes(this.type)) return 'direct';
+	if (this instanceof HTMLInputElement || this instanceof HTMLTextAreaElement) { this.select(); return 'select'; }
+	const range = document.createRange();
+	range.selectNodeContents(this);
+	const selection = getSelection();
+	selection.removeAllRanges();
+	selection.addRange(range);
+	return 'select';
+}`
+
+const fillDirectScript = `function(value) {
+	const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+	setter.call(this, value);
+	this.dispatchEvent(new Event('input', {bubbles: true}));
+	this.dispatchEvent(new Event('change', {bubbles: true}));
+}`
+
+func (s *Session) fill(target string, value string, timeout string) error {
+	if err := s.guardInput("fill"); err != nil {
+		return err
+	}
+	found, err := s.actionable(target, needEditable, timeout)
 	if err != nil {
 		return err
 	}
 	if err := s.moveTo(found.CX, found.CY, input.None); err != nil {
 		return err
 	}
-	executor := s.executor()
-	backend, _, _, err := dom.GetNodeForLocation(int64(found.CX), int64(found.CY)).Do(executor)
+	object, _, err := s.elementObject(target, timeout)
 	if err != nil {
 		return err
 	}
-	if err := dom.SetFileInputFiles(files).WithBackendNodeID(backend).Do(executor); err != nil {
-		return cli.Refused("the target is not a file input: "+err.Error(), "")
+	defer s.release(object)
+	mode, err := s.callOn(object, fillScript)
+	if err != nil {
+		return err
 	}
-	_, _ = s.overlay("caption", strings.Join(files, ", "), 1200)
-	s.afterAction()
-	return nil
+	if string(mode) == `"direct"` {
+		if _, err := s.callOn(object, fillDirectScript, value); err != nil {
+			return err
+		}
+		s.afterAction()
+		return nil
+	}
+	if value == "" {
+		if err := chromedp.Run(s.ctx, chromedp.KeyEvent(kb.Backspace)); err != nil {
+			return err
+		}
+		s.afterAction()
+		return nil
+	}
+	s.mu.Lock()
+	delay := s.typing
+	s.mu.Unlock()
+	return s.typeText("", value, delay, timeout)
+}
+
+func (s *Session) check(target string, on bool, timeout string) (hit, error) {
+	reply, err := s.probe(target, "checked", "")
+	if err != nil {
+		return hit{}, err
+	}
+	if reply.Found && reply.Value == on {
+		found, err := s.actionable(target, needVisible, timeout)
+		return found, err
+	}
+	found, err := s.click(target, input.Left, 1, timeout)
+	if err != nil {
+		return hit{}, err
+	}
+	deadline := time.Now().Add(time.Second)
+	for {
+		reply, err := s.probe(target, "checked", "")
+		if err != nil {
+			return hit{}, err
+		}
+		if reply.Value == on {
+			return found, nil
+		}
+		if time.Now().After(deadline) {
+			return hit{}, cli.Refused("clicking "+target+" did not change its checked state", "")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 func (s *Session) afterAction() {
@@ -410,12 +499,4 @@ func (s *Session) afterAction() {
 		s.mu.Unlock()
 		time.Sleep(hold)
 	}
-}
-
-func (s *Session) selectAll() error {
-	modifier := input.ModifierCtrl
-	if runtime.GOOS == "darwin" {
-		modifier = input.ModifierMeta
-	}
-	return chromedp.Run(s.ctx, chromedp.KeyEvent("a", chromedp.KeyModifiers(modifier)))
 }

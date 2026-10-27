@@ -307,8 +307,12 @@ var openCmd = &cobra.Command{
 			}
 		}
 		if len(args) == 1 {
+			url, err := resolveRoute(args[0])
+			if err != nil {
+				return err
+			}
 			var result navigateReply
-			if err := call("go", navigateRequest{Target: args[0]}, &result); err != nil {
+			if err := call("go", navigateRequest{Target: url}, &result); err != nil {
 				return err
 			}
 			return printValue(cmd.OutOrStdout(), result)

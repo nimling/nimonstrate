@@ -12,6 +12,7 @@ import (
 	"github.com/chromedp/cdproto/browser"
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/emulation"
+	"github.com/chromedp/cdproto/fetch"
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/cdproto/runtime"
@@ -65,6 +66,12 @@ type Session struct {
 	exchanges   []*exchange
 	exchangeSeq int
 	postSteps   []string
+	actionSeq   int
+	routes      []routeRule
+	fetching    bool
+	origins     map[string]bool
+	codegen     bool
+	injected    []page.ScriptIdentifier
 	downloads   []downloadRecord
 	beganDL     map[string]downloadRecord
 	dialog      string
@@ -241,6 +248,12 @@ func (s *Session) listen() {
 			}
 		case *page.EventScreencastFrame:
 			s.onFrame(event)
+		case *fetch.EventRequestPaused:
+			go s.onPaused(event)
+		case *runtime.EventBindingCalled:
+			if event.Name == codegenBinding {
+				go s.onCodegen(event.Payload)
+			}
 		}
 	})
 }
@@ -259,6 +272,9 @@ func (s *Session) onContext(event *runtime.EventExecutionContextCreated) {
 		return
 	}
 	s.world = event.Context.ID
+	if s.codegen {
+		go func() { _, _ = s.overlay("codegen", true) }()
+	}
 }
 
 func argText(arg *runtime.RemoteObject) string {

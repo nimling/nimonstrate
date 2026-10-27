@@ -18,25 +18,29 @@ const (
 )
 
 type clickRequest struct {
-	Target string `json:"target"`
-	Button string `json:"button,omitempty"`
-	Count  int64  `json:"count,omitempty"`
+	Target  string `json:"target"`
+	Button  string `json:"button,omitempty"`
+	Count   int64  `json:"count,omitempty"`
+	Timeout string `json:"timeout,omitempty"`
 }
 
 type dragRequest struct {
-	From string `json:"from"`
-	To   string `json:"to"`
+	From    string `json:"from"`
+	To      string `json:"to"`
+	Timeout string `json:"timeout,omitempty"`
 }
 
 type scrollRequest struct {
-	Target string  `json:"target,omitempty"`
-	By     float64 `json:"by"`
+	Target  string  `json:"target,omitempty"`
+	By      float64 `json:"by"`
+	Timeout string  `json:"timeout,omitempty"`
 }
 
 type typeRequest struct {
-	Target string `json:"target,omitempty"`
-	Text   string `json:"text"`
-	Delay  string `json:"delay,omitempty"`
+	Target  string `json:"target,omitempty"`
+	Text    string `json:"text"`
+	Delay   string `json:"delay,omitempty"`
+	Timeout string `json:"timeout,omitempty"`
 }
 
 type pressRequest struct {
@@ -44,13 +48,15 @@ type pressRequest struct {
 }
 
 type selectRequest struct {
-	Target string `json:"target"`
-	Value  string `json:"value"`
+	Target  string `json:"target"`
+	Value   string `json:"value"`
+	Timeout string `json:"timeout,omitempty"`
 }
 
 type uploadRequest struct {
-	Target string   `json:"target"`
-	Files  []string `json:"files"`
+	Target  string   `json:"target"`
+	Files   []string `json:"files"`
+	Timeout string   `json:"timeout,omitempty"`
 }
 
 type dialogRequest struct {
@@ -99,7 +105,7 @@ func init() {
 		}
 		s.step("click", request.Target, request.Button)
 		mark := s.markPost()
-		found, err := s.click(request.Target, button, request.Count)
+		found, err := s.click(request.Target, button, request.Count, request.Timeout)
 		if err != nil {
 			s.mu.Lock()
 			if n := len(s.postSteps); n > 0 {
@@ -117,7 +123,7 @@ func init() {
 			return nil, err
 		}
 		s.step("hover", request.Target, "")
-		return s.hover(request.Target)
+		return s.hover(request.Target, request.Timeout)
 	}
 	ops["drag"] = func(s *Session, payload json.RawMessage) (any, error) {
 		request, err := decode[dragRequest](payload)
@@ -125,7 +131,7 @@ func init() {
 			return nil, err
 		}
 		s.step("drag", request.From, request.To)
-		return map[string]string{"from": request.From, "to": request.To}, s.drag(request.From, request.To)
+		return map[string]string{"from": request.From, "to": request.To}, s.drag(request.From, request.To, request.Timeout)
 	}
 	ops["scroll"] = func(s *Session, payload json.RawMessage) (any, error) {
 		request, err := decode[scrollRequest](payload)
@@ -133,7 +139,7 @@ func init() {
 			return nil, err
 		}
 		s.step("scroll", request.Target, ftoa(request.By))
-		return map[string]float64{"by": request.By}, s.scroll(request.Target, request.By)
+		return map[string]float64{"by": request.By}, s.scroll(request.Target, request.By, request.Timeout)
 	}
 	ops["type"] = func(s *Session, payload json.RawMessage) (any, error) {
 		request, err := decode[typeRequest](payload)
@@ -148,7 +154,7 @@ func init() {
 			return nil, err
 		}
 		s.step("type", request.Target, request.Text)
-		return map[string]string{"typed": request.Text}, s.typeText(request.Target, request.Text, delay)
+		return map[string]string{"typed": request.Text}, s.typeText(request.Target, request.Text, delay, request.Timeout)
 	}
 	ops["press"] = func(s *Session, payload json.RawMessage) (any, error) {
 		request, err := decode[pressRequest](payload)
@@ -166,13 +172,37 @@ func init() {
 		}
 		return reply, err
 	}
+	ops["fill"] = func(s *Session, payload json.RawMessage) (any, error) {
+		request, err := decode[fillRequest](payload)
+		if err != nil {
+			return nil, err
+		}
+		s.step("fill", request.Target, request.Value)
+		mark := s.markPost()
+		if err := s.fill(request.Target, request.Value, request.Timeout); err != nil {
+			return nil, err
+		}
+		reply := map[string]string{"filled": request.Value}
+		if post := s.afterPost(mark, request.Target); post != "" {
+			reply["post"] = post
+		}
+		return reply, nil
+	}
+	ops["check"] = func(s *Session, payload json.RawMessage) (any, error) {
+		request, err := decode[checkRequest](payload)
+		if err != nil {
+			return nil, err
+		}
+		s.step("check", request.Target, strconv.FormatBool(request.On))
+		return s.check(request.Target, request.On, request.Timeout)
+	}
 	ops["select"] = func(s *Session, payload json.RawMessage) (any, error) {
 		request, err := decode[selectRequest](payload)
 		if err != nil {
 			return nil, err
 		}
 		s.step("select", request.Target, request.Value)
-		return map[string]string{"selected": request.Value}, s.selectOption(request.Target, request.Value)
+		return map[string]string{"selected": request.Value}, s.selectOption(request.Target, request.Value, request.Timeout)
 	}
 	ops["upload"] = func(s *Session, payload json.RawMessage) (any, error) {
 		request, err := decode[uploadRequest](payload)
@@ -180,7 +210,7 @@ func init() {
 			return nil, err
 		}
 		s.step("upload", request.Target, strings.Join(request.Files, ","))
-		return map[string][]string{"uploaded": request.Files}, s.upload(request.Target, request.Files)
+		return map[string][]string{"uploaded": request.Files}, s.upload(request.Target, request.Files, request.Timeout)
 	}
 	ops["wait"] = func(s *Session, payload json.RawMessage) (any, error) {
 		request, err := decode[waitRequest](payload)
@@ -324,7 +354,6 @@ var (
 	waitURL       string
 	waitIdle      bool
 	waitGone      string
-	waitTimeout   string
 	focusOff      bool
 	focusDim      float64
 	focusPad      int
@@ -352,7 +381,11 @@ var goCmd = &cobra.Command{
 	GroupID: groupBrowser,
 	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return remote("go", navigateRequest{Target: args[0]})(cmd, args)
+		url, err := resolveRoute(args[0])
+		if err != nil {
+			return err
+		}
+		return remote("go", navigateRequest{Target: url})(cmd, args)
 	},
 }
 
@@ -367,7 +400,7 @@ var clickCmd = &cobra.Command{
 	GroupID: groupBrowser,
 	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		request := clickRequest{Target: args[0], Button: clickButton, Count: 1}
+		request := clickRequest{Target: args[0], Button: clickButton, Count: 1, Timeout: Setting("NIMON_TIMEOUT")}
 		if clickDouble {
 			request.Count = 2
 		}
@@ -384,7 +417,7 @@ var moveCmd = &cobra.Command{
 	GroupID: groupBrowser,
 	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return remote("hover", clickRequest{Target: args[0]})(cmd, args)
+		return remote("hover", clickRequest{Target: args[0], Timeout: Setting("NIMON_TIMEOUT")})(cmd, args)
 	},
 }
 
@@ -394,7 +427,7 @@ var dragCmd = &cobra.Command{
 	GroupID: groupBrowser,
 	Args:    cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return remote("drag", dragRequest{From: args[0], To: args[1]})(cmd, args)
+		return remote("drag", dragRequest{From: args[0], To: args[1], Timeout: Setting("NIMON_TIMEOUT")})(cmd, args)
 	},
 }
 
@@ -411,7 +444,7 @@ var scrollCmd = &cobra.Command{
 		if scrollBy == 0 {
 			return cli.Rejected("scroll needs --by <dy>, positive scrolls down", "")
 		}
-		return remote("scroll", scrollRequest{Target: target, By: scrollBy})(cmd, args)
+		return remote("scroll", scrollRequest{Target: target, By: scrollBy, Timeout: Setting("NIMON_TIMEOUT")})(cmd, args)
 	},
 }
 
@@ -421,7 +454,7 @@ var typeCmd = &cobra.Command{
 	GroupID: groupBrowser,
 	Args:    cobra.RangeArgs(1, 2),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		request := typeRequest{Text: args[len(args)-1], Delay: typeDelay}
+		request := typeRequest{Text: args[len(args)-1], Delay: typeDelay, Timeout: Setting("NIMON_TIMEOUT")}
 		if len(args) == 2 {
 			request.Target = args[0]
 		}
@@ -445,7 +478,7 @@ var selectCmd = &cobra.Command{
 	GroupID: groupBrowser,
 	Args:    cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return remote("select", selectRequest{Target: args[0], Value: args[1]})(cmd, args)
+		return remote("select", selectRequest{Target: args[0], Value: args[1], Timeout: Setting("NIMON_TIMEOUT")})(cmd, args)
 	},
 }
 
@@ -462,7 +495,7 @@ var uploadCmd = &cobra.Command{
 			}
 			files = append(files, file)
 		}
-		return remote("upload", uploadRequest{Target: args[0], Files: files})(cmd, args)
+		return remote("upload", uploadRequest{Target: args[0], Files: files, Timeout: Setting("NIMON_TIMEOUT")})(cmd, args)
 	},
 }
 
@@ -473,7 +506,7 @@ var waitCmd = &cobra.Command{
 	GroupID:     groupBrowser,
 	Args:        cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		request := waitRequest{Text: waitText, URL: waitURL, Idle: waitIdle, Gone: waitGone, Timeout: waitTimeout}
+		request := waitRequest{Text: waitText, URL: waitURL, Idle: waitIdle, Gone: waitGone, Timeout: Setting("NIMON_TIMEOUT")}
 		if len(args) == 1 {
 			request.Target = args[0]
 		}
@@ -481,18 +514,103 @@ var waitCmd = &cobra.Command{
 	},
 }
 
+var expectNot bool
+
 var expectCmd = &cobra.Command{
-	Use:         "expect <target> <visible|hidden|text:<str>|value:<str>|url:<str>|count<op><n>>",
+	Use:         "expect <target|page> [assertion]",
 	Annotations: map[string]string{"mcp": "read"},
-	Short:       "Assert on a target, non zero when it does not hold",
-	GroupID:     groupBrowser,
-	Args:        cobra.ExactArgs(2),
+	Short:       "Assert on a target or the page, retried until it holds or --timeout passes, non zero when it does not",
+	Long: `Assert on a target or on the page, retried until it holds or --timeout passes. With no assertion, visible.
+
+  visible | hidden | enabled | disabled | editable | checked | unchecked | focused
+  text:<str>      the text contains it          exact:<str>   the text is it, whitespace collapsed
+  value:<str>     the value of a field          attr:<name>[=<value>]   class:<name>   css:<property>=<value>
+  count<op><n>    how many elements match, count>=3, count=0
+  url:<str>       the page url contains it      title:<str>   the page title contains it
+  js:<expr>       a page expression is truthy, such as js:"document.documentElement.scrollWidth <= innerWidth"
+  screenshot:<name>   the target or the page looks like <store>/snapshots/<name>.png, written on the first run
+
+A string in /slashes/ is a regular expression, /i ignores case. --not inverts any assertion.`,
+	Example: "  nimon expect 'role=heading[level=1]' text:Pages\n  nimon expect page title:Hvergel\n  nimon expect 'css=li.row' count>=3\n  nimon expect --not 'text=Error' visible",
+	GroupID: groupBrowser,
+	Args:    cobra.RangeArgs(1, 2),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		kind, arg, _ := strings.Cut(args[1], ":")
-		if strings.HasPrefix(args[1], "count") {
-			kind, arg = "count", strings.TrimPrefix(args[1], "count")
+		assertion := "visible"
+		if len(args) == 2 {
+			assertion = args[1]
 		}
-		return remote("expect", expectRequest{Target: args[0], Kind: kind, Arg: strings.Trim(arg, "'\"")})(cmd, args)
+		kind, arg := parseExpect(assertion)
+		if kind == "screenshot" {
+			path, err := baselinePath(arg)
+			if err != nil {
+				return err
+			}
+			arg = path
+		}
+		request := expectRequest{Target: args[0], Kind: kind, Arg: arg, Not: expectNot, Timeout: Setting("NIMON_TIMEOUT"), Update: SettingBool("NIMON_UPDATE_SNAPSHOTS")}
+		return remote("expect", request)(cmd, args)
+	},
+}
+
+func baselinePath(name string) (string, error) {
+	if name == "" {
+		return "", cli.Rejected("screenshot needs a name, screenshot:home-header", "")
+	}
+	if filepath.IsAbs(name) {
+		return name, nil
+	}
+	if strings.ContainsRune(name, filepath.Separator) {
+		return filepath.Join(workDir(), name), nil
+	}
+	root, err := storeRoot(false)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(root, "snapshots", slugify(strings.TrimSuffix(name, ".png"))+".png"), nil
+}
+
+type fillRequest struct {
+	Target  string `json:"target"`
+	Value   string `json:"value"`
+	Timeout string `json:"timeout,omitempty"`
+}
+
+type checkRequest struct {
+	Target  string `json:"target"`
+	On      bool   `json:"on"`
+	Timeout string `json:"timeout,omitempty"`
+}
+
+var fillCmd = &cobra.Command{
+	Use:     "fill <target> <value>",
+	Short:   "Wait for a field to be editable, clear it and enter the value; at once, or typed with --natural",
+	Example: "  nimon fill 'label=Email' ada@example.com\n  nimon fill 'placeholder=Search pages' ''",
+	GroupID: groupBrowser,
+	Args:    cobra.ExactArgs(2),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return remote("fill", fillRequest{Target: args[0], Value: args[1], Timeout: Setting("NIMON_TIMEOUT")})(cmd, args)
+	},
+}
+
+var checkCmd = &cobra.Command{
+	Use:     "check <target>",
+	Short:   "Wait for a checkbox, radio or switch and make it checked, clicking only when it is not",
+	Example: "  nimon check 'label=Remember me'",
+	GroupID: groupBrowser,
+	Args:    cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return remote("check", checkRequest{Target: args[0], On: true, Timeout: Setting("NIMON_TIMEOUT")})(cmd, args)
+	},
+}
+
+var uncheckCmd = &cobra.Command{
+	Use:     "uncheck <target>",
+	Short:   "Wait for a checkbox or switch and make it unchecked, clicking only when it is checked",
+	Example: "  nimon uncheck 'role=switch[name=\"Live\"]'",
+	GroupID: groupBrowser,
+	Args:    cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return remote("check", checkRequest{Target: args[0], On: false, Timeout: Setting("NIMON_TIMEOUT")})(cmd, args)
 	},
 }
 
@@ -634,39 +752,84 @@ var dialogCmd = &cobra.Command{
 	},
 }
 
+var (
+	testsTags bool
+)
+
 var testsCmd = &cobra.Command{
 	Use:     "tests",
-	Short:   "The tests tagged in the page markup with " + defaultTagPrefix,
+	Short:   "Tests in *" + specSuffix + " files and stories, run headless in parallel with retries, traces and reporters, and the tests tagged in the page markup with " + defaultTagPrefix,
 	GroupID: groupProject,
 }
 
+type specRow struct {
+	Test  string `json:"test"`
+	Steps int    `json:"steps"`
+	File  string `json:"file"`
+}
+
 var testsListCmd = &cobra.Command{
-	Use:   "list",
-	Short: "List the tagged tests on the page, --route opens one first, --check flags stale steps",
-	Args:  cobra.NoArgs,
+	Use:         "list [file|dir|story]...",
+	Annotations: map[string]string{"mcp": "read"},
+	Short:       "List the tests of the test files and stories, every one in the project when none is named, --grep filters; --tags lists the data-nim tests on the page instead",
+	Example:     "  nimon tests list --grep pages\n  nimon tests list --tags --route /checkout --check",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return remote("tests.list", testsListRequest{Route: testsRoute, Check: testsCheck})(cmd, args)
+		if testsTags || testsRoute != "" || testsCheck {
+			return remote("tests.list", testsListRequest{Route: testsRoute, Check: testsCheck})(cmd, args)
+		}
+		files, _, err := gatherSpecs(args)
+		if err != nil {
+			return err
+		}
+		cases, err := expandSpecs(files, runFlags.Grep)
+		if err != nil {
+			return err
+		}
+		rows := make([]specRow, 0, len(cases))
+		for _, test := range cases {
+			count := 0
+			for _, step := range test.Steps {
+				count += len(step.Commands)
+			}
+			rows = append(rows, specRow{Test: test.ID, Steps: count, File: relative(test.File)})
+		}
+		return printValue(cmd.OutOrStdout(), rows)
 	},
 }
 
 var testsRunCmd = &cobra.Command{
-	Use:   "run <id>...",
-	Short: "Run tagged tests in order, narrating each step and asserting each expect",
-	Args:  cobra.MinimumNArgs(1),
+	Use:   "run [file|dir|story|tag-id]...",
+	Short: "Run tests headless on parallel workers, each test in a cleared browser, with retries, a trace per test and list, junit and json reports; a tag id runs that data-nim test on the open page",
+	Long: `Run the tests of *` + specSuffix + ` files and stories, every one in the project when none is named.
+Each worker is its own headless browser; before every test its cookies and storage are cleared, the viewport set and the
+file's storage state loaded, then the before each hooks, the test and the after each hooks run, with actions instant and
+auto-waiting. A failed test is retried --retries times and passes as flaky when a retry passes. Each test writes
+trace.json, and screenshots per --trace, under --output; --video records each test. An argument that is no file and no
+story is a data-nim tag id, run in the open session as before.`,
+	Example: "  nimon tests run\n  nimon tests run tests/ --workers 4 --retries 1 --reporter list,junit,json --trace on\n  nimon tests run tests/home.nimon.md --grep breadcrumb --headed\n  nimon tests run checkout/coupon",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		var outcomes []testOutcome
-		if err := call("tests.run", testsRunRequest{IDs: args}, &outcomes); err != nil {
+		files, tags, err := gatherSpecs(args)
+		if err != nil {
 			return err
 		}
-		if err := printValue(cmd.OutOrStdout(), outcomes); err != nil {
-			return err
-		}
-		for _, outcome := range outcomes {
-			if !outcome.Passed {
-				return &cli.Error{Code: cli.ExitFailure, Message: outcome.ID + " failed: " + outcome.Detail}
+		if len(tags) > 0 {
+			var outcomes []testOutcome
+			if err := call("tests.run", testsRunRequest{IDs: tags}, &outcomes); err != nil {
+				return err
+			}
+			if err := printValue(cmd.OutOrStdout(), outcomes); err != nil {
+				return err
+			}
+			for _, outcome := range outcomes {
+				if !outcome.Passed {
+					return &cli.Error{Code: cli.ExitFailure, Message: outcome.ID + " failed: " + outcome.Detail}
+				}
+			}
+			if len(files) == 0 {
+				return nil
 			}
 		}
-		return nil
+		return runTests(cmd, files, runFlags)
 	},
 }
 
@@ -690,7 +853,6 @@ func init() {
 	waitCmd.Flags().StringVar(&waitURL, "url", "", "wait until the url contains this")
 	waitCmd.Flags().BoolVar(&waitIdle, "idle", false, "wait until the network is quiet")
 	waitCmd.Flags().StringVar(&waitGone, "gone", "", "wait until this target is gone")
-	waitCmd.Flags().StringVar(&waitTimeout, "timeout", "", "how long to wait, default 10s")
 	focusCmd.Flags().BoolVar(&focusOff, "off", false, "clear the dimming")
 	focusCmd.Flags().Float64Var(&focusDim, "dim", 0, "dim opacity, NIMON_FOCUS_DIM")
 	focusCmd.Flags().IntVar(&focusPad, "pad", 0, "padding around the target in px, NIMON_FOCUS_PAD")
@@ -710,13 +872,25 @@ func init() {
 	shotCmd.Flags().BoolVar(&shotClean, "clean", false, "hide the overlay in the screenshot")
 	shotCmd.Flags().StringVar(&shotFile, "file", "", "write the png to this path instead of .nimon/<host>/shots")
 	shotCmd.Flags().IntVar(&shotPad, "pad", 0, "pixels of padding around the target element")
+	expectCmd.Flags().BoolVar(&expectNot, "not", false, "pass when the assertion does not hold")
 	dialogCmd.Flags().BoolVar(&dialogDismiss, "dismiss", false, "cancel the dialog instead of accepting it")
 	dialogCmd.Flags().StringVar(&dialogText, "text", "", "the text to answer a prompt with")
-	testsListCmd.Flags().StringVar(&testsRoute, "route", "", "open this route first")
-	testsListCmd.Flags().BoolVar(&testsCheck, "check", false, "resolve every step and flag the stale ones")
+	testsListCmd.Flags().BoolVar(&testsTags, "tags", false, "list the data-nim tests tagged on the open page")
+	testsListCmd.Flags().StringVar(&testsRoute, "route", "", "with --tags, open this route first")
+	testsListCmd.Flags().BoolVar(&testsCheck, "check", false, "with --tags, resolve every step and flag the stale ones")
+	testsListCmd.Flags().StringVar(&runFlags.Grep, "grep", "", "only tests whose title, name or file matches this regular expression")
+	testsRunCmd.Flags().StringVar(&runFlags.Grep, "grep", "", "only tests whose title, name or file matches this regular expression")
+	testsRunCmd.Flags().IntVar(&runFlags.Workers, "workers", 0, "how many browsers run tests at once, half the cpus by default")
+	testsRunCmd.Flags().IntVar(&runFlags.Retries, "retries", -1, "retry a failed test this many times, the file's retries by default, else 0")
+	testsRunCmd.Flags().StringSliceVar(&runFlags.Reporter, "reporter", []string{"list"}, "list prints the results, junit writes junit.xml and json results.json under --output")
+	testsRunCmd.Flags().StringVar(&runFlags.Output, "output", "", "where results and traces go, <store>/test-results by default")
+	testsRunCmd.Flags().StringVar(&runFlags.Trace, "trace", traceFail, "on: a screenshot after every step; failure: one at the failing step; off: no trace")
+	testsRunCmd.Flags().BoolVar(&runFlags.Video, "video", false, "record each test to mp4 with the recorder")
+	testsRunCmd.Flags().BoolVar(&runFlags.Headed, "headed", false, "show the browsers instead of running headless")
+	testsRunCmd.Flags().BoolVar(&runFlags.Update, "update-snapshots", false, "write the screenshot baselines instead of comparing")
 	testsCmd.AddCommand(testsListCmd, testsRunCmd)
 
-	for _, cmd := range []*cobra.Command{openCmd, closeCmd, statusCmd, goCmd, clickCmd, moveCmd, dragCmd, scrollCmd, typeCmd, pressCmd, selectCmd, uploadCmd, waitCmd, expectCmd,
+	for _, cmd := range []*cobra.Command{openCmd, closeCmd, statusCmd, goCmd, clickCmd, moveCmd, dragCmd, scrollCmd, typeCmd, fillCmd, checkCmd, uncheckCmd, pressCmd, selectCmd, uploadCmd, waitCmd, expectCmd,
 		focusCmd, zoomCmd, captionCmd, overlayCmd, lookCmd, shotCmd, inspectCmd, dialogCmd, runCmd} {
 		cmd.GroupID = groupBrowser
 		rootCmd.AddCommand(cmd)

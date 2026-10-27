@@ -67,7 +67,7 @@ Working name `nimon`, repo `nimling/nimonstrate`. This folder is the plan; the w
 4. Top layer contention with page dialogs and popovers: re-raise the overlay on `toggle`.
 5. Screencast frame rate drops on heavy pages; padding to constant fps hides stalls, fast animations may stutter.
 6. Compositing 2x frames is CPU and disk heavy: frames are cleaned after export, long gifs are capped and mp4 suggested.
-7. Tag stripping misses dynamic attributes: `failOnLeak` is the net. Stale tags are flagged by `tests list --check`.
+7. Tag stripping misses dynamic attributes: `failOnLeak` is the net. Stale tags are flagged by `tests list --tags --check`.
 8. Secrets on screen from a logged in profile: `data-nim-redact`, a `NIMON_RECORD_REDACT` css list, never auto publish.
 9. Iframes and shadow DOM need frame aware CDP and a resolver walking open shadow roots; closed roots fall back to coordinates.
 10. Screenshot tokens cost agents: prefer tags and `--a11y`, marks only when needed.

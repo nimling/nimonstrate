@@ -1,10 +1,11 @@
-import { type Box, HOST_ATTR, INTERACTIVE_ROLES, box, collapse, inViewport, name, queryAll, queryOne, role, roots, text, uniqueSelector, visible } from './dom'
+import { type Box, HOST_ATTR, INTERACTIVE_ROLES, box, collapse, inViewport, labelsOf, name, queryAll, queryOne, role, roots, text, uniqueSelector, visible } from './dom'
 import { styles } from './styles'
 import { type Clause, type Expect, parseTags } from './tags'
 import { type Chart, chartPage } from './chart'
 import { collect } from './collect'
 import { audit } from './audit'
 import { style, styleAt } from './design'
+import { codegen as listen, codegenWanted } from './codegen'
 
 export interface Options {
   cursorSize: number
@@ -51,6 +52,20 @@ export interface Test {
   id: string
   start: string | null
   steps: Step[]
+}
+
+export interface State extends Hit {
+  visible: boolean
+  stable: boolean
+  enabled: boolean
+  editable: boolean
+  receives: boolean
+  covered: string
+}
+
+export interface Probe {
+  found: boolean
+  value: string | number | boolean | null
 }
 
 export interface A11y {
@@ -474,90 +489,218 @@ function unquote(value: string): string {
   return (q === '"' || q === "'") && value.endsWith(q) && value.length >= 2 ? value.slice(1, -1) : value
 }
 
-function byName(candidates: Element[], wanted: string | null): Element | null {
-  if (wanted === null) return candidates[0] ?? null
-  const exact = candidates.find((e) => name(e) === wanted)
-  if (exact) return exact
+type Scope = Element[] | null
+
+function uniq(list: Element[]): Element[] {
+  return [...new Set(list)]
+}
+
+function within(list: Element[], scope: Scope): Element[] {
+  return scope ? list.filter((e) => scope.some((s) => s !== e && s.contains(e))) : list
+}
+
+function innermost(candidates: Element[]): Element[] {
+  return candidates.filter((e) => !candidates.some((o) => o !== e && e.contains(o)))
+}
+
+function byName(candidates: Element[], wanted: string | null, exact: boolean): Element[] {
+  if (wanted === null) return candidates
+  const same = candidates.filter((e) => name(e) === wanted)
+  if (exact) return same
   const lower = wanted.toLowerCase()
-  return candidates.find((e) => name(e).toLowerCase().includes(lower)) ?? null
+  return uniq([...same, ...candidates.filter((e) => name(e).toLowerCase().includes(lower))])
 }
 
-function innermost(candidates: Element[]): Element | null {
-  return candidates.find((e) => !candidates.some((o) => o !== e && e.contains(o))) ?? null
-}
-
-function byText(wanted: string): Element | null {
-  const all = queryAll('*').filter((e) => !['script', 'style', 'template'].includes(e.tagName.toLowerCase()) && !e.closest('head'))
-  const listed = clickables()
-  const found = innermost(all.filter((e) => text(e) === wanted && visible(e))) ?? listed.find((e) => name(e) === wanted)
-  if (found) return found
+function matching(candidates: Element[], read: (e: Element) => string, wanted: string): Element[] {
   const lower = wanted.toLowerCase()
-  return innermost(all.filter((e) => text(e).toLowerCase().includes(lower) && visible(e))) ?? listed.find((e) => name(e).toLowerCase().includes(lower)) ?? null
+  return uniq([...candidates.filter((e) => read(e) === wanted), ...candidates.filter((e) => read(e).toLowerCase().includes(lower))])
 }
 
-function byLabel(wanted: string): Element | null {
+function byText(wanted: string, scope: Scope): Element[] {
+  const all = within(queryAll('*').filter((e) => !['script', 'style', 'template'].includes(e.tagName.toLowerCase()) && !e.closest('head')), scope)
+  const listed = within(clickables(), scope)
+  const lower = wanted.toLowerCase()
+  return uniq([
+    ...innermost(all.filter((e) => text(e) === wanted && visible(e))),
+    ...listed.filter((e) => name(e) === wanted),
+    ...innermost(all.filter((e) => text(e).toLowerCase().includes(lower) && visible(e))),
+    ...listed.filter((e) => name(e).toLowerCase().includes(lower)),
+  ])
+}
+
+function byLabel(wanted: string, scope: Scope): Element[] {
   const lower = wanted.toLowerCase()
   const labels = queryAll('label')
   const pick = (match: (t: string) => boolean) => {
+    const out: Element[] = []
     for (const l of labels) {
       if (!match(collapse(l.textContent))) continue
       const control = (l as HTMLLabelElement).control ?? (l.hasAttribute('for') ? (l.getRootNode() as Document).getElementById?.(l.getAttribute('for')!) : l.querySelector('input,select,textarea,button'))
-      if (control) return control
+      if (control) out.push(control)
     }
-    for (const e of queryAll('[aria-labelledby]')) if (match(name(e))) return e
-    for (const e of queryAll('[aria-label]')) if (match(collapse(e.getAttribute('aria-label')))) return e
-    for (const e of queryAll('[placeholder]')) if (match(collapse(e.getAttribute('placeholder')))) return e
-    return null
+    for (const e of queryAll('[aria-labelledby]')) if (match(name(e))) out.push(e)
+    for (const e of queryAll('[aria-label]')) if (match(collapse(e.getAttribute('aria-label')))) out.push(e)
+    for (const e of queryAll('[placeholder]')) if (match(collapse(e.getAttribute('placeholder')))) out.push(e)
+    return out
   }
-  return pick((t) => t === wanted) ?? pick((t) => t.toLowerCase().includes(lower))
+  return within(uniq([...pick((t) => t === wanted), ...pick((t) => t.toLowerCase().includes(lower))]), scope)
 }
 
-function byRole(spec: string): Element | null {
-  const m = /^([\w-]+)(?:\[\s*name\s*=\s*("[^"]*"|'[^']*'|[^\]]*)\s*\])?$/.exec(spec.trim())
-  if (!m) return null
-  const wanted = m[2] === undefined ? null : unquote(m[2].trim())
-  const listed = byName(clickables().filter((e) => (role(e) || 'generic') === m[1]), wanted)
-  if (listed || m[1] === 'generic') return listed
-  return byName(queryAll('*').filter((e) => role(e) === m[1] && visible(e)), wanted)
+function byAttribute(attr: string, wanted: string, scope: Scope): Element[] {
+  return within(matching(queryAll(`[${attr}]`), (e) => collapse(e.getAttribute(attr)), wanted), scope)
 }
 
-function byStep(spec: string): Element | null {
+function level(e: Element): number {
+  const aria = Number(e.getAttribute('aria-level'))
+  if (aria) return aria
+  const m = /^h([1-6])$/i.exec(e.tagName)
+  return m ? Number(m[1]) : 0
+}
+
+function byRole(spec: string, scope: Scope): Element[] {
+  const m = /^([\w-]+)\s*((?:\[[^\]]*\]\s*)*)$/.exec(spec.trim())
+  if (!m) return []
+  const attrs = new Map<string, string>()
+  for (const a of m[2].matchAll(/\[\s*([\w-]+)\s*(?:=\s*("[^"]*"|'[^']*'|[^\]]*?))?\s*\]/g)) attrs.set(a[1], a[2] === undefined ? 'true' : unquote(a[2].trim()))
+  const wanted = attrs.get('name') ?? null
+  const exact = attrs.get('exact') === 'true'
+  const wantedLevel = Number(attrs.get('level') ?? 0)
+  const keep = (list: Element[]) => (wantedLevel ? list.filter((e) => level(e) === wantedLevel) : list)
+  const listed = byName(keep(within(clickables().filter((e) => (role(e) || 'generic') === m[1]), scope)), wanted, exact)
+  if (m[1] === 'generic') return listed
+  return uniq([...listed, ...byName(keep(within(queryAll('*').filter((e) => role(e) === m[1] && visible(e)), scope)), wanted, exact)])
+}
+
+function byStep(spec: string): Element[] {
   const hash = spec.lastIndexOf('#')
-  if (hash < 0) return null
+  if (hash < 0) return []
   const id = spec.slice(0, hash)
   const n = Number(spec.slice(hash + 1))
   const all = tests()
   const test = all.find((t) => t.id === id) ?? all.find((t) => t.id.endsWith(`/${id}`))
   const step = test?.steps.find((s) => s.order === n)
-  return step ? queryOne(step.css) : null
+  const found = step ? queryOne(step.css) : null
+  return found ? [found] : []
 }
 
-function find(target: string): Element | null {
-  const eq = target.indexOf('=')
-  if (eq < 0) return byText(unquote(target.trim()))
-  const kind = target.slice(0, eq).trim()
-  const value = target.slice(eq + 1).trim()
+function byXPath(expression: string, scope: Scope): Element[] {
+  const out: Element[] = []
+  try {
+    const result = document.evaluate(expression, document, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null)
+    for (let i = 0; i < result.snapshotLength; i++) {
+      const node = result.snapshotItem(i)
+      if (node instanceof Element) out.push(node)
+    }
+  } catch {
+    return []
+  }
+  return within(out, scope)
+}
+
+function split(target: string): string[] {
+  const parts: string[] = []
+  let quote = ''
+  let depth = 0
+  let start = 0
+  for (let i = 0; i < target.length; i++) {
+    const c = target[i]
+    if (quote) {
+      if (c === quote) quote = ''
+    } else if (c === '"' || c === "'") {
+      quote = c
+    } else if (c === '[') {
+      depth++
+    } else if (c === ']') {
+      depth--
+    } else if (depth === 0 && target.startsWith('>>', i)) {
+      parts.push(target.slice(start, i).trim())
+      start = i + 2
+      i++
+    }
+  }
+  parts.push(target.slice(start).trim())
+  return parts.filter(Boolean)
+}
+
+function narrow(part: string, list: Element[]): Element[] | null {
+  const eq = part.indexOf('=')
+  const kind = (eq < 0 ? part : part.slice(0, eq)).trim()
+  const value = eq < 0 ? '' : unquote(part.slice(eq + 1).trim())
+  switch (kind) {
+    case 'first':
+      return list.slice(0, 1)
+    case 'last':
+      return list.slice(-1)
+    case 'nth': {
+      const n = Number(value)
+      const picked = n < 0 ? list[list.length + n] : list[n]
+      return picked ? [picked] : []
+    }
+    case 'visible':
+      return list.filter((e) => (visible(e) && box(e).w > 0) === (value !== 'false'))
+    case 'has-text':
+      return list.filter((e) => text(e).toLowerCase().includes(value.toLowerCase()))
+    case 'has-not-text':
+      return list.filter((e) => !text(e).toLowerCase().includes(value.toLowerCase()))
+    case 'has':
+      return list.filter((e) => locate(part.slice(eq + 1).trim(), [e]).length > 0)
+    case 'has-not':
+      return list.filter((e) => locate(part.slice(eq + 1).trim(), [e]).length === 0)
+  }
+  return null
+}
+
+function search(part: string, scope: Scope): Element[] {
+  const eq = part.indexOf('=')
+  if (eq < 0) return byText(unquote(part), scope)
+  const kind = part.slice(0, eq).trim()
+  const value = part.slice(eq + 1).trim()
   switch (kind) {
     case 'nim':
-      return queryOne(`[${options.tagPrefix}-name="${unquote(value)}"]`)
+      return within(queryAll(`[${options.tagPrefix}-name]`).filter((e) => e.getAttribute(`${options.tagPrefix}-name`) === unquote(value)), scope)
+    case 'testid':
+      return within(queryAll('[data-testid]').filter((e) => e.getAttribute('data-testid') === unquote(value)), scope)
     case 'step':
       return byStep(value)
     case 'role':
-      return byRole(value)
+      return byRole(value, scope)
     case 'text':
-      return byText(unquote(value))
+      return byText(unquote(value), scope)
     case 'label':
-      return byLabel(unquote(value))
+      return byLabel(unquote(value), scope)
+    case 'placeholder':
+      return byAttribute('placeholder', unquote(value), scope)
+    case 'alt':
+      return byAttribute('alt', unquote(value), scope)
+    case 'title':
+      return byAttribute('title', unquote(value), scope)
     case 'css':
-      return queryOne(value)
+      return within(queryAll(value), scope)
+    case 'xpath':
+      return byXPath(value, scope)
     case 'ref': {
       const n = Number(value) - 1
       const kept = lastSnapshot[n]
-      return kept?.isConnected ? kept : (ordered()[n]?.e ?? null)
+      const found = kept?.isConnected ? kept : (ordered()[n]?.e ?? null)
+      return found ? within([found], scope) : []
     }
     default:
-      return byText(unquote(target.trim()))
+      return byText(unquote(part), scope)
   }
+}
+
+function locate(target: string, scope: Scope = null): Element[] {
+  let current = scope
+  for (const part of split(target)) {
+    const narrowed = current ? narrow(part, current) : null
+    current = narrowed ?? search(part, current)
+    if (!current.length) return []
+  }
+  return current ?? []
+}
+
+function find(target: string): Element | null {
+  return locate(target.trim())[0] ?? null
 }
 
 function resolve(target: string): Hit | null {
@@ -566,6 +709,116 @@ function resolve(target: string): Hit | null {
   if (!e) return null
   scrollTo(e)
   return hit(e)
+}
+
+function count(target: string): number {
+  attach()
+  return locate(target.trim()).length
+}
+
+function element(target: string): Element | null {
+  attach()
+  return find(target)
+}
+
+function enabled(e: Element): boolean {
+  return !e.matches(':disabled') && !e.closest('[aria-disabled="true"]')
+}
+
+function editable(e: Element): boolean {
+  if (!enabled(e)) return false
+  if (e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement) return !e.readOnly
+  return e instanceof HTMLSelectElement || (e as HTMLElement).isContentEditable === true
+}
+
+function topAt(x: number, y: number): Element | null {
+  let top = document.elementFromPoint(x, y)
+  while (top?.shadowRoot) {
+    const inner = top.shadowRoot.elementFromPoint(x, y)
+    if (!inner || inner === top) break
+    top = inner
+  }
+  return top
+}
+
+function receives(e: Element, top: Element | null): boolean {
+  if (!top) return false
+  if (top === e || e.contains(top)) return true
+  const label = top.closest('label') as HTMLLabelElement | null
+  return label !== null && (label.control === e || label.contains(e))
+}
+
+const frame = () => new Promise<void>((done) => setTimeout(done, 16))
+
+async function state(target: string): Promise<State | null> {
+  attach()
+  const e = find(target)
+  if (!e) return null
+  scrollTo(e)
+  const before = box(e)
+  await frame()
+  await frame()
+  const h = hit(e)
+  const stable = Math.abs(before.x - h.box.x) < 0.5 && Math.abs(before.y - h.box.y) < 0.5 && Math.abs(before.w - h.box.w) < 0.5 && Math.abs(before.h - h.box.h) < 0.5
+  const shown = visible(e) && h.box.w > 0 && h.box.h > 0
+  const top = shown ? topAt(h.cx, h.cy) : null
+  const reached = shown && receives(e, top)
+  return { ...h, visible: shown, stable, enabled: enabled(e), editable: editable(e), receives: reached, covered: reached || !top ? '' : uniqueSelector(top) }
+}
+
+function probe(target: string, what: string, arg: string): Probe {
+  attach()
+  const e = find(target)
+  if (!e) return { found: false, value: null }
+  const input = e as HTMLInputElement
+  switch (what) {
+    case 'text':
+      return { found: true, value: text(e) }
+    case 'value':
+      return { found: true, value: typeof input.value === 'string' ? input.value : '' }
+    case 'attr':
+      return { found: true, value: e.getAttribute(arg) }
+    case 'class':
+      return { found: true, value: e.getAttribute('class') ?? '' }
+    case 'css':
+      return { found: true, value: getComputedStyle(e).getPropertyValue(arg).trim() }
+    case 'checked':
+      return { found: true, value: typeof input.checked === 'boolean' && (input.type === 'checkbox' || input.type === 'radio') ? input.checked : e.getAttribute('aria-checked') === 'true' }
+    case 'visible':
+      return { found: true, value: visible(e) && box(e).w > 0 && box(e).h > 0 }
+    case 'enabled':
+      return { found: true, value: enabled(e) }
+    case 'editable':
+      return { found: true, value: editable(e) }
+    case 'focused':
+      return { found: true, value: document.activeElement === e || e.contains(document.activeElement) }
+  }
+  return { found: true, value: null }
+}
+
+function locator(e: Element): string {
+  const quote = (value: string) => JSON.stringify(value)
+  const first = (target: string) => find(target) === e
+  const testid = e.getAttribute('data-testid')
+  if (testid && first(`testid=${quote(testid)}`)) return `testid=${quote(testid)}`
+  const handle = e.getAttribute(`${options.tagPrefix}-name`)
+  if (handle && first(`nim=${quote(handle)}`)) return `nim=${quote(handle)}`
+  const r = role(e)
+  const n = name(e)
+  if (r && n && n.length <= 60 && first(`role=${r}[name=${quote(n)}]`)) return `role=${r}[name=${quote(n)}]`
+  for (const l of labelsOf(e)) {
+    const t = collapse(l.textContent)
+    if (t && t.length <= 60 && first(`label=${quote(t)}`)) return `label=${quote(t)}`
+  }
+  const placeholder = collapse(e.getAttribute('placeholder'))
+  if (placeholder && first(`placeholder=${quote(placeholder)}`)) return `placeholder=${quote(placeholder)}`
+  const t = text(e)
+  if (t && t.length <= 40 && first(`text=${quote(t)}`)) return `text=${quote(t)}`
+  return `css=${uniqueSelector(e)}`
+}
+
+function codegen(on: boolean): boolean {
+  return listen(on, locator, options.tagPrefix)
 }
 
 function ordered(): { e: Element; h: Hit }[] {
@@ -661,6 +914,12 @@ const api = {
   caption,
   focus,
   resolve,
+  count,
+  state,
+  probe,
+  element,
+  locator,
+  codegen,
   snapshot,
   clear,
   tests,
@@ -680,3 +939,4 @@ export type Api = typeof api
 ;(globalThis as unknown as { __nimonstrate: Api }).__nimonstrate = api
 
 if (!attach() && typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', () => attach(), { once: true })
+if (typeof document !== 'undefined' && codegenWanted()) codegen(true)

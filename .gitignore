@@ -7,3 +7,8 @@ CLAUDE.local.md
 node_modules
 nimonstrate/overlay/dist/
 packages/*/dist/
+.nimon/test-results/
+.nimon/*/recordings/
+.nimon/*/shots/
+.nimon/run/
+.nimon/pr/

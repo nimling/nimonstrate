@@ -136,6 +136,8 @@ func init() {
 	flags.BoolVar(&noBannerFlag, "no-banner", false, "never print the banner, NIMON_NO_BANNER")
 	flags.BoolVar(&noColorFlag, "no-color", false, "never colour the output, NIMON_NO_COLOR")
 	flags.BoolVar(&verboseFlag, "verbose", false, "print the call chain to stderr, NIMON_VERBOSE")
+	flags.String("timeout", "", "how long an action waits for its target and an expect for its assertion, NIMON_TIMEOUT, "+defaultTimeout+" by default")
+	flags.String("base-url", "", "the base a route resolves against, NIMON_BASE_URL")
 
 	rootCmd.Version = Version()
 	rootCmd.SetVersionTemplate("{{.Name}} {{.Version}}\n")

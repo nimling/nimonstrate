@@ -38,15 +38,15 @@ func (s *Session) login(request loginRequest) (any, error) {
 	}
 	delay := settingDuration("NIMON_TYPING_DELAY", 40*time.Millisecond)
 	if request.User != "" {
-		if err := s.typeText(userTarget, request.User, delay); err != nil {
+		if err := s.typeText(userTarget, request.User, delay, ""); err != nil {
 			return nil, cli.Refused("could not fill the username field; name it with --user-field css=...: "+err.Error(), "")
 		}
 	}
-	if err := s.typeText(passTarget, request.Pass, delay); err != nil {
+	if err := s.typeText(passTarget, request.Pass, delay, ""); err != nil {
 		return nil, cli.Refused("could not fill the password field; name it with --pass-field css=...: "+err.Error(), "")
 	}
 	if request.Submit != "" {
-		if _, err := s.click(request.Submit, input.Left, 1); err != nil {
+		if _, err := s.click(request.Submit, input.Left, 1, ""); err != nil {
 			return nil, err
 		}
 	} else if _, err := s.press("Enter"); err != nil {

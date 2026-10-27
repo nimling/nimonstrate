@@ -50,7 +50,7 @@ Example:
 <aside  data-nim="checkout/coupon#3 zoom">
 ```
 
-`tests run` executes the steps in order, waits for each step's element so a test may cross routes, narrates the captions, puts the spotlight on each target and asserts each expect clause.
+`tests run <id>` executes the steps in order, waits for each step's element so a test may cross routes, narrates the captions, puts the spotlight on each target and asserts each expect clause.
 
 One parser in `packages/overlay`, shared by the CLI injected world and the Vite runtime; Go receives JSON from it.
 

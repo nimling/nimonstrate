@@ -48,6 +48,8 @@ It is different from the browser-agent and scraping tools it sits beside in thre
 
 11. **Reads a page the way a person would**. `review read --prompt "<what to judge>"` lets the agent click, scroll, open menus and sub pages in read mode, take screenshots and look at them, then write what it thinks the page is and says, whether the point lands, what the product is, how the presentation reads, how intuitive it is and how the flow between pages feels, each claim grounded in a shot, to `reviews/<route>.md`; `--depth` reads the sub pages too and sums up the flow in `reviews/index.md`.
 
+12. **Writes and runs browser tests the way Playwright does, from one binary**. A test file is markdown, `tests/home.nimon.md`, with fixtures in the frontmatter, one test per section and before and after hooks, its steps the same command lines the cli takes. Locators by role and name, text, label, placeholder, test id, css and xpath chain with `>>` and filter with `has-text`, `nth` and `visible`; every action waits for its target to be visible, still and enabled, and runs instantly; `expect` retries text, value, count, attribute, class, css, url, title, javascript and screenshot assertions; `eval`, `network wait`, `network route` and `storage save|load` cover scripting, mocking and signing in. `tests run` runs them headless on parallel workers with retries, a trace per test and junit and json reports, and `story start --codegen` turns what you click into a test file.
+
 ## Installation
 
 Clone and build. `just build` builds the embedded overlay with pnpm, compiles the Go binary and puts `nimon` on your `PATH`; `nimon plugin install` registers the Claude Code plugin with its two skills and the mcp server.
@@ -126,6 +128,13 @@ Everything lands under `<store>/<host>/`, where the store is the project's `.nim
    nimon run 'caption "Apply it" ' 'click role=button[name="Apply"]'
    nimon story stop
    nimon story run apply-coupon --every 30m
+   ```
+
+3. **Test a page on every change.** Write `tests/home.nimon.md`, or record one with `story start home --codegen` and `story stop --file tests/home.nimon.md`, then run every test file headless on parallel workers with reports and traces.
+
+   ```sh
+   nimon tests list
+   nimon tests run --workers 4 --retries 1 --reporter list,junit,json --trace on
    ```
 
 Each stored file carries `host`, `page`, `route` and `url` frontmatter, so a feature file, a bug with its screenshot, or a captured element with its design tokens can be read and recreated in another project. The cli reference is in [docs/cli.md](docs/cli.md) and the comparison to other browser-agent and scraping tools is in [docs/landscape.md](docs/landscape.md).

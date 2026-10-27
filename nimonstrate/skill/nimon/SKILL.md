@@ -1,6 +1,6 @@
 ---
 name: nimon
-description: Drive a real browser through a feature or a fix with the nimon cli and record it to mp4 or gif. Use when a page has to be seen rather than asserted, when a flow is to be recorded, when a process written in natural language is to be run as a test, when tagged tests in a project's markup are to be run, when a page or a site is to be charted or its features written down, or when a project's nimon settings, services or stories are to be read or written.
+description: Drive a real browser through a feature or a fix with the nimon cli and record it to mp4 or gif, and write and run browser tests. Use when a page has to be seen rather than asserted, when a flow is to be recorded, when browser tests are to be written, recorded or run in parallel like Playwright tests, when a process written in natural language is to be run as a test, when tagged tests in a project's markup are to be run, when a page or a site is to be charted or its features written down, or when a project's nimon settings, services or stories are to be read or written.
 ---
 
 # nimon
@@ -23,13 +23,16 @@ nimon run 'caption "Apply the coupon"' 'type label="Coupon" SUMMER25' 'click rol
 nim=<handle>                  data-nim-name in the markup, stable across redesigns
 role=button[name="Save"]      role and name as look prints them; role=button alone takes the first; a pointer element with no role is generic
 label="Email"                 the control a label names
+testid=search                 data-testid; placeholder="Search", alt="Logo" and title="Close" read those attributes
 text="Apply"                  visible text, exact first then substring, then the name look prints; a bare Apply is the same
-css=#out                      a css selector
+css=#out                      a css selector; xpath=//main//h2 an xpath
 ref=12                        a ref from the last look, recounted after a reload or rerender
 @640,312                      viewport coordinates, the last resort
 ```
 
-4. Assert, do not assume. End a step with `expect`, or `wait --text`, and read `inspect console` when something looks off. A failed `run` stops at the failing line and exits with its code.
+Chain with `>>`, each part searching inside the one before: `css=nav >> role=link[name="Pages"]`. Filter with a part `nth=1`, `first`, `last`, `visible`, `has-text=Alerts`, `has-not-text=`, `has=<target>`: `css=li.row >> has-text=Alerts >> role=button`. `role=heading[level=2]` picks a level, `[exact]` an exact name. Every action waits up to `--timeout` (`NIMON_TIMEOUT`, 5s) for its target to be attached, visible, still, enabled and the element a click would hit, and says which of those failed.
+
+4. Assert, do not assume. End a step with `expect`, retried until it holds, and read `inspect console` when something looks off. A failed `run` stops at the failing line and exits with its code.
 
 5. Caption every step of intent before acting. The caption is what a viewer of the recording reads.
 
@@ -58,16 +61,22 @@ When the person names a url they already have open, `attach` it rather than `ope
 go <route|url>
 click <target> [--double] [--right]      move <target|@x,y>      drag <from> <to>      scroll [target] --by <dy>
 type [target] <text>                     press <keys>            Enter, Tab, Escape, Meta+K, Ctrl+Shift+P
+fill <target> <value>                    check <target>          uncheck <target>
 select <target> <value>                  upload <target> <file>...                    dialog [text] [--dismiss]
-wait [target] | --text <t> | --url <part> | --gone <target> | --idle    [--timeout 10s]
-expect <target> visible|hidden|text:<str>|value:<str>|url:<str>|count<op><n>
+wait [target] | --text <t> | --url <part> | --gone <target> | --idle    [--timeout 5s]
+expect <target|page> [assertion] [--not]   visible hidden enabled disabled editable checked unchecked focused
+                                         text:<s> exact:<s> value:<s> attr:<n>[=<v>] class:<c> css:<p>=<v> count<op><n>
+                                         url:<s> title:<s> js:<expr> screenshot:<name>
+eval <expression|function> [--on <target>]
+storage save <name> | load <name> | clear
+network wait <url-pattern> [--method --status 200]    network route <url-pattern> [--status --body --file --abort] | unroute
 look | look marks [--clean]            shot [target] [--pad --clean]   inspect console|network|a11y
 caption <text> [--for 2s]                focus <target|off>      zoom <target|x,y,w,h|reset>      overlay keys|cursor|all on|off
 overlay burst confetti|emoji|off [--when click,keys] [--emoji 🎉🚀]
 run <command>... | -                     the batch; - reads lines from stdin
 ```
 
-`type` with a target clicks it first and types one key at a time. `overlay burst` throws confetti, or emoji rising from the point, on every click, every keystroke, or both with `--when click,keys`, for the open session; `NIMON_BURST`, `NIMON_BURST_WHEN` and `NIMON_BURST_EMOJI` set it for every session. It is off by default. `zoom` writes a camera keyframe applied when the video is composed; the live page never moves.
+`type` with a target clicks it first and types one key at a time. `fill` clears a field and enters the value at once, typed with `--natural` or `pace --instant off`; `check` and `uncheck` click only when the state differs. `expect` retries until the assertion holds or `--timeout` passes; with no assertion it is `visible`, `page` targets the page, a `/regex/` works for any string, `js:` is a page expression that must be truthy, `screenshot:<name>` compares with `<store>/snapshots/<name>.png`, written on the first run and rewritten with `NIMON_UPDATE_SNAPSHOTS`. `eval` runs javascript in the page and prints what it returns; a function is called, `--on` calls it with the element. `network wait` waits for a request made since the last action and asserts its status; `network route` answers matching requests with a mock or `--abort`s them until `unroute`. `storage save <name>` keeps the cookies and local storage of a signed in session in `~/.nimon/storage`, `load` puts them in another session, `clear` signs it out of everything. `overlay burst` throws confetti, or emoji rising from the point, on every click, every keystroke, or both with `--when click,keys`, for the open session; `NIMON_BURST`, `NIMON_BURST_WHEN` and `NIMON_BURST_EMOJI` set it for every session. It is off by default. `zoom` writes a camera keyframe applied when the video is composed; the live page never moves.
 
 ## Recording
 
@@ -84,10 +93,13 @@ A recording is a folder under `<store>/<host>/recordings/` with frames, `timelin
 ```
 story new <name> [--start <route>] "step one" "step two"
 story list [--unresolved] | resolve <name> | run <name>... [--strict --mp4 --gif --no-record] | check [name]...
-tests list [--route <r>] [--check] | tests run <id>...
+tests list [file|dir|story]... [--grep] | tests list --tags [--route <r>] [--check]
+tests run [file|dir|story|tag-id]... [--workers 4 --retries 1 --grep <re> --reporter list,junit,json --trace on|off|failure --video --headed --update-snapshots]
 ```
 
 A story is `.nimon/stories/<name>.md`: a title, `Start:`, `Services:`, numbered prose steps, each with a fenced block of command lines, the same lines `run` takes. The prose is the caption; `run` replays the block with no model. `resolve` prints the next prose only step with a `look`; write its block into the file. Tagged tests come from `data-nim` attributes the Vite plugin reads.
+
+A test file is `<name>.nimon.md` in the project: the story format with fixtures in the frontmatter, `base_url`, `viewport`, `storage`, `timeout` and `retries`, one test per `## <name>` section and the hooks `## Before all`, `## Before each`, `## After each` and `## After all`; a fenced block straight under a heading needs no numbered prose. `tests run` runs every test file and story, or those named, on `--workers` headless browsers: each test starts signed out on a blank page at the viewport with the `storage` state loaded, actions are instant unless `--natural`, a failed test is retried, and every test writes `trace.json` under `<store>/test-results/<test>/` with a screenshot per step with `--trace on`, junit and json reports beside it. It exits 1 when a test failed. Write tests by doing: `story start <name> --codegen`, click through the page, `story stop --file tests/<name>.nimon.md`. docs/story.md in the repository has the format.
 
 ## Charting and exploring
 
@@ -125,8 +137,8 @@ Every stored file opens with frontmatter naming `host`, `page` (its title), `rou
 ## Stories
 
 ```
-story start <name> [--video --gif]          journal every command run in this session; each caption starts a step
-story stop [--gif]                          write the story to <store>/<host>/stories/<name>.md
+story start <name> [--codegen --video --gif]   journal every command run in this session; --codegen also writes what a person clicks, fills, checks, selects and presses, with the best locator
+story stop [--gif --file <path>]               write the story to <store>/<host>/stories/<name>.md, or to a test file
 story new <name> [--start <route>] "step" ...   write one by hand, prose only
 story list [--unresolved] | resolve <name> | check [name]...
 story run <name>... [--mp4 --gif --speed 2 --typing 80ms --every 30m --strict --no-record]

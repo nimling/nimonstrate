@@ -22,7 +22,7 @@ packages/
 
 1. Playwright means Node beside the binary and breaks the one binary plugin install.
 2. Playwright's built in video is fixed size VP8 at low quality.
-3. What Playwright adds is its locator engine; a small resolver in the overlay covers it (see the target grammar in [cli.md](cli.md)).
+3. What Playwright adds is its locator engine, auto waiting and test runner; the overlay resolver chains and filters locators the same way, every action waits for its target, and `tests run` runs markdown test files on parallel headless workers (see the target grammar in [cli.md](cli.md) and [story.md](story.md)).
 4. `go-rod` is acceptable; chromedp wins on low level cdproto control.
 
 ## Browser

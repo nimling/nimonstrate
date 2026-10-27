@@ -3,7 +3,6 @@ package nimonstrate
 import (
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/chromedp/cdproto/input"
 )
@@ -132,39 +131,34 @@ func (s *Session) runStep(id string, step tagStep) error {
 	if step.Label != "" {
 		_, _ = s.overlay("caption", step.Label, 0)
 	}
-	found, err := s.resolveWithin(target, 10*time.Second)
+	found, err := s.actionable(target, needVisible, "")
 	if err != nil {
 		return err
 	}
 	_, _ = s.overlay("focus", found.Box, map[string]any{})
 	switch step.Action {
-	case "click", "check", "uncheck":
-		_, err = s.click(target, input.Left, 1)
+	case "click":
+		_, err = s.click(target, input.Left, 1, "")
+	case "check", "uncheck":
+		_, err = s.check(target, step.Action == "check", "")
 	case "dblclick":
-		_, err = s.click(target, input.Left, 2)
+		_, err = s.click(target, input.Left, 2, "")
 	case "hover", "spot":
-		_, err = s.hover(target)
+		_, err = s.hover(target, "")
 	case "focus":
-		_, err = s.hover(target)
+		_, err = s.hover(target, "")
 		if err == nil {
 			_, err = s.press("Tab")
 		}
 	case "type":
-		s.mu.Lock()
-		delay := s.typing
-		s.mu.Unlock()
-		if _, err = s.click(target, input.Left, 1); err == nil {
-			if err = s.selectAll(); err == nil {
-				err = s.typeText("", step.Arg, delay)
-			}
-		}
+		err = s.fill(target, step.Arg, "")
 	case "press":
-		_, err = s.click(target, input.Left, 1)
+		_, err = s.click(target, input.Left, 1, "")
 		if err == nil {
 			_, err = s.press(step.Arg)
 		}
 	case "select":
-		err = s.selectOption(target, step.Arg)
+		err = s.selectOption(target, step.Arg, "")
 	case "zoom":
 		if s.recorder != nil {
 			_, err = s.zoom(zoomRequest{Target: target})

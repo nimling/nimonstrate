@@ -88,3 +88,72 @@ func parseDuration(text string, fallback time.Duration) (time.Duration, error) {
 	}
 	return parsed, nil
 }
+
+const defaultTimeout = "5s"
+
+type need int
+
+const (
+	needVisible need = iota
+	needReceives
+	needEnabled
+	needEditable
+)
+
+type targetState struct {
+	hit
+	Visible  bool   `json:"visible"`
+	Stable   bool   `json:"stable"`
+	Enabled  bool   `json:"enabled"`
+	Editable bool   `json:"editable"`
+	Receives bool   `json:"receives"`
+	Covered  string `json:"covered"`
+}
+
+func patience(timeout string) (time.Duration, error) {
+	if timeout == "" {
+		timeout = Setting("NIMON_TIMEOUT")
+	}
+	return parseDuration(timeout, 5*time.Second)
+}
+
+func (s *Session) actionable(target string, wanted need, timeout string) (hit, error) {
+	if x, y, ok := parsePoint(target); ok {
+		return hit{Box: box{X: x, Y: y}, CX: x, CY: y}, nil
+	}
+	if strings.HasPrefix(strings.TrimSpace(target), "@") || strings.TrimSpace(target) == "" {
+		return s.resolve(target)
+	}
+	limit, err := patience(timeout)
+	if err != nil {
+		return hit{}, err
+	}
+	deadline := time.Now().Add(limit)
+	why := "nothing on the page matches it"
+	for {
+		var state *targetState
+		if err := s.overlayInto(&state, "state", target); err != nil {
+			return hit{}, err
+		}
+		if state != nil {
+			switch {
+			case !state.Visible:
+				why = "it is not visible"
+			case !state.Stable:
+				why = "it is still moving"
+			case wanted >= needEnabled && !state.Enabled:
+				why = "it is disabled"
+			case wanted == needEditable && !state.Editable:
+				why = "it is not editable"
+			case wanted >= needReceives && !state.Receives:
+				why = "another element, " + state.Covered + ", would receive the click"
+			default:
+				return state.hit, nil
+			}
+		}
+		if time.Now().After(deadline) {
+			return hit{}, &cli.Error{Code: cli.ExitRefused, Message: target + " is not ready after " + limit.String() + ": " + why, Hint: "Run nimon look to see what the page holds, or raise --timeout."}
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}

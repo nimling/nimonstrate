@@ -74,7 +74,7 @@ func (s *Session) triggerDownload(target string) (*downloadRecord, error) {
 	s.mu.Lock()
 	s.mode = modeWrite
 	s.mu.Unlock()
-	_, err := s.click(target, input.Left, 1)
+	_, err := s.click(target, input.Left, 1, "")
 	s.mu.Lock()
 	s.mode = was
 	s.mu.Unlock()

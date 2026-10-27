@@ -22,18 +22,30 @@ type storyStep struct {
 	Commands []string `json:"commands"`
 }
 
+type storyTest struct {
+	Name  string      `json:"name"`
+	Steps []storyStep `json:"steps"`
+}
+
 type story struct {
-	Name       string      `json:"name"`
-	Path       string      `json:"path"`
-	Title      string      `json:"title"`
-	Host       string      `json:"host,omitempty"`
-	Start      string      `json:"start,omitempty"`
-	Services   []string    `json:"services,omitempty"`
-	Pace       string      `json:"pace,omitempty"`
-	LastRun    string      `json:"last_run,omitempty"`
-	LastResult string      `json:"last_result,omitempty"`
-	Video      string      `json:"video,omitempty"`
-	Steps      []storyStep `json:"steps"`
+	Name       string                 `json:"name"`
+	Path       string                 `json:"path"`
+	Title      string                 `json:"title"`
+	Host       string                 `json:"host,omitempty"`
+	Start      string                 `json:"start,omitempty"`
+	Services   []string               `json:"services,omitempty"`
+	Pace       string                 `json:"pace,omitempty"`
+	LastRun    string                 `json:"last_run,omitempty"`
+	LastResult string                 `json:"last_result,omitempty"`
+	Video      string                 `json:"video,omitempty"`
+	BaseURL    string                 `json:"base_url,omitempty"`
+	Viewport   string                 `json:"viewport,omitempty"`
+	Storage    string                 `json:"storage,omitempty"`
+	Timeout    string                 `json:"timeout,omitempty"`
+	Retries    string                 `json:"retries,omitempty"`
+	Steps      []storyStep            `json:"steps"`
+	Tests      []storyTest            `json:"tests,omitempty"`
+	Hooks      map[string][]storyStep `json:"hooks,omitempty"`
 }
 
 var stepPattern = regexp.MustCompile(`^(\d+)\.\s+(.*)$`)
@@ -71,17 +83,29 @@ func storyPath(name string) string {
 	return slug
 }
 
+var hookNames = []string{"before all", "before each", "after each", "after all"}
+
+type storySection struct {
+	name  string
+	steps []storyStep
+}
+
 func parseStory(path string) (story, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return story{}, cli.Refused("no story called "+path+"; nimon story list shows them", "")
 	}
-	result := story{Name: strings.TrimSuffix(filepath.Base(path), ".md"), Path: path}
+	result := story{Name: strings.TrimSuffix(strings.TrimSuffix(filepath.Base(path), ".md"), ".nimon"), Path: path}
 	head := frontmatter(path)
 	result.Title = head["story"]
 	result.Host = head["host"]
 	result.Start = head["start"]
 	result.Pace = head["pace"]
+	result.BaseURL = head["base_url"]
+	result.Viewport = head["viewport"]
+	result.Storage = head["storage"]
+	result.Timeout = head["timeout"]
+	result.Retries = head["retries"]
 	result.LastRun = head["last_run"]
 	result.LastResult = head["last_result"]
 	result.Video = head["video"]
@@ -96,21 +120,29 @@ func parseStory(path string) (story, error) {
 			body = body[4+end+4:]
 		}
 	}
-	var current *storyStep
+	sections := []storySection{{}}
 	inFence := false
 	scanner := bufio.NewScanner(strings.NewReader(body))
 	scanner.Buffer(make([]byte, 0, 1<<16), 1<<22)
 	for scanner.Scan() {
 		line := scanner.Text()
 		trimmed := strings.TrimSpace(line)
+		current := &sections[len(sections)-1]
 		if strings.HasPrefix(trimmed, "```") {
 			inFence = !inFence
+			if inFence && len(current.steps) == 0 && current.name != "" {
+				current.steps = append(current.steps, storyStep{Number: 1})
+			}
 			continue
 		}
 		if inFence {
-			if current != nil && trimmed != "" {
-				current.Commands = append(current.Commands, trimmed)
+			if n := len(current.steps); n > 0 && trimmed != "" && !strings.HasPrefix(trimmed, "#") {
+				current.steps[n-1].Commands = append(current.steps[n-1].Commands, trimmed)
 			}
+			continue
+		}
+		if strings.HasPrefix(trimmed, "## ") {
+			sections = append(sections, storySection{name: strings.TrimSpace(strings.TrimPrefix(trimmed, "## "))})
 			continue
 		}
 		if strings.HasPrefix(trimmed, "# ") {
@@ -121,11 +153,21 @@ func parseStory(path string) (story, error) {
 		}
 		if match := stepPattern.FindStringSubmatch(trimmed); match != nil {
 			number, _ := strconv.Atoi(match[1])
-			result.Steps = append(result.Steps, storyStep{Number: number, Prose: strings.TrimSpace(match[2])})
-			current = &result.Steps[len(result.Steps)-1]
-		} else if current != nil && trimmed != "" && strings.HasPrefix(line, " ") {
-			current.Prose += " " + trimmed
+			current.steps = append(current.steps, storyStep{Number: number, Prose: strings.TrimSpace(match[2])})
+		} else if n := len(current.steps); n > 0 && trimmed != "" && strings.HasPrefix(line, " ") {
+			current.steps[n-1].Prose = strings.TrimSpace(current.steps[n-1].Prose + " " + trimmed)
 		}
+	}
+	result.Steps = sections[0].steps
+	for _, section := range sections[1:] {
+		if hook := strings.ToLower(section.name); slices.Contains(hookNames, hook) {
+			if result.Hooks == nil {
+				result.Hooks = map[string][]storyStep{}
+			}
+			result.Hooks[hook] = append(result.Hooks[hook], section.steps...)
+			continue
+		}
+		result.Tests = append(result.Tests, storyTest{Name: section.name, Steps: section.steps})
 	}
 	if result.Title == "" {
 		result.Title = result.Name
@@ -133,21 +175,33 @@ func parseStory(path string) (story, error) {
 	return result, scanner.Err()
 }
 
+func writeSteps(out *strings.Builder, steps []storyStep) {
+	for _, step := range steps {
+		if step.Prose != "" {
+			out.WriteString(strconv.Itoa(step.Number) + ". " + step.Prose + "\n")
+		}
+		if len(step.Commands) > 0 {
+			indent := "   "
+			if step.Prose == "" {
+				indent = ""
+			}
+			out.WriteString(indent + "```\n")
+			for _, command := range step.Commands {
+				out.WriteString(indent + command + "\n")
+			}
+			out.WriteString(indent + "```\n")
+		}
+	}
+}
+
 func writeStory(sc story) error {
 	var out strings.Builder
 	out.WriteString("---\n")
 	out.WriteString("story: " + yamlString(sc.Title) + "\n")
-	if sc.Host != "" {
-		out.WriteString("host: " + yamlString(sc.Host) + "\n")
-	}
-	if sc.Start != "" {
-		out.WriteString("start: " + yamlString(sc.Start) + "\n")
-	}
-	if len(sc.Services) > 0 {
-		out.WriteString("services: " + yamlString(strings.Join(sc.Services, ", ")) + "\n")
-	}
-	if sc.Pace != "" {
-		out.WriteString("pace: " + yamlString(sc.Pace) + "\n")
+	for _, field := range [][2]string{{"host", sc.Host}, {"start", sc.Start}, {"services", strings.Join(sc.Services, ", ")}, {"base_url", sc.BaseURL}, {"viewport", sc.Viewport}, {"storage", sc.Storage}, {"timeout", sc.Timeout}, {"retries", sc.Retries}, {"pace", sc.Pace}} {
+		if field[1] != "" {
+			out.WriteString(field[0] + ": " + yamlString(field[1]) + "\n")
+		}
 	}
 	if sc.LastRun != "" {
 		out.WriteString("last_run: " + yamlString(sc.LastRun) + "\n")
@@ -157,16 +211,21 @@ func writeStory(sc story) error {
 		out.WriteString("video: " + yamlString(sc.Video) + "\n")
 	}
 	out.WriteString("---\n\n# " + sc.Title + "\n\n")
-	for _, step := range sc.Steps {
-		out.WriteString(strconv.Itoa(step.Number) + ". " + step.Prose + "\n")
-		if len(step.Commands) > 0 {
-			out.WriteString("   ```\n")
-			for _, command := range step.Commands {
-				out.WriteString("   " + command + "\n")
+	writeSteps(&out, sc.Steps)
+	sections := func(names ...string) {
+		for _, hook := range names {
+			if steps, found := sc.Hooks[hook]; found {
+				out.WriteString("\n## " + strings.ToUpper(hook[:1]) + hook[1:] + "\n\n")
+				writeSteps(&out, steps)
 			}
-			out.WriteString("   ```\n")
 		}
 	}
+	sections("before all", "before each")
+	for _, test := range sc.Tests {
+		out.WriteString("\n## " + test.Name + "\n\n")
+		writeSteps(&out, test.Steps)
+	}
+	sections("after each", "after all")
 	if err := os.MkdirAll(filepath.Dir(sc.Path), 0o755); err != nil {
 		return err
 	}

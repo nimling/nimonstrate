@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/chromedp/cdproto/runtime"
 	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
 )
@@ -102,9 +103,46 @@ func journalCommand(cmd *cobra.Command, args []string) {
 	_ = appendJournal(journalEntry{Kind: "command", Line: strings.Join(kept, " ")})
 }
 
+const codegenBinding = "__nimonCodegen"
+
+type codegenRequest struct {
+	On bool `json:"on"`
+}
+
+type codegenEvent struct {
+	Line string `json:"line"`
+	URL  string `json:"url"`
+}
+
+func (s *Session) setCodegen(on bool) error {
+	executor := s.executor()
+	if on {
+		if err := runtime.AddBinding(codegenBinding).WithExecutionContextName(worldName).Do(executor); err != nil {
+			return err
+		}
+	} else if err := runtime.RemoveBinding(codegenBinding).Do(executor); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.codegen = on
+	s.mu.Unlock()
+	_, err := s.overlay("codegen", on)
+	return err
+}
+
+func (s *Session) onCodegen(payload string) {
+	var event codegenEvent
+	if json.Unmarshal([]byte(payload), &event) != nil || event.Line == "" {
+		return
+	}
+	_ = appendJournal(journalEntry{Kind: "command", Line: event.Line})
+}
+
 var (
 	storyRecordVideo bool
 	storyRecordGIF   bool
+	storyCodegen     bool
+	storyFile        string
 )
 
 var storyStartCmd = &cobra.Command{
@@ -132,6 +170,11 @@ var storyStartCmd = &cobra.Command{
 		}
 		if storyRecordVideo || storyRecordGIF {
 			if _, err := runOwn("record", "start", "--name", args[0]); err != nil {
+				return err
+			}
+		}
+		if storyCodegen {
+			if err := call("codegen", codegenRequest{On: true}, nil); err != nil {
 				return err
 			}
 		}
@@ -175,11 +218,18 @@ var storyStopCmd = &cobra.Command{
 			}
 		}
 		file.Close()
+		_ = call("codegen", codegenRequest{On: false}, nil)
 		home, err := storyHome(head.Start)
 		if err != nil {
 			return err
 		}
 		sc := story{Name: slugify(head.Name), Path: filepath.Join(home, slugify(head.Name)+".md"), Title: strings.ReplaceAll(head.Name, "-", " "), Host: filepath.Base(filepath.Dir(home)), Start: head.Start, Steps: steps}
+		if storyFile != "" {
+			sc.Path = storyFile
+			if !filepath.IsAbs(sc.Path) {
+				sc.Path = filepath.Join(workDir(), sc.Path)
+			}
+		}
 		sc.LastRun = time.Now().Format(time.RFC3339)
 		sc.LastResult = "recorded"
 		if head.Video {
@@ -206,6 +256,15 @@ var storyStopCmd = &cobra.Command{
 }
 
 func init() {
+	ops["codegen"] = func(s *Session, payload json.RawMessage) (any, error) {
+		request, err := decode[codegenRequest](payload)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]bool{"codegen": request.On}, s.setCodegen(request.On)
+	}
+	storyStartCmd.Flags().BoolVar(&storyCodegen, "codegen", false, "also write what a person clicks, fills, checks, selects and presses in the browser as commands with the best locator")
+	storyStopCmd.Flags().StringVar(&storyFile, "file", "", "write the story to this path, a test file such as tests/home.nimon.md, instead of the store")
 	storyStartCmd.Flags().BoolVar(&storyRecordVideo, "video", false, "record the session as the story is made, an mp4 by story stop")
 	storyStartCmd.Flags().BoolVar(&storyRecordGIF, "gif", false, "record the session as the story is made, a gif too")
 	storyStopCmd.Flags().BoolVar(&storyRecordGIF, "gif", false, "compose a gif too when the recording stops")

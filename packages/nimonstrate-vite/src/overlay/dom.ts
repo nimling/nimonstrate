@@ -137,7 +137,7 @@ export function name(el: Element): string {
 }
 
 export function text(el: Element): string {
-  return collapse((el as HTMLElement).innerText ?? el.textContent)
+  return collapse((el as HTMLElement).innerText || el.textContent)
 }
 
 export function cssEscape(value: string): string {
