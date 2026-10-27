@@ -32,6 +32,7 @@ type sessionEntry struct {
 	WS         string    `json:"ws,omitempty"`
 	Shared     string    `json:"shared,omitempty"`
 	Attached   bool      `json:"attached,omitempty"`
+	Tab        string    `json:"tab,omitempty"`
 	Headless   bool      `json:"headless"`
 	Width      int       `json:"width,omitempty"`
 	Height     int       `json:"height,omitempty"`

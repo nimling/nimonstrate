@@ -476,6 +476,8 @@ function hit(e: Element): Hit {
 
 function scrollTo(e: Element) {
   if (typeof e.scrollIntoView !== 'function') return
+  const b = box(e)
+  if (b.w > 0 && b.h > 0 && b.x >= 0 && b.y >= 0 && b.x + b.w <= window.innerWidth && b.y + b.h <= window.innerHeight) return
   try {
     e.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' })
   } catch {

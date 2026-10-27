@@ -4,7 +4,7 @@
 
 ```
 nimon
-  open [route|url] [--session --profile --headless --viewport WxH --scale --owner <pid> --idle 30m --isolated --new-browser]   a tab in the one browser running on the profile, found by its DevTools port, launched only when none runs
+  open [route|url] [--session --profile --headless --viewport WxH --scale --owner <pid> --idle 30m --isolated --new-browser --focus]   the session's one tab in the one browser running on the profile, found by its DevTools port, launched only when none runs; opened in the background, never taking focus unless --focus
   attach <url> [--relaunch]                                      drive a tab the person already has open, in whatever browser holds it
   browsers                                                       every running browser, its DevTools port and profile, cached in ~/.nimon/browsers.json
   close [--browser --all --stale] | status | doctor              close ends the session and its tab, the browser keeps running; --browser quits it; --all every session and browser; --stale the dead, orphaned and idle sessions; doctor: browser path, ffmpeg, claude, gh

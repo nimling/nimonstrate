@@ -377,6 +377,7 @@ func (w *worker) execute(test specCase, options runOptions, report func(respond.
 	dir := ""
 	if options.Trace != traceOff {
 		dir = filepath.Join(options.Output, slugify(test.ID))
+		_ = os.RemoveAll(dir)
 		_ = os.MkdirAll(dir, 0o755)
 	}
 	started := time.Now()

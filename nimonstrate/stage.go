@@ -43,6 +43,9 @@ func schedule(ctx context.Context, routes []string, workers int, run func(slot i
 		go func(slot int) {
 			defer wait.Done()
 			for index := range jobs {
+				if ctx.Err() != nil {
+					continue
+				}
 				result := pageRun{Route: routes[index]}
 				for {
 					result.Attempts++
@@ -70,6 +73,9 @@ func schedule(ctx context.Context, routes []string, workers int, run func(slot i
 	}
 feed:
 	for index := range routes {
+		if ctx.Err() != nil {
+			break
+		}
 		select {
 		case jobs <- index:
 		case <-ctx.Done():

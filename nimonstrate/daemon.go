@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/chromedp/chromedp"
 	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
 )
@@ -25,6 +26,7 @@ var (
 	openTabOf    string
 	openNew      bool
 	openIsolated bool
+	openFocus    bool
 )
 
 type serveOptions struct {
@@ -42,6 +44,7 @@ type serveOptions struct {
 	Owner      int     `json:"owner,omitempty"`
 	Idle       string  `json:"idle,omitempty"`
 	Isolated   bool    `json:"isolated,omitempty"`
+	Focus      bool    `json:"focus,omitempty"`
 }
 
 var serveCmd = &cobra.Command{
@@ -130,6 +133,7 @@ func serveSession(ctx context.Context, options serveOptions) error {
 		Shared:     options.Shared,
 		Attached:   options.Attach != "" && options.Shared == "",
 		Headless:   options.Headless,
+		Tab:        string(chromedp.FromContext(session.ctx).Target.TargetID),
 		Width:      options.Width,
 		Height:     options.Height,
 		Scale:      options.Scale,
@@ -289,7 +293,7 @@ var openCmd = &cobra.Command{
 			if _, err := parseDuration(openIdle, 0); err != nil {
 				return err
 			}
-			options := serveOptions{Session: session, Profile: openProfile, Headless: openHeadless, Width: width, Height: height, Scale: scale, Owner: openOwner, Idle: openIdle, Isolated: openIsolated}
+			options := serveOptions{Session: session, Profile: openProfile, Headless: openHeadless, Width: width, Height: height, Scale: scale, Owner: openOwner, Idle: openIdle, Isolated: openIsolated, Focus: openFocus}
 			entries := readRegistry()
 			for _, entry := range entries {
 				if entry.State == stateDead && entry.Profile == openProfile && openTabOf == "" {
@@ -398,6 +402,7 @@ func init() {
 	openCmd.Flags().StringVar(&openTabOf, "tab-of", "", "open a tab in the browser this session holds, sharing its profile and cookies, and never launch one")
 	_ = openCmd.Flags().MarkHidden("tab-of")
 	openCmd.Flags().BoolVar(&openNew, "new-browser", false, "launch a browser of its own even when one runs, on a --profile no running browser holds")
+	openCmd.Flags().BoolVar(&openFocus, "focus", false, "bring the tab and the browser window to the front; without it nimon never takes focus")
 	openCmd.Flags().BoolVar(&openIsolated, "isolated", false, "open the tab in a private context of the browser: its own cookies and storage, gone when the session closes")
 	closeCmd.Flags().BoolVar(&closeBrowser, "browser", false, "also quit the browser, closing every session that has a tab in it")
 	closeCmd.Flags().BoolVar(&closeEvery, "all", false, "close every session on this machine and every browser nimon launched that no session holds")
