@@ -147,7 +147,7 @@ func init() {
 	rootCmd.SetCompletionCommandGroupID(groupTool)
 	rootCmd.SetUsageTemplate(usageTemplate())
 
-	for _, cmd := range []*cobra.Command{doctorCmd, configCmd, skillCmd, pluginCmd, mcpCmd, completionCmd, versionCmd} {
+	for _, cmd := range []*cobra.Command{doctorCmd, toolsCmd, configCmd, skillCmd, pluginCmd, mcpCmd, completionCmd, versionCmd} {
 		cmd.GroupID = groupTool
 		rootCmd.AddCommand(cmd)
 	}

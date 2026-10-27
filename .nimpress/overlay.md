@@ -1,5 +1,10 @@
-# Overlay contract
-
+---
+title: Overlay contract
+description: The TypeScript overlay nimon injects into every page: its api, the target resolver and how clickables are indexed.
+tags: nimon, overlay, typescript, targets, resolver
+order: 5
+gate: samna-developer
+---
 One TypeScript package, `packages/nimonstrate-vite`, published as `@nimling/nimonstrate-vite`. It has two build entries: `dist/overlay.iife.js`, the overlay the Go binary embeds and injects into its isolated world, and `dist/plugin.js`, the Vite plugin, which injects the same overlay into the main world of a dev server. No workspace link: the Go side copies the built IIFE into `nimonstrate/overlay/dist/overlay.js` at build time.
 
 ## Global
@@ -19,7 +24,13 @@ key(label)                      a keycap such as "⌘ K" or "Enter", fades on it
 typed(char)                     a keycap for one typed character
 caption(text, ms)               narration; ms 0 keeps it until caption("", 0)
 focus(box | null, {pad, radius, dim})   spotlight dimming with a rounded hole; null clears
-resolve(target) -> hit | null   hit = {box, cx, cy, role, name, tag}; scrolls the element into view first
+resolve(target) -> hit | null   hit = {box, cx, cy, role, name, tag, href}; scrolls the element into view first
+count(target) -> n              every match of a target, for expect count
+state(target) -> state | null   {visible, enabled, editable, receives, covered}, what an action waits on
+probe(target, what, arg) -> {found, value}   one property read for expect: text, value, attr, class, css, checked, visible, enabled, editable, focused
+element(target) -> Element | null   the element a target resolves to, for eval --on
+locator(el) -> target           the first target that finds the element: test id, tag handle, role and name, label, placeholder, text, else css
+codegen(on) -> boolean          record what a person clicks, fills, checks, selects and presses as command lines
 snapshot({marks}) -> hit[]      every clickable with ref numbers 1..n; marks true draws the numbers; refs answer ref=N until the next snapshot, and a ref whose element left the document, or one asked after a reload, is recounted the same way
 clear()                         removes marks
 tests() -> test[]               parsed from the tag attributes in the document
@@ -28,15 +39,19 @@ rects(selectors: string[]) -> box[]     the boxes of every element matching any 
 hide(hidden: boolean)           hides the overlay layer for a clean screenshot without losing state
 raise()                         re-opens the popover host so it sits above a dialog opened since
 chart() -> chart                the page as data: title, lang, meta description, headings, landmark regions with their headings, controls and forms, links with internal flag, images, measured design (theme, fonts, sizes, text and background colours, accents, radii, shadows, viewport, page size, top level layout) and counts
+collect() -> collection[]       tables, definition lists and repeated components with the selector each came from
+audit() -> signal[]             the frontend security signals of the page, for security
+style(selector) -> design       the computed design tokens of one element
+styleAt(x, y) -> design         the same for the element at a point
 ```
 
 ## Target grammar
 
-Tried in this order inside `resolve`: `nim=<handle>` by `<prefix>-name`, `step=<test>#<n>` by the parsed tests, `role=<role>[name="<name>"]` first among the clickables `look` lists (a pointer element with no role is `generic`) then any visible element of that role, `text="<exact or substring>"` over visible body text then the names `look` lists, with a bare target or an unknown prefix read as text, `label="<label>"` through `<label for>`, `aria-labelledby`, `aria-label` and placeholder, `css=<selector>`, `ref=<n>` from the last snapshot. Raw `@x,y` never reaches the overlay; Go handles it.
+Picked by the prefix inside `resolve`: `nim=<handle>` by `<prefix>-name`, `testid=<id>` by `data-testid`, `step=<test>#<n>` by the parsed tests, `role=<role>[name="<name>"]` first among the clickables `look` lists (a pointer element with no role is `generic`) then any visible element of that role, `text="<exact or substring>"` over visible body text then the names `look` lists, with a bare target or an unknown prefix read as text, `label="<label>"` through `<label for>`, `aria-labelledby`, `aria-label` and placeholder, `css=<selector>`, `ref=<n>` from the last snapshot. Raw `@x,y` never reaches the overlay; Go handles it.
 
 ## Clickable index
 
-A MutationObserver keeps the index: `a[href]`, `button`, `input`, `select`, `textarea`, `summary`, `[role]` interactive roles, `[tabindex]`, `[contenteditable]`, elements with `<prefix>-click`, and elements whose computed `cursor` is `pointer`. Elements with `<prefix>-ignore` and elements inside the overlay host are never indexed. Open shadow roots are walked.
+A MutationObserver keeps the index: `a[href]`, `button`, `input`, `select`, `textarea`, `summary`, `[role]` interactive roles, `[tabindex]`, `[contenteditable]`, elements with `<prefix>-click`, and elements whose computed `cursor` is `pointer`. An element with a non interactive role counts only when it is also a native control or has `tabindex`, `contenteditable` or `<prefix>-click`; `<input type=hidden>` never counts; a pointer element counts only within one viewport of the visible area and not when its parent is already `cursor: pointer`. Elements with `<prefix>-ignore` and elements inside the overlay host are never indexed. Open shadow roots are walked.
 
 ## Test parsing
 
@@ -64,7 +79,7 @@ nimonstrate({ prefix: 'data-nim', overlay: true, autoTag: true, a11y: 'report' |
 ```
 
 1. Serve: `transformIndexHtml` injects `/@nimonstrate/runtime`, the overlay IIFE, hidden. `/@nimonstrate/manifest.json` serves the manifest, also written to `.nimon/manifest.json` at the project root.
-2. `autoTag`: Vue `compilerOptions.nodeTransforms` adds `<prefix>-click` to any element with an `@click` or `v-on:click`; Svelte `preprocess` markup does the same for `onclick` and `on:click`.
+2. `autoTag`: Vue `compilerOptions.nodeTransforms` adds `<prefix>-click` to any element with an `@click` or `v-on:click`; the Vue transform is added to `vite:vue` on its own; Svelte needs `nimonstrate.sveltePreprocess()` added to `preprocess` in `svelte.config`, which does the same for `onclick` and `on:click`.
 3. Manifest: a static scan of `src/**/*.{vue,svelte,html,ts,js}` for `<prefix>="..."` and `<prefix>-start="..."`, giving `{files: {path: [{test, order, handle, start}]}, tests: {id: {files, start}}}`.
 4. Build: the Vue transform drops every static and bound prop starting with the prefix; the Svelte preprocessor removes them with magic-string; `transformIndexHtml` removes them from html; `generateBundle` scans emitted chunks and assets for the prefix and fails the build when `failOnLeak` is set. No runtime ships.
 5. `a11y: 'augment'` sets `aria-label` from `<prefix>-label` in dev only.

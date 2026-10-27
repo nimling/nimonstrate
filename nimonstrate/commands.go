@@ -870,7 +870,7 @@ func init() {
 	clickCmd.Flags().BoolVar(&clickDouble, "double", false, "double click")
 	clickCmd.Flags().BoolVar(&clickRight, "right", false, "right click")
 	shotCmd.Flags().BoolVar(&shotClean, "clean", false, "hide the overlay in the screenshot")
-	shotCmd.Flags().StringVar(&shotFile, "file", "", "write the png to this path instead of .nimon/<host>/shots")
+	shotCmd.Flags().StringVar(&shotFile, "file", "", "write the png to this path instead of <store>/<host>/shots")
 	shotCmd.Flags().IntVar(&shotPad, "pad", 0, "pixels of padding around the target element")
 	expectCmd.Flags().BoolVar(&expectNot, "not", false, "pass when the assertion does not hold")
 	dialogCmd.Flags().BoolVar(&dialogDismiss, "dismiss", false, "cancel the dialog instead of accepting it")

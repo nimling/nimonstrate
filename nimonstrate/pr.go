@@ -273,7 +273,7 @@ func surfaceFor(file string, m manifest) surface {
 		if base == "" {
 			base = "NIMON_BASE_URL, which is unset"
 		}
-		s.Path = "no route maps to this file: crawl the navigation with nimon snapshot --a11y from " + base + ", or add a glob to NIMON_ROUTES"
+		s.Path = "no route maps to this file: crawl the navigation with nimon look or nimon routes from " + base + ", or add a glob to NIMON_ROUTES"
 	}
 	return s
 }

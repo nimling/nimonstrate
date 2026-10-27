@@ -8,6 +8,13 @@
   <p>
 
 [![Check](https://github.com/nimling/nimonstrate/actions/workflows/check.yml/badge.svg)](https://github.com/nimling/nimonstrate/actions/workflows/check.yml)
+[![Release](https://github.com/nimling/nimonstrate/actions/workflows/release.yml/badge.svg)](https://github.com/nimling/nimonstrate/actions/workflows/release.yml)
+
+  </p>
+
+  <p>
+
+[![Download nimon](https://img.shields.io/badge/Download-nimon_for_macOS_and_Linux-6966da?style=for-the-badge&logo=github&logoColor=white&labelColor=1d1d33)](https://github.com/nimling/nimonstrate/releases/latest)
 
   </p>
 </div>
@@ -22,7 +29,7 @@
 
 `nimon` opens a real browser on your machine, walks a page or a whole site with a drawn cursor and keyboard, and writes down what it sees as readable markdown: the features, the data, the design system, the frontend security weaknesses, and a recording. It is a scraper, a UI tester, a demo recorder, a page prepper and a security auditor in one binary.
 
-It is different from the browser-agent and scraping tools it sits beside in three ways: it is a single Go binary with no Node or Python runtime to drive it, every model-driven step goes through the `claude` cli so no API key is stored in the tool, and everything it finds is stored per domain under `<store>/<host>/` with frontmatter naming the host, page and route, so a feature, a bug or a component can be recreated in another project from the file alone. The repository's [docs/](docs/) carry the full cli reference, the overlay contract, the story and vite-plugin formats, [docs/landscape.md](docs/landscape.md) comparing it to other tools, and [docs/plan.md](docs/plan.md), the original build plan.
+It is different from the browser-agent and scraping tools it sits beside in three ways: it is a single Go binary with no Node or Python runtime to drive it, every model-driven step goes through the `claude` cli so no API key is stored in the tool, and everything it finds is stored per domain under `<store>/<host>/` with frontmatter naming the host, page and route, so a feature, a bug or a component can be recreated in another project from the file alone. The help and explanations live in [.nimpress/](.nimpress/), published behind the developer login under [tools/nimon on developer.samna.io](https://developer.samna.io/tools/nimon): the full [cli reference](.nimpress/cli.md), [stories and test files](.nimpress/story.md), the [architecture](.nimpress/architecture.md), the [overlay contract](.nimpress/overlay.md), the [vite plugin](.nimpress/vite-plugin.md), the [nimon-pr skill](.nimpress/pr-skill.md), the [landscape](.nimpress/landscape.md) comparing it to other tools, and a changelog per release; [docs/plan.md](docs/plan.md) is the original build plan.
 
 ## Features
 
@@ -50,26 +57,41 @@ It is different from the browser-agent and scraping tools it sits beside in thre
 
 12. **Writes and runs browser tests the way Playwright does, from one binary**. A test file is markdown, `tests/home.nimon.md`, with fixtures in the frontmatter, one test per section and before and after hooks, its steps the same command lines the cli takes. Locators by role and name, text, label, placeholder, test id, css and xpath chain with `>>` and filter with `has-text`, `nth` and `visible`; every action waits for its target to be visible, still and enabled, and runs instantly; `expect` retries text, value, count, attribute, class, css, url, title, javascript and screenshot assertions; `eval`, `network wait`, `network route` and `storage save|load` cover scripting, mocking and signing in. `tests run` runs them on parallel workers, private contexts of the one running browser, with retries, a trace per test and junit and json reports, and `story start --codegen` turns what you click into a test file.
 
+13. **Sets up the machine it runs on**. `nimon tools` lists the browser, ffmpeg, claude and gh with the command that installs each one missing, and `nimon tools install` runs Homebrew for every one missing or only those named; `nimon doctor` adds the config files, and `nimon plugin install` hands the two skills and the mcp server to Claude Code from the same binary.
+
 ## Installation
 
-Clone and build. `just build` builds the embedded overlay with pnpm, compiles the Go binary and puts `nimon` on your `PATH`; `nimon plugin install` registers the Claude Code plugin with its two skills and the mcp server.
+Download the archive for your machine from the [latest release](https://github.com/nimling/nimonstrate/releases/latest): `nimon-darwin-arm64` for Apple silicon, `nimon-darwin-amd64` for an Intel Mac, `nimon-linux-amd64` or `nimon-linux-arm64` for Linux. The repository is private, so the link and `gh release download` need a GitHub login with access to `nimling/nimonstrate`. Put `nimon` on your `PATH`, let `nimon tools install` fetch ffmpeg, claude and gh, then register the Claude Code plugin with its two skills and the mcp server.
+
+```sh
+gh release download --repo nimling/nimonstrate --pattern 'nimon-darwin-arm64.tar.gz'
+tar -xzf nimon-darwin-arm64.tar.gz
+xattr -d com.apple.quarantine nimon
+sudo mv nimon /usr/local/bin/nimon
+nimon tools install
+nimon plugin install
+nimon doctor
+```
+
+Every `v*` tag `just deploy` pushes runs the [Release](.github/workflows/release.yml) workflow, which builds the overlay, runs the tests, cross compiles the four binaries and attaches them with a `checksums.txt` to the GitHub release.
+
+To build from a clone instead, `just build` builds the embedded overlay with pnpm and compiles the Go binary into `bin/`, and `just install` puts `nimon` on your `PATH`:
 
 ```sh
 git clone git@github.com:nimling/nimonstrate.git
 cd nimonstrate
 just build && just install
+nimon tools install
 nimon plugin install
-nimon doctor
 ```
 
 ### Requirements
 
-1. **Go 1.26+** and a **Chromium browser** (Brave, Chrome, Edge, Arc or Chromium).
-2. **ffmpeg** for composing mp4 and gif recordings.
-3. **pnpm** to build the overlay package.
-4. The **`claude` cli** for the model-driven commands (`auto`, and the describe passes in `explore`, `review` and `chart`); it carries the login, so no API key lives in `nimon`.
+1. A **Chromium based browser**: Brave, Chrome, Edge, Arc, Chromium, Vivaldi, or any other `nimon config set browser=<name|path>` points at. nimon drives it over the DevTools protocol and never installs one.
+2. **ffmpeg** for composing mp4 and gif recordings, the **`claude` cli** for the model-driven commands (`auto`, and the describe passes in `explore`, `review` and `chart`), which carries the login so no API key lives in `nimon`, and **gh** for `pr prepare`. `nimon tools` shows which are present and `nimon tools install` installs the missing ones with [Homebrew](https://brew.sh).
+3. To build from a clone: **Go 1.26+**, **pnpm** and **just**.
 
-`nimon doctor` reports which of these are present and how to get the rest.
+`nimon doctor` runs the same checks as `nimon tools` and adds the global and project config files.
 
 ## Usage
 
@@ -137,4 +159,4 @@ Everything lands under `<store>/<host>/`, where the store is the project's `.nim
    nimon tests run --workers 4 --retries 1 --reporter list,junit,json --trace on
    ```
 
-Each stored file carries `host`, `page`, `route` and `url` frontmatter, so a feature file, a bug with its screenshot, or a captured element with its design tokens can be read and recreated in another project. The cli reference is in [docs/cli.md](docs/cli.md) and the comparison to other browser-agent and scraping tools is in [docs/landscape.md](docs/landscape.md).
+Each stored file carries `host`, `page`, `route` and `url` frontmatter, so a feature file, a bug with its screenshot, or a captured element with its design tokens can be read and recreated in another project. The cli reference is in [.nimpress/cli.md](.nimpress/cli.md) and the comparison to other browser-agent and scraping tools is in [.nimpress/landscape.md](.nimpress/landscape.md).

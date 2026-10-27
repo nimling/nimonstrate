@@ -11,7 +11,7 @@ The flow a pull request goes through. Every step is a `nimon` command; the `nimo
 
 1. Read the intent. `nimon pr prepare <n|sha|from..to>` writes `.nimon/pr/<key>/context.md` with the claimed behaviour, the acceptance criteria read from the checklist in the body, the commits and the changed files, beside `diff.patch`. Read them; `gh pr view` and `git log` add what they leave out.
 
-2. Identify the surface. `surface.md` beside it classifies the change as feature, fix or no surface, and for every changed file with a surface names the routes, the tagged tests from the manifest and the navigation path. When no route maps to a file, add a glob to `NIMON_ROUTES` such as `web/src/pages/settings/**=/settings` or crawl the navigation with `snapshot --a11y`. Each surface is one proposed story, prose only, under `.nimon/pr/<key>/stories/`. The user keeps, edits or drops them before anything runs.
+2. Identify the surface. `surface.md` beside it classifies the change as feature, fix or no surface, and for every changed file with a surface names the routes, the tagged tests from the manifest and the navigation path. When no route maps to a file, add a glob to `NIMON_ROUTES` such as `web/src/pages/settings/**=/settings` or crawl the navigation with `nimon look` or `nimon routes` from `NIMON_BASE_URL`. Each surface is one proposed story, prose only, under `.nimon/pr/<key>/stories/`. The user keeps, edits or drops them before anything runs.
 
 3. Get the code in the repo's own checkout. `gh pr checkout <n>`, then `git merge origin/main`. Never a worktree, never a clone, never a rebase.
 

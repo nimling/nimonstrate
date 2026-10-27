@@ -28,40 +28,35 @@ var doctorCmd = &cobra.Command{
 	Short:       "Whether this machine can drive, record and publish: the browser, ffmpeg, claude, gh and the config files",
 	Args:        cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		rows := []checkRow{
-			checkBrowser(),
-			checkTool("ffmpeg", "encodes mp4 and gif", "brew install ffmpeg", stateBroken),
-			checkTool("claude", "drives auto and chart --describe, and installs the plugin", "https://claude.com/claude-code", stateBroken),
-			checkTool("gh", "reads pull requests for pr prepare", "brew install gh", stateWarn),
-			checkGlobalConfig(),
-			checkProjectConfig(),
-		}
-
-		if machine(cmd.OutOrStdout()) {
-			return printValue(cmd.OutOrStdout(), rows)
-		}
-
-		out := cmd.OutOrStdout()
-		broken := 0
-		for _, row := range rows {
-			mark := style.Green
-			switch row.State {
-			case stateWarn:
-				mark = style.Warn
-			case stateBroken:
-				mark = style.Red
-				broken++
-			}
-			fmt.Fprintf(out, "  %s %s\n", mark(pad(row.Check, 10)), style.Dim(row.Detail))
-			if row.Fix != "" && row.State != stateOK {
-				fmt.Fprintln(out, "    "+style.Dim(row.Fix))
-			}
-		}
-		if broken > 0 {
-			return &cli.Error{Code: cli.ExitFailure, Message: "the machine is not ready, see the broken checks above"}
-		}
-		return nil
+		return printChecks(cmd, append(toolRows(), checkGlobalConfig(), checkProjectConfig()))
 	},
+}
+
+func printChecks(cmd *cobra.Command, rows []checkRow) error {
+	if machine(cmd.OutOrStdout()) {
+		return printValue(cmd.OutOrStdout(), rows)
+	}
+
+	out := cmd.OutOrStdout()
+	broken := 0
+	for _, row := range rows {
+		mark := style.Green
+		switch row.State {
+		case stateWarn:
+			mark = style.Warn
+		case stateBroken:
+			mark = style.Red
+			broken++
+		}
+		fmt.Fprintf(out, "  %s %s\n", mark(pad(row.Check, 10)), style.Dim(row.Detail))
+		if row.Fix != "" && row.State != stateOK {
+			fmt.Fprintln(out, "    "+style.Dim(row.Fix))
+		}
+	}
+	if broken > 0 {
+		return &cli.Error{Code: cli.ExitFailure, Message: "the machine is not ready, see the broken checks above"}
+	}
+	return nil
 }
 
 func checkBrowser() checkRow {
@@ -79,12 +74,12 @@ func checkBrowser() checkRow {
 	return row
 }
 
-func checkTool(name string, role string, fix string, missing string) checkRow {
-	row := checkRow{Check: name, Fix: fix}
-	path, err := exec.LookPath(name)
+func checkTool(tool machineTool) checkRow {
+	row := checkRow{Check: tool.Name, Fix: "nimon tools install " + tool.Name}
+	path, err := exec.LookPath(tool.Name)
 	if err != nil {
-		row.State = missing
-		row.Detail = "not on the path, it " + role
+		row.State = tool.Missing
+		row.Detail = "not on the path, it " + tool.Role
 		return row
 	}
 	row.State = stateOK

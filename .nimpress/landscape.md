@@ -1,5 +1,10 @@
-# Landscape
-
+---
+title: Landscape
+description: What other browser agent, testing and scraping tools do, and what nimon takes from each.
+tags: nimon, playwright, browser agents, scraping, comparison
+order: 8
+gate: samna-developer
+---
 What other tools do that nimon does or should do, read in October 2026, and what each one teaches. nimon is one Go binary that drives a real browser over CDP with no model of its own; everything below that needs a model, nimon hands to the claude cli, and everything it can do mechanically it does mechanically.
 
 ## Browser agents
@@ -15,9 +20,9 @@ What other tools do that nimon does or should do, read in October 2026, and what
 
 7. **Firecrawl**, github.com/firecrawl/firecrawl, AGPL core, 177k stars. Crawl to markdown, a Map endpoint for site structure, structured extraction during crawl, robots.txt respect. Lesson: the site map first, then pages, is `site learn` then `explore scan`; respect robots on public hosts, which `prep` reads and the crawl should honour.
 8. **Crawl4AI**, github.com/unclecode/crawl4ai, Apache 2.0. Clean markdown for RAG, JSON schema extraction without a model, boilerplate removal. Lesson: strip what repeats across pages, which the site model's shared regions do, and offer a no model schema path, which `chart page --json` and the feature frontmatter are.
-9. **Jina Reader**, github.com/jina-ai/reader, Apache 2.0. Any url to clean text, image captioning, link dedupe. Lesson: dedupe links by path and drop fragments and files before crawling, which `crawl` now does.
+9. **Jina Reader**, github.com/jina-ai/reader, Apache 2.0. Any url to clean text, image captioning, link dedupe. Lesson: dedupe links by path and drop fragments and files before crawling, which the crawl every site walk shares now does: `chart site`, `collect site`, `security site`, `prep site`, `site learn` and the discovery of `explore site` and `review site`.
 10. **ScrapeGraphAI**, github.com/ScrapeGraphAI/Scrapegraph-ai, MIT, and **llm-scraper**, github.com/mishushakov/llm-scraper. Extraction by prompt or by schema instead of selectors. Lesson: selectors still matter for speed and determinism; learn them once per host and keep them, which `site selectors` holds.
-11. **Lightpanda**, github.com/lightpanda-io/browser, a headless browser written for agents, a fraction of Chrome's memory. Lesson: a cheap headless target for CI scans; nimon reaches any CDP endpoint, so it could attach to it unchanged.
+11. **Lightpanda**, github.com/lightpanda-io/browser, a headless browser written for agents, a fraction of Chrome's memory. Lesson: a cheap headless target for CI scans; `NIMON_BROWSER` could point at it if it accepts Chrome's launch flags.
 12. **AgentQL**, github.com/tinyfish-io/agentql. Semantic queries over the page. Lesson: the `role=`, `text=`, `label=` grammar covers the same ground without a model.
 
 ## Testing and audits

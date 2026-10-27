@@ -25,7 +25,7 @@ var recordCmd = &cobra.Command{
 
 var recordStartCmd = &cobra.Command{
 	Use:   "start",
-	Short: "Start recording the page, --name names the folder under NIMON_RECORD_DIR",
+	Short: "Start recording the page, --name names the folder under <store>/<host>/recordings",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return remote("record.start", recordStartRequest{Name: recordName})(cmd, args)

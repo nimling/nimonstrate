@@ -1,5 +1,10 @@
-# Architecture
-
+---
+title: Architecture
+description: How the nimon binary drives the browser, keeps a session daemon, records and composes video, and serves the mcp.
+tags: nimon, architecture, chromedp, cdp, daemon, ffmpeg
+order: 4
+gate: samna-developer
+---
 Go CLI with chromedp, a vanilla TypeScript overlay embedded with `go:embed`, ffmpeg for encoding.
 
 ## Repo layout
@@ -7,10 +12,12 @@ Go CLI with chromedp, a vanilla TypeScript overlay embedded with `go:embed`, ffm
 ```
 main.go  justfile  go.mod  pnpm-workspace.yaml
 nimonstrate/
-  root.go config.go output.go style.go banner.go exit.go
-  browser.go session.go daemon.go ipc.go overlay.go input.go target.go page.go commands.go
-  record.go recordcmd.go compose.go service.go story.go tests.go pr.go auto.go
-  plugin.go skill.go mcp.go doctor.go completion.go version.go
+  root.go config.go output.go style.go banner.go
+  browser.go browsercache.go defaultbrowser.go attach.go session.go registry.go daemon.go ipc.go detach_unix.go detach_windows.go
+  overlay.go input.go target.go page.go commands.go run.go evaluate.go expect.go settle.go resize.go storage.go download.go login.go mode.go
+  record.go recordcmd.go compose.go service.go story.go journal.go tests.go runner.go stage.go pr.go auto.go
+  chart.go explore.go features.go review.go security.go noauth.go prep.go site.go routes.go data.go design.go network.go report.go pagestore.go store.go
+  plugin.go skill.go mcp.go doctor.go tools.go completion.go version.go
   skill/nimon/SKILL.md
   skill/nimon-pr/SKILL.md
   overlay/dist/              embedded
@@ -22,22 +29,22 @@ packages/
 
 1. Playwright means Node beside the binary and breaks the one binary plugin install.
 2. Playwright's built in video is fixed size VP8 at low quality.
-3. What Playwright adds is its locator engine, auto waiting and test runner; the overlay resolver chains and filters locators the same way, every action waits for its target, and `tests run` runs markdown test files on parallel headless workers (see the target grammar in [cli.md](cli.md) and [story.md](story.md)).
+3. What Playwright adds is its locator engine, auto waiting and test runner; the overlay resolver chains and filters locators the same way, every action waits for its target, and `tests run` runs markdown test files on parallel headless workers (see the target grammar in [cli.md](./cli.md) and [story.md](./story.md)).
 4. `go-rod` is acceptable; chromedp wins on low level cdproto control.
 
 ## Browser
 
-1. `NIMON_BROWSER`, default `/Applications/Brave Browser.app`; a `.app` resolves to `Contents/MacOS/<name>`. The binary is launched directly, never with `open -a`.
-2. Flags: `--user-data-dir=~/.nimon/profiles/<NIMON_PROFILE>`, `--remote-debugging-port=0`, `--no-first-run`, `--no-default-browser-check`, window size from the viewport.
+1. `NIMON_BROWSER`, default `Brave`: a name (Brave, Chrome, Edge, Arc, Chromium, Vivaldi) found in `/Applications` or `~/Applications`, or on `PATH` on Linux, or a path to a `.app` or an executable; a `.app` resolves to `Contents/MacOS/<name>`. The binary is launched directly, never with `open -a`.
+2. Flags: `--user-data-dir=~/.nimon/profiles/<NIMON_PROFILE>`, `--remote-debugging-port=0`, `--no-first-run`, `--no-default-browser-check`, `--disable-session-crashed-bubble`, `--hide-crash-restore-bubble`, `--disable-infobars`, `--disable-background-timer-throttling`, `--disable-renderer-backgrounding`, `--disable-backgrounding-occluded-windows`, `--window-size` of the viewport plus 88px of height, `--headless=new` when headless, then `NIMON_BROWSER_ARGS`, then `about:blank`.
 3. The ws url is read from `DevToolsActivePort` in the profile dir.
 4. A non default profile dir avoids Chrome 136's block on remote debugging of the default profile, runs beside the user's own Brave, and keeps logins between runs.
 
 ## Daemon
 
-1. `nimon open` spawns `nimon serve` in the background, one per session; the session name defaults to a hash of the repo root.
+1. `nimon open` spawns `nimon serve` in the background, one per session; the session name defaults to the repo root's folder name and a short hash of its path.
 2. The daemon holds the CDP connection, the screencast, the cursor position and the recording timeline.
 3. It listens on `~/.nimon/run/<session>.sock`. Every other command and `nimon mcp` is a thin client over it.
-4. It exits when the browser closes or after an idle timeout. Same pattern as tide's `daemon.go` and `ipc.go`.
+4. It exits when the browser closes, after `NIMON_IDLE` (30m) with no command, or when the `--owner` process exits. Same pattern as tide's `daemon.go` and `ipc.go`.
 
 ## Input: the cursor is not the OS mouse
 
@@ -66,11 +73,11 @@ Live in the overlay: an SVG mask with a rounded hole around the target, with pad
 
 ## Recording pipeline
 
-1. `Page.startScreencast` sends JPEG frames with timestamps to `.nimon/recordings/<ts>-<slug>/frames/`, beside `timeline.json` with steps, captions, camera and redactions.
-2. At `record stop` the Go compositor pads to constant fps by repeating the last frame (screencast only sends on change), applies the camera crop and scale with easing, and blurs `data-nim-redact` regions.
-3. Frames pipe into ffmpeg through image2pipe: mp4 as h264, yuv420p, `+faststart`; gif as two pass palettegen and paletteuse at the configured fps and width.
+1. `Page.startScreencast` sends JPEG frames with timestamps to `<store>/<host>/recordings/<YYYYMMDD-HHMMSS>-<slug>/frames/`, indexed in `frames.json` beside `timeline.json` with steps, captions, camera and redactions.
+2. At `record stop` the Go compositor pads to constant fps by repeating the last frame (screencast only sends on change), applies the camera crop and scale with easing, and pixelates `[data-nim-redact]` and `NIMON_RECORD_REDACT` regions in 14px cells.
+3. Frames pipe into ffmpeg through image2pipe: mp4 as h264, yuv420p, `+faststart`; chapters from the captions; the gif from the composed mp4 in one filtergraph, split into palettegen and paletteuse, at `NIMON_GIF_FPS` and `NIMON_GIF_WIDTH`.
 4. `record export <id> --format gif --no-zoom` re-renders from the kept frames.
-5. Beside the video: `steps.json`, console and network error logs, key screenshots, `report.md`.
+5. Beside the video: `frames.json`, `timeline.json`, `steps.json`, `console.json`, `network.json` and `report.md`.
 
 ## Service under test
 

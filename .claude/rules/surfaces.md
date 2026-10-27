@@ -2,7 +2,7 @@
 description: Keeping the cli, mcp server, plugin, skills and docs in step
 paths:
   - "nimonstrate/**"
-  - "docs/**"
+  - ".nimpress/**"
   - "README.md"
 ---
 
@@ -17,13 +17,13 @@ paths:
 3. **daemon ops**: a command that works on the open page registers an op in `ops["<name>"]` inside the area file's `init`, called from the cli with `call("<name>", payload, &result)`. The daemon is the running binary, so a changed op only takes effect after the session is closed and reopened on the new build.
 4. **skills**: `nimonstrate/skill/nimon/SKILL.md` and `nimonstrate/skill/nimon-pr/SKILL.md`, embedded into the binary by `skill.go` as one tree served by `cli.SkillTreeCommand`. They are written by hand: the command list line and the paragraph that explains the command.
 5. **plugin**: `nimon plugin install|desktop|status` (`plugin.go`, `cli.PluginCommand` with `Tree`) writes the plugin manifest, every skill under `nimonstrate/skill/` and the mcp server entry, and registers it with `claude`; the plugin version hashes the whole skill tree. It carries what the binary carries, nothing more.
-6. **docs**: `docs/cli.md` holds the command reference lines, `README.md` the feature list. Both are written by hand.
+6. **docs**: `.nimpress/cli.md` holds the command reference lines and the other `.nimpress/` pages the explanations, published gated (`gate: samna-developer`) under `tools/nimon` on developer.samna.io by the `docs.yml` workflow on every tag; `README.md` holds the feature list. All are written by hand, and a change worth a release note adds `.nimpress/changelog/vX.Y.Z.md`.
 
 ## Changing a command, a flag or a check
 
 1. Change the cobra command, its `Short`, its flags and, when the page is involved, its op, in the area file. No parallel command and no companion file.
 2. Update the command's line and paragraph in `nimonstrate/skill/nimon/SKILL.md`, and in `nimon-pr` when that skill uses it.
-3. Update the matching line in `docs/cli.md`, and the README feature list when the change is a capability a user would look for.
+3. Update the matching line in `.nimpress/cli.md`, and the README feature list when the change is a capability a user would look for.
 4. `just check`: overlay, fmt, vet, lint and tests.
 5. `just build`, then `just install` to put the new binary on `PATH`.
 6. `just plugin` to rewrite the plugin and its skills from the new binary. A Claude Code session picks the new mcp tools up after `/mcp` reconnects or the session restarts.

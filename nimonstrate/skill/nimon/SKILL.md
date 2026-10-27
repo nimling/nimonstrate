@@ -254,7 +254,9 @@ config get | list | set [--to <name>|--local] key=value... | use <name> | init [
 ## Tooling
 
 ```
-doctor | skill get|install | plugin install|desktop|status | mcp | completion --auto | version | help
+doctor | tools | tools install [ffmpeg|claude|gh ...] | skill get|install | plugin install|desktop|status | mcp | completion --auto | version | help
 ```
+
+`nimon tools` shows whether the browser, ffmpeg, claude and gh are on the path, each missing one with the command that installs it; `nimon tools install` installs every one missing with Homebrew, or only those named, and prints the status again. A Chromium browser is never installed: Brave, Chrome, Edge, Arc, Chromium or Vivaldi, or the one `browser` names. `doctor` runs the same checks plus the config files.
 
 `--no-banner`, `--no-color`, `--verbose`. Exit 4 is not authenticated, 3 refused, 2 rejected or an unknown command, 1 failed, 130 interrupted. A table on a terminal, json in a pipe and under mcp, with no colour; `--json` forces json, `--raw` keeps the list envelope, `--plain` prints tab separated lines. Shape any output with `--fields a,b.c`, `--sort field[:desc]`, `--jq <expr>` or `--template <go template>`; a list takes `--limit <n>` and `--cursor <offset>`, and a truncated one ends with a line naming the next cursor. Every output of a page lands under `<store>/<host>/`: `recordings`, `shots`, `chart`, `features`; `NIMON_STORE` moves the root. Through the mcp every command but the tooling is a tool; `run` is the one to reach for.

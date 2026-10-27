@@ -352,7 +352,7 @@ var chartDescribeCmd = &cobra.Command{
 
 var chartSiteCmd = &cobra.Command{
 	Use:   "site [route|url]",
-	Short: "Follow internal links from the page and write one file per page plus index.md under " + projectDirName + "/chart",
+	Short: "Follow internal links from the page and write one file per page plus index.md under <store>/<host>/chart",
 	Args:  cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		done, err := arrive(args)
@@ -540,7 +540,7 @@ func init() {
 	}
 	chartSiteCmd.Flags().IntVar(&chartDepth, "depth", 2, "how many links deep the walk goes")
 	chartSiteCmd.Flags().IntVar(&chartMax, "max", 30, "the most pages the walk visits")
-	chartSiteCmd.Flags().StringVar(&chartOut, "out", "", "the folder for the page files, default "+projectDirName+"/chart")
+	chartSiteCmd.Flags().StringVar(&chartOut, "out", "", "the folder for the page files, default <store>/<host>/chart")
 	chartCmd.AddCommand(chartPageCmd, chartSiteCmd, chartDescribeCmd)
 	rootCmd.AddCommand(chartCmd)
 }
