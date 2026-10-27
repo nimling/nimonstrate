@@ -318,3 +318,24 @@ func profileBrowser(profile string) (browserProcess, string, bool) {
 	}
 	return browserProcess{}, "", false
 }
+
+func heldTabs(entries []sessionEntry) ([]string, []string) {
+	var ids, urls []string
+	held := sessionFlag
+	defer func() { sessionFlag = held }()
+	for _, entry := range entries {
+		if entry.State == stateDead {
+			continue
+		}
+		if entry.Tab != "" {
+			ids = append(ids, entry.Tab)
+			continue
+		}
+		sessionFlag = entry.Session
+		var status statusReply
+		if call("status", nil, &status) == nil && status.URL != "" {
+			urls = append(urls, status.URL)
+		}
+	}
+	return ids, urls
+}

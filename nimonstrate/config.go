@@ -33,6 +33,8 @@ var settings = &cli.Settings{Name: "nimon", Prefix: keyPrefix, Keys: []cli.Setti
 	{Key: "session", Env: "NIMON_SESSION"},
 	{Key: "browser", Env: "NIMON_BROWSER"},
 	{Key: "profile", Env: "NIMON_PROFILE"},
+	{Key: "new_browser", Env: "NIMON_NEW_BROWSER", Flag: "new-browser"},
+	{Key: "new_tab", Env: "NIMON_NEW_TAB", Flag: "new-tab"},
 	{Key: "headless", Env: "NIMON_HEADLESS"},
 	{Key: "viewport", Env: "NIMON_VIEWPORT"},
 	{Key: "browser_scale", Env: "NIMON_BROWSER_SCALE"},
@@ -80,6 +82,8 @@ var settings = &cli.Settings{Name: "nimon", Prefix: keyPrefix, Keys: []cli.Setti
 var defaults = map[string]string{
 	"NIMON_BROWSER":          defaultBrowserName,
 	"NIMON_PROFILE":          defaultProfile,
+	"NIMON_NEW_BROWSER":      "false",
+	"NIMON_NEW_TAB":          "false",
 	"NIMON_HEADLESS":         "false",
 	"NIMON_VIEWPORT":         defaultViewport,
 	"NIMON_BROWSER_SCALE":    defaultScale,

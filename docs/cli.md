@@ -4,7 +4,7 @@
 
 ```
 nimon
-  open [route|url] [--session --profile --headless --viewport WxH --scale --owner <pid> --idle 30m --isolated --new-browser --focus]   the session's one tab in the one browser running on the profile, found by its DevTools port, launched only when none runs; opened in the background, never taking focus unless --focus
+  open [route|url] [--session --profile --headless --viewport WxH --scale --owner <pid> --idle 30m --isolated --new-browser --new-tab --focus]   the session's one tab in the one browser running on the profile, found by its DevTools port, launched only when none runs: the tab the session name held last, else one no live session holds, else a new background tab; --new-browser and --new-tab opt out of reuse; never takes focus unless --focus
   attach <url> [--relaunch]                                      drive a tab the person already has open, in whatever browser holds it
   browsers                                                       every running browser, its DevTools port and profile, cached in ~/.nimon/browsers.json
   close [--browser --all --stale] | status | doctor              close ends the session and its tab, the browser keeps running; --browser quits it; --all every session and browser; --stale the dead, orphaned and idle sessions; doctor: browser path, ffmpeg, claude, gh
@@ -110,6 +110,8 @@ Keys:
 |---|---|
 | `NIMON_BROWSER` | `Brave`; a browser name, Brave, Chrome, Edge, Arc, Chromium or Vivaldi, found where it installs, or a path to a .app or an executable |
 | `NIMON_PROFILE` | `default` |
+| `NIMON_NEW_BROWSER` | `false`; launch a browser of its own instead of reusing the running one, `open --new-browser` |
+| `NIMON_NEW_TAB` | `false`; open a tab of its own, closed with the session, instead of driving a tab no live session holds, `open --new-tab` |
 | `NIMON_HEADLESS` | `false` |
 | `NIMON_VIEWPORT` | `1440x900` |
 | `NIMON_BROWSER_SCALE` | `2` |

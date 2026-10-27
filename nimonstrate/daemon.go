@@ -27,24 +27,29 @@ var (
 	openNew      bool
 	openIsolated bool
 	openFocus    bool
+	openNewTab   bool
 )
 
 type serveOptions struct {
-	Session    string  `json:"session"`
-	Profile    string  `json:"profile"`
-	Headless   bool    `json:"headless"`
-	Width      int     `json:"width"`
-	Height     int     `json:"height"`
-	Scale      float64 `json:"scale"`
-	Attach     string  `json:"attach,omitempty"`
-	Target     string  `json:"target,omitempty"`
-	Browser    string  `json:"browser,omitempty"`
-	BrowserPID int     `json:"browser_pid,omitempty"`
-	Shared     string  `json:"shared,omitempty"`
-	Owner      int     `json:"owner,omitempty"`
-	Idle       string  `json:"idle,omitempty"`
-	Isolated   bool    `json:"isolated,omitempty"`
-	Focus      bool    `json:"focus,omitempty"`
+	Session    string   `json:"session"`
+	Profile    string   `json:"profile"`
+	Headless   bool     `json:"headless"`
+	Width      int      `json:"width"`
+	Height     int      `json:"height"`
+	Scale      float64  `json:"scale"`
+	Attach     string   `json:"attach,omitempty"`
+	Target     string   `json:"target,omitempty"`
+	Browser    string   `json:"browser,omitempty"`
+	BrowserPID int      `json:"browser_pid,omitempty"`
+	Shared     string   `json:"shared,omitempty"`
+	Owner      int      `json:"owner,omitempty"`
+	Idle       string   `json:"idle,omitempty"`
+	Isolated   bool     `json:"isolated,omitempty"`
+	Focus      bool     `json:"focus,omitempty"`
+	NewTab     bool     `json:"new_tab,omitempty"`
+	Resume     string   `json:"resume,omitempty"`
+	Taken      []string `json:"taken,omitempty"`
+	TakenURLs  []string `json:"taken_urls,omitempty"`
 }
 
 var serveCmd = &cobra.Command{
@@ -235,6 +240,7 @@ func spawnDaemon(ctx context.Context, options serveOptions) error {
 
 type statusReply struct {
 	Session   string  `json:"session"`
+	Tab       string  `json:"tab,omitempty"`
 	Browser   string  `json:"browser,omitempty"`
 	Attached  bool    `json:"attached,omitempty"`
 	PID       int     `json:"pid"`
@@ -255,6 +261,7 @@ func opStatus(s *Session, payload json.RawMessage) (any, error) {
 	defer s.mu.Unlock()
 	reply := statusReply{
 		Session:  s.name,
+		Tab:      string(chromedp.FromContext(s.ctx).Target.TargetID),
 		Browser:  s.browser,
 		Attached: s.launch == nil,
 		Mode:     s.mode,
@@ -293,7 +300,10 @@ var openCmd = &cobra.Command{
 			if _, err := parseDuration(openIdle, 0); err != nil {
 				return err
 			}
-			options := serveOptions{Session: session, Profile: openProfile, Headless: openHeadless, Width: width, Height: height, Scale: scale, Owner: openOwner, Idle: openIdle, Isolated: openIsolated, Focus: openFocus}
+			options := serveOptions{Session: session, Profile: openProfile, Headless: openHeadless, Width: width, Height: height, Scale: scale, Owner: openOwner, Idle: openIdle, Isolated: openIsolated, Focus: openFocus, NewTab: openNewTab}
+			if previous, found := registered(session); found && previous.State == stateDead {
+				options.Resume = previous.Tab
+			}
 			entries := readRegistry()
 			for _, entry := range entries {
 				if entry.State == stateDead && entry.Profile == openProfile && openTabOf == "" {
@@ -327,6 +337,7 @@ var openCmd = &cobra.Command{
 			} else if _, err := browserExecutable(); err != nil {
 				return err
 			}
+			options.Taken, options.TakenURLs = heldTabs(readRegistry())
 			if err := spawnDaemon(cmd.Context(), options); err != nil {
 				return err
 			}
@@ -401,7 +412,8 @@ func init() {
 	openCmd.Flags().StringVar(&openIdle, "idle", "", "close the session after this long with no command, 0 never, NIMON_IDLE")
 	openCmd.Flags().StringVar(&openTabOf, "tab-of", "", "open a tab in the browser this session holds, sharing its profile and cookies, and never launch one")
 	_ = openCmd.Flags().MarkHidden("tab-of")
-	openCmd.Flags().BoolVar(&openNew, "new-browser", false, "launch a browser of its own even when one runs, on a --profile no running browser holds")
+	openCmd.Flags().BoolVar(&openNew, "new-browser", false, "launch a browser of its own instead of reusing the one running, on a --profile no running browser holds, NIMON_NEW_BROWSER")
+	openCmd.Flags().BoolVar(&openNewTab, "new-tab", false, "open a tab of its own, closed with the session, instead of driving a tab no other session holds, NIMON_NEW_TAB")
 	openCmd.Flags().BoolVar(&openFocus, "focus", false, "bring the tab and the browser window to the front; without it nimon never takes focus")
 	openCmd.Flags().BoolVar(&openIsolated, "isolated", false, "open the tab in a private context of the browser: its own cookies and storage, gone when the session closes")
 	closeCmd.Flags().BoolVar(&closeBrowser, "browser", false, "also quit the browser, closing every session that has a tab in it")
@@ -422,6 +434,12 @@ func init() {
 		}
 		if !cmd.Flags().Changed("idle") {
 			openIdle = Setting("NIMON_IDLE")
+		}
+		if !cmd.Flags().Changed("new-browser") {
+			openNew = SettingBool("NIMON_NEW_BROWSER")
+		}
+		if !cmd.Flags().Changed("new-tab") {
+			openNewTab = SettingBool("NIMON_NEW_TAB")
 		}
 	}
 }
