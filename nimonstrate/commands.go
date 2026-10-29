@@ -734,9 +734,10 @@ var lookCmd = &cobra.Command{
 }
 
 var lookMarksCmd = &cobra.Command{
-	Use:   "marks",
-	Short: "The clickable elements and a screenshot with each one numbered, for ref=<n> targets",
-	Args:  cobra.NoArgs,
+	Use:         "marks",
+	Short:       "The clickable elements and a screenshot with each one numbered, for ref=<n> targets",
+	Annotations: map[string]string{cli.AnnotationMCPImage: "path"},
+	Args:        cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return look(cmd, true)
 	},
@@ -758,10 +759,11 @@ func look(cmd *cobra.Command, marks bool) error {
 }
 
 var shotCmd = &cobra.Command{
-	Use:     "shot [target] [--file --pad --clean]",
-	Short:   "A png screenshot: the whole page, or clipped to a target element when one is given",
-	GroupID: groupBrowser,
-	Args:    cobra.MaximumNArgs(1),
+	Use:         "shot [target] [--file --pad --clean]",
+	Short:       "A png screenshot: the whole page, or clipped to a target element when one is given",
+	Annotations: map[string]string{cli.AnnotationMCPImage: "path"},
+	GroupID:     groupBrowser,
+	Args:        cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		request := shotRequest{File: shotFile, Clean: shotClean, Pad: shotPad}
 		if len(args) == 1 {

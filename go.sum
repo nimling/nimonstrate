@@ -41,8 +41,8 @@ github.com/mattn/go-isatty v0.0.20 h1:xfD0iDuEKnDkl03q4limB+vH+GxLEtL/jb4xVJSWWE
 github.com/mattn/go-isatty v0.0.20/go.mod h1:W+V8PltTTMOvKvAeJH7IuucS94S2C6jfK/D7dTCTo3Y=
 github.com/niemeyer/pretty v0.0.0-20200227124842-a10e7caefd8e h1:fD57ERR4JtEqsWbfPhv4DMiApHyliiK5xCTNVSPiaAs=
 github.com/niemeyer/pretty v0.0.0-20200227124842-a10e7caefd8e/go.mod h1:zD1mROLANZcx1PVRCS0qkT7pwLkGfwJo4zjcN/Tysno=
-github.com/nimling/nimbody v1.13.0 h1:LBZgZhy/45YmSIYrGiAMUlhyua6cvg4cInxP+dboQV8=
-github.com/nimling/nimbody v1.13.0/go.mod h1:GaRn1Ju777p1uEJVc/xP7fQfvUlDmbBjgoTMCLyXJus=
+github.com/nimling/nimbody v1.14.0 h1:gW6PyTM4YIeT6lf2Bcz7YzvcLaiDH94dXUp+KkAo6pQ=
+github.com/nimling/nimbody v1.14.0/go.mod h1:GaRn1Ju777p1uEJVc/xP7fQfvUlDmbBjgoTMCLyXJus=
 github.com/orisano/pixelmatch v0.0.0-20220722002657-fb0b55479cde h1:x0TT0RDC7UhAVbbWWBzr41ElhJx5tXPWkIHA2HWPRuw=
 github.com/orisano/pixelmatch v0.0.0-20220722002657-fb0b55479cde/go.mod h1:nZgzbfBr3hhjoZnS66nKrHmduYNpc34ny7RK4z5/HM0=
 github.com/pmezard/go-difflib v1.0.0 h1:4DBwDE0NGyQoBHbLQYPwSUPoCMWR5BEzIk/f1lZbAQM=
