@@ -58,7 +58,8 @@ When the person names a url they already have open, `attach` it rather than `ope
 ## Commands
 
 ```
-go <route|url>
+go <route|url> | --back | --forward | --reload
+tabs [--use <n|id|url>] [--close <n|id|url>]   emulate [--color-scheme light|dark --motion reduce|no-preference --forced-colors active|none | --clear]
 click <target> [--double] [--right]      move <target|@x,y>      drag <from> <to>      scroll [target] --by <dy>
 type [target] <text>                     press <keys>            Enter, Tab, Escape, Meta+K, Ctrl+Shift+P
 fill <target> <value>                    check <target>          uncheck <target>
@@ -70,11 +71,13 @@ expect <target|page> [assertion] [--not]   visible hidden enabled disabled edita
 eval <expression|function> [--on <target>]
 storage save <name> | load <name> | clear
 network wait <url-pattern> [--method --status 200]    network route <url-pattern> [--status --body --file --abort] | unroute
-look | look marks [--clean]            shot [target] [--pad --clean]   inspect console|network|a11y
+look | look marks [--clean --find <words>]  shot [target] [--pad --clean]   inspect console|network|a11y
 caption <text> [--for 2s]                focus <target|off>      zoom <target|x,y,w,h|reset>      overlay keys|cursor|all on|off
 overlay burst confetti|emoji|off [--when click,keys] [--emoji 🎉🚀]
 run <command>... | -                     the batch; - reads lines from stdin
 ```
+
+`go --back`, `--forward` and `--reload` move through the tab's own history and settle like `go`, also when the page comes back from the back forward cache, and refuse when there is no page that way. `tabs` lists the tabs this session drives and the ones they opened, a popup or a `target=_blank` link, never another session's or a person's; `--use` drives one by its number, an id prefix or part of its url, and `--close` shuts one after any `--use`, so `tabs --use 1 --close checkout` returns from a popup and closes it. `emulate` sets the media features the page styles by, so a dark scheme, reduced motion or forced colors layout can be driven and shot; it holds for the tab until `--clear`. `look --find <words>` keeps only the elements whose role, name or link holds every word, so finding one control costs a line instead of the page. Several agents in one repository share its default session and so its tab: give each its own `--session <name>`.
 
 `type` with a target clicks it first and types one key at a time. `fill` clears a field and enters the value at once, typed key by key at the human pace; `check` and `uncheck` click only when the state differs. `expect` retries until the assertion holds or `--timeout` passes; with no assertion it is `visible`, `page` targets the page, a `/regex/` works for any string, `js:` is a page expression that must be truthy, `screenshot:<name>` compares with `<store>/snapshots/<name>.png`, written on the first run and rewritten with `NIMON_UPDATE_SNAPSHOTS`. `eval` runs javascript in the page and prints what it returns; a function is called, `--on` calls it with the element. `network wait` waits for a request made since the last action and asserts its status; `network route` answers matching requests with a mock or `--abort`s them until `unroute`. `storage save <name>` keeps the cookies and local storage of a signed in session in `~/.nimon/storage`, `load` puts them in another session, `clear` signs it out of everything. `overlay burst` throws confetti, or emoji rising from the point, on every click, every keystroke, or both with `--when click,keys`, for the open session; `NIMON_BURST`, `NIMON_BURST_WHEN` and `NIMON_BURST_EMOJI` set it for every session. It is off by default. `zoom` writes a camera keyframe applied when the video is composed; the live page never moves.
 

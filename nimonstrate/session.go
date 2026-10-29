@@ -76,6 +76,7 @@ type Session struct {
 	codegen     bool
 	injected    []page.ScriptIdentifier
 	downloads   []downloadRecord
+	owned       map[target.ID]bool
 	beganDL     map[string]downloadRecord
 	dialog      string
 	recorder    *recorder
@@ -159,22 +160,7 @@ func newSession(parent context.Context, options serveOptions) (*Session, error) 
 			session.width, session.height, session.scale = int(metrics[0]), int(metrics[1]), metrics[2]
 		}
 	}
-	var prepare []chromedp.Action
-	if launched != nil || ownTab {
-		prepare = append(prepare, emulation.SetDeviceMetricsOverride(int64(options.Width), int64(options.Height), options.Scale, false))
-		prepare = append(prepare, emulation.SetFocusEmulationEnabled(true))
-	}
-	if err := chromedp.Run(ctx, append(prepare,
-		chromedp.ActionFunc(func(ctx context.Context) error {
-			_, err := page.AddScriptToEvaluateOnNewDocument(overlayBootstrap()).WithWorldName(worldName).Do(ctx)
-			return err
-		}),
-		page.SetLifecycleEventsEnabled(true),
-	)...); err != nil {
-		session.cancel()
-		return nil, &cli.Error{Code: cli.ExitFailure, Message: "could not prepare the page", Cause: err}
-	}
-	if err := session.ensureWorld(); err != nil {
+	if err := session.prepare(launched != nil || ownTab); err != nil {
 		session.cancel()
 		return nil, err
 	}
@@ -182,8 +168,33 @@ func newSession(parent context.Context, options serveOptions) (*Session, error) 
 	return session, nil
 }
 
+func (s *Session) prepare(sized bool) error {
+	var steps []chromedp.Action
+	if sized {
+		steps = append(steps, emulation.SetDeviceMetricsOverride(int64(s.width), int64(s.height), s.scale, false))
+		steps = append(steps, emulation.SetFocusEmulationEnabled(true))
+	}
+	if err := chromedp.Run(s.ctx, append(steps,
+		chromedp.ActionFunc(func(ctx context.Context) error {
+			_, err := page.AddScriptToEvaluateOnNewDocument(overlayBootstrap()).WithWorldName(worldName).Do(ctx)
+			return err
+		}),
+		page.SetLifecycleEventsEnabled(true),
+	)...); err != nil {
+		return &cli.Error{Code: cli.ExitFailure, Message: "could not prepare the page", Cause: err}
+	}
+	return s.ensureWorld()
+}
+
 func (s *Session) listen() {
+	owner := s.ctx
 	chromedp.ListenTarget(s.ctx, func(ev any) {
+		s.mu.Lock()
+		bound := s.ctx == owner
+		s.mu.Unlock()
+		if !bound {
+			return
+		}
 		switch event := ev.(type) {
 		case *runtime.EventExecutionContextCreated:
 			s.onContext(event)

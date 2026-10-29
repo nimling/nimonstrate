@@ -17,6 +17,9 @@ nimon
   sessions                                                       every session: state, daemon and owner pid, profile, browser pid, last use; stray browsers
   service up|down|status [name...] | logs <name>                the services in .nimon/services.json: start, stop, probe, print a log
   go <route|url>                                                 route resolved against NIMON_BASE_URL
+  go --back | --forward | --reload                               move through the tab's history and settle
+  tabs [--use <n|id|url>] [--close <n|id|url>]                   the session's tabs and the ones they opened; drive or close one
+  emulate [--color-scheme --motion --forced-colors | --clear]    emulate prefers-color-scheme, prefers-reduced-motion, forced-colors
   click <target> [--double --right --button left|right|middle]   every action waits for its target to be attached, visible, still, enabled and hit, up to --timeout
   fill <target> <value>   check <target>   uncheck <target>     clear and fill a field; check or uncheck only when it is not already
   move <target|@x,y>   drag <from> <to>   scroll [target] --by <dy>
@@ -31,7 +34,7 @@ nimon
   focus <target> [--dim --pad --radius --for] | focus off | --off   spotlight dimming
   zoom <target|x,y,w,h> [--scale --duration] | zoom reset | --reset   a camera move on the recording timeline, applied when the video is composed
   caption <text> [--for]   overlay keys|cursor|all on|off | overlay burst confetti|emoji|off [--when click,keys --emoji]
-  look | look marks [--clean]                                    the clickables as text, marks adds a numbered screenshot
+  look | look marks [--clean --find <words>]                     the clickables as text, marks adds a numbered screenshot, --find keeps the matches
   shot [target] [--file --pad --clean]                            a png: the page, or clipped to one element when a target is given
   inspect console|network|a11y|clear
   run <command>... | - [--keep-going]                            several commands in one call, stops at the first failure unless --keep-going

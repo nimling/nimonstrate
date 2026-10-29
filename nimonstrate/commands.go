@@ -89,6 +89,9 @@ func init() {
 		if err != nil {
 			return nil, err
 		}
+		if request.History != "" {
+			return s.history(request.History)
+		}
 		return s.navigate(request.Target)
 	}
 	ops["click"] = func(s *Session, payload json.RawMessage) (any, error) {
@@ -386,6 +389,7 @@ var (
 	burstWhen     string
 	burstEmoji    string
 	lookClean     bool
+	lookFind      string
 	shotClean     bool
 	shotFile      string
 	shotPad       int
@@ -395,12 +399,38 @@ var (
 	testsCheck    bool
 )
 
+var (
+	goBack    bool
+	goForward bool
+	goReload  bool
+)
+
 var goCmd = &cobra.Command{
-	Use:     "go <route|url>",
-	Short:   "Open a route, resolved against NIMON_BASE_URL, or a full url",
+	Use:     "go <route|url> | --back | --forward | --reload",
+	Short:   "Open a route, resolved against NIMON_BASE_URL, or a full url; or go back, forward or reload in the tab's history",
+	Example: "  nimon go /settings\n  nimon go --back",
 	GroupID: groupBrowser,
-	Args:    cobra.ExactArgs(1),
+	Args:    cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		moves := map[string]bool{"back": goBack, "forward": goForward, "reload": goReload}
+		chosen := ""
+		for name, on := range moves {
+			if on {
+				if chosen != "" {
+					return cli.Refused("pick one of --back, --forward and --reload", "")
+				}
+				chosen = name
+			}
+		}
+		if chosen != "" {
+			if len(args) > 0 {
+				return cli.Refused("a route and --"+chosen+" do not go together", "")
+			}
+			return remote("go", navigateRequest{History: chosen})(cmd, args)
+		}
+		if len(args) == 0 {
+			return cli.Refused("name a route or a url, or pass --back, --forward or --reload", "")
+		}
 		url, err := resolveRoute(args[0])
 		if err != nil {
 			return err
@@ -717,6 +747,7 @@ func look(cmd *cobra.Command, marks bool) error {
 	if err := call("snapshot", snapshotRequest{Marks: marks, A11y: !marks, Clean: lookClean}, &reply); err != nil {
 		return err
 	}
+	reply.Hits = findHits(reply.Hits, lookFind)
 	if machine(cmd.OutOrStdout()) {
 		return printValue(cmd.OutOrStdout(), reply)
 	}
@@ -885,10 +916,14 @@ func init() {
 	overlayCmd.Flags().StringVar(&burstWhen, "when", "", "burst on click, keys or click,keys, NIMON_BURST_WHEN")
 	overlayCmd.Flags().StringVar(&burstEmoji, "emoji", "", "the emoji an emoji burst picks from, NIMON_BURST_EMOJI")
 	lookMarksCmd.Flags().BoolVar(&lookClean, "clean", false, "hide the overlay in the screenshot")
+	lookCmd.PersistentFlags().StringVar(&lookFind, "find", "", "only the elements whose role, name or link holds every word of this, so finding one control costs a line, not the page")
 	lookCmd.AddCommand(lookMarksCmd)
 	clickCmd.Flags().StringVar(&clickButton, "button", "left", "left, right or middle")
 	clickCmd.Flags().BoolVar(&clickDouble, "double", false, "double click")
 	clickCmd.Flags().BoolVar(&clickRight, "right", false, "right click")
+	goCmd.Flags().BoolVar(&goBack, "back", false, "go back one entry in the tab's history")
+	goCmd.Flags().BoolVar(&goForward, "forward", false, "go forward one entry in the tab's history")
+	goCmd.Flags().BoolVar(&goReload, "reload", false, "reload the page")
 	shotCmd.Flags().BoolVar(&shotClean, "clean", false, "hide the overlay in the screenshot")
 	shotCmd.Flags().StringVar(&shotFile, "file", "", "write the png to this path instead of <store>/<host>/shots")
 	shotCmd.Flags().IntVar(&shotPad, "pad", 0, "pixels of padding around the target element")

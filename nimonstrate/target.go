@@ -159,3 +159,22 @@ func (s *Session) actionable(target string, wanted need, timeout string) (hit, e
 		time.Sleep(30 * time.Millisecond)
 	}
 }
+
+func findHits(hits []hit, query string) []hit {
+	words := strings.Fields(strings.ToLower(query))
+	if len(words) == 0 {
+		return hits
+	}
+	out := []hit{}
+	for _, one := range hits {
+		text := strings.ToLower(one.Role + " " + one.Name + " " + one.Href + " " + one.Tag)
+		all := true
+		for _, word := range words {
+			all = all && strings.Contains(text, word)
+		}
+		if all {
+			out = append(out, one)
+		}
+	}
+	return out
+}

@@ -1,7 +1,9 @@
 package nimonstrate
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -14,7 +16,8 @@ import (
 )
 
 type navigateRequest struct {
-	Target string `json:"target"`
+	Target  string `json:"target"`
+	History string `json:"history,omitempty"`
 }
 
 type navigateReply struct {
@@ -46,6 +49,40 @@ func (s *Session) navigate(target string) (navigateReply, error) {
 	if err := chromedp.Run(s.ctx, chromedp.Navigate(url)); err != nil {
 		return navigateReply{}, &cli.Error{Code: cli.ExitFailure, Message: "could not open " + url, Cause: err}
 	}
+	return s.arrived()
+}
+
+func (s *Session) history(direction string) (navigateReply, error) {
+	step, known := map[string]int64{"back": -1, "forward": 1, "reload": 0}[direction]
+	if !known {
+		return navigateReply{}, cli.Refused("history is back, forward or reload", "")
+	}
+	s.step("go", direction, "")
+	move := chromedp.ActionFunc(func(ctx context.Context) error {
+		if step == 0 {
+			return page.Reload().Do(ctx)
+		}
+		current, entries, err := page.GetNavigationHistory().Do(ctx)
+		if err != nil {
+			return err
+		}
+		next := current + step
+		if next < 0 || next >= int64(len(entries)) {
+			return cli.Refused("there is no page to go "+direction+" to", "")
+		}
+		return page.NavigateToHistoryEntry(entries[next].ID).Do(ctx)
+	})
+	if err := chromedp.Run(s.ctx, move); err != nil {
+		var refused *cli.Error
+		if errors.As(err, &refused) {
+			return navigateReply{}, err
+		}
+		return navigateReply{}, &cli.Error{Code: cli.ExitFailure, Message: "could not go " + direction, Cause: err}
+	}
+	return s.arrived()
+}
+
+func (s *Session) arrived() (navigateReply, error) {
 	s.settle(500 * time.Millisecond)
 	if err := s.ensureWorld(); err != nil {
 		return navigateReply{}, err
