@@ -14,7 +14,7 @@ import (
 	"github.com/nimling/nimbody/cli"
 )
 
-const specBody = "---\nstory: Hvergel home\nbase_url: http://localhost:8090\nviewport: 1440x900\nstorage: admin\ntimeout: 10s\nretries: 2\n---\n\n# Hvergel home\n\n## Before all\n\n1. Sign in.\n   ```\n   storage load admin\n   ```\n\n## Before each\n\n```\ngo /\n```\n\n## The header names the page\n\n1. The title reads Home.\n   ```\n   expect 'role=heading[level=2]' exact:Home\n   ```\n\n## The breadcrumb opens the pages\n\n1. Click Pages.\n   ```\n   click 'css=nav >> role=link[name=\"Pages\"]'\n   network wait /api/pages --status 200\n   ```\n2. A row for Home.\n   ```\n   expect 'role=row >> has-text=Home' visible\n   ```\n\n## After each\n\n```\nstorage clear\n```\n"
+const specBody = "---\nstory: Site home\nbase_url: http://localhost:5173\nviewport: 1440x900\nstorage: admin\ntimeout: 10s\nretries: 2\n---\n\n# Site home\n\n## Before all\n\n1. Sign in.\n   ```\n   storage load admin\n   ```\n\n## Before each\n\n```\ngo /\n```\n\n## The header names the page\n\n1. The title reads Home.\n   ```\n   expect 'role=heading[level=2]' exact:Home\n   ```\n\n## The breadcrumb opens the pages\n\n1. Click Pages.\n   ```\n   click 'css=nav >> role=link[name=\"Pages\"]'\n   network wait /api/pages --status 200\n   ```\n2. A row for Home.\n   ```\n   expect 'role=row >> has-text=Home' visible\n   ```\n\n## After each\n\n```\nstorage clear\n```\n"
 
 func writeSpecFile(t *testing.T) string {
 	t.Helper()
@@ -32,7 +32,7 @@ func TestParseSpecSectionsAndFixtures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sc.Name != "home" || sc.BaseURL != "http://localhost:8090" || sc.Viewport != "1440x900" || sc.Storage != "admin" || sc.Timeout != "10s" || sc.Retries != "2" {
+	if sc.Name != "home" || sc.BaseURL != "http://localhost:5173" || sc.Viewport != "1440x900" || sc.Storage != "admin" || sc.Timeout != "10s" || sc.Retries != "2" {
 		t.Fatalf("the fixtures are not read: %+v", sc)
 	}
 	if len(sc.Tests) != 2 || sc.Tests[1].Name != "The breadcrumb opens the pages" || len(sc.Tests[1].Steps) != 2 || len(sc.Tests[1].Steps[0].Commands) != 2 {
@@ -54,7 +54,7 @@ func TestParseSpecSectionsAndFixtures(t *testing.T) {
 func TestExpandAndFilterSpecs(t *testing.T) {
 	path := writeSpecFile(t)
 	cases, err := expandSpecs([]string{path}, "")
-	if err != nil || len(cases) != 2 || cases[0].ID != "Hvergel home › The header names the page" {
+	if err != nil || len(cases) != 2 || cases[0].ID != "Site home › The header names the page" {
 		t.Fatalf("the cases are wrong: %v %+v", err, cases)
 	}
 	cases, err = expandSpecs([]string{path}, "breadcrumb")
@@ -154,10 +154,10 @@ func TestURLPatterns(t *testing.T) {
 		pattern, url string
 		ok           bool
 	}{
-		{"/api/pages", "http://localhost:8090/api/pages?limit=50", true},
-		{"**/api/pages*", "http://localhost:8090/api/pages?limit=50", true},
-		{"**/api/pages*", "http://localhost:8090/api/pages/1", false},
-		{"**/api/**", "http://localhost:8090/api/pages/1", true},
+		{"/api/pages", "http://localhost:5173/api/pages?limit=50", true},
+		{"**/api/pages*", "http://localhost:5173/api/pages?limit=50", true},
+		{"**/api/pages*", "http://localhost:5173/api/pages/1", false},
+		{"**/api/**", "http://localhost:5173/api/pages/1", true},
 		{"/pages\\/\\d+$/", "http://x/pages/12", true},
 	} {
 		match, err := urlMatcher(check.pattern)

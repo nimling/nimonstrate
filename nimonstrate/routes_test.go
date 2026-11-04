@@ -150,17 +150,17 @@ func TestSignedOut(t *testing.T) {
 
 func TestRouteSlug(t *testing.T) {
 	cases := map[string]string{
-		"/":                       "home",
-		"/time":                   "time",
-		"/mock-exam?tab=requests": "mock-exam-tab-requests",
-		"/hr/cases":               "hr-cases",
+		"/":                "home",
+		"/time":            "time",
+		"/orders?tab=open": "orders-tab-open",
+		"/admin/users":     "admin-users",
 	}
 	for route, want := range cases {
 		if got := routeSlug(route); got != want {
 			t.Fatalf("routeSlug(%q) = %q, want %q", route, got, want)
 		}
 	}
-	authorize := "/login/oauth/authorize?client_id=nimployer&redirect_uri=https%3A%2F%2Fnimployer.tst.dugr.no%2Fcallback&response_type=code&scope=openid+profile+email&state="
+	authorize := "/login/oauth/authorize?client_id=example&redirect_uri=https%3A%2F%2Fapp.example.com%2Fcallback&response_type=code&scope=openid+profile+email&state="
 	long := routeSlug(authorize + strings.Repeat("a", 300))
 	other := routeSlug(authorize + strings.Repeat("b", 300))
 	deep := routeSlug("/" + strings.Repeat("segment/", 60))

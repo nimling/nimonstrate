@@ -3,7 +3,6 @@ title: "Vite plugin"
 description: "@nimling/nimonstrate-vite tags Vue and Svelte markup with data-nim attributes, injects the overlay in dev and strips the tags from a build."
 tags: nimon, vite, vue, svelte, data-nim, tags
 order: 6
-gate: samna-developer
 ---
 Vanilla TypeScript, works with Vue and Svelte. Lives in `packages/nimonstrate-vite` beside the overlay, see [overlay.md](./overlay.md).
 

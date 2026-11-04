@@ -63,7 +63,7 @@ The reference lives in [.nimpress/](.nimpress/): the full [cli reference](.nimpr
 Download the archive for your machine from the [latest release](https://github.com/nimling/nimonstrate/releases/latest): `nimon-darwin-arm64` for Apple silicon, `nimon-darwin-amd64` for an Intel Mac, `nimon-linux-amd64` or `nimon-linux-arm64` for Linux. Each archive holds the one `nimon` binary. Put it on your `PATH`, let `nimon tools install` fetch ffmpeg, claude and gh, then register the Claude Code plugin with its two skills and the mcp server.
 
 ```sh
-gh release download --repo nimling/nimonstrate --pattern 'nimon-darwin-arm64.tar.gz'
+curl -LO https://github.com/nimling/nimonstrate/releases/latest/download/nimon-darwin-arm64.tar.gz
 tar -xzf nimon-darwin-arm64.tar.gz
 xattr -d com.apple.quarantine nimon 2>/dev/null || true
 sudo mv nimon /usr/local/bin/nimon

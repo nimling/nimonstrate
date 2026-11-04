@@ -3,7 +3,6 @@ title: "Architecture"
 description: "How the nimon binary drives the browser, keeps a session daemon, records and composes video, and serves the mcp."
 tags: nimon, architecture, chromedp, cdp, daemon, ffmpeg
 order: 4
-gate: samna-developer
 ---
 Go CLI with chromedp, a vanilla TypeScript overlay embedded with `go:embed`, ffmpeg for encoding.
 
@@ -83,4 +82,4 @@ Live in the overlay: an SVG mask with a rounded hole around the target, with pad
 
 1. `.nimon/services.json` lists services: name, command, cwd, env, ready (an http url probe or `log:<regex>`), timeout.
 2. `service up` reuses a healthy service, otherwise starts it; pids and logs in `.nimon/run/`.
-3. For nimployer: the docker database, the api on 4200, the web watch build.
+3. A typical app is three services: its database, its api and its web watch build.

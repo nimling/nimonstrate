@@ -3,7 +3,6 @@ title: "The nimon-pr skill"
 description: "How the nimon-pr skill reads what a pull request claims, finds where the change is reached and tries it in the browser, recorded."
 tags: nimon, pull request, skill, claude, recording
 order: 7
-gate: samna-developer
 ---
 Shipped in the same plugin. Reads what a pull request claims, runs it, and tries it by point and click and keyboard, recorded.
 

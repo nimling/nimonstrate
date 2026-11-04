@@ -25,15 +25,6 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: Private module access
-        env:
-          GH_REPO_TOKEN: ${{ secrets.DOCKER_PACKAGE_READ }}
-        run: |
-          auth=$(printf 'x-access-token:%s' "$GH_REPO_TOKEN" | base64 -w0)
-          echo "::add-mask::$auth"
-          git config --global http.https://github.com/.extraheader "AUTHORIZATION: basic $auth"
-          go env -w GOPRIVATE="github.com/nimling/*"
-          go mod download
       - uses: pnpm/action-setup@v4
         with:
           version: 10

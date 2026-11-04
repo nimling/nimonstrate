@@ -3,7 +3,6 @@ title: "Stories and test files"
 description: "Processes written in natural language that nimon replays as tests, and markdown test files with fixtures, hooks and parallel workers."
 tags: nimon, stories, tests, playwright, codegen
 order: 3
-gate: samna-developer
 ---
 The test writing surface, what a spec file is to Playwright. A story is a process written in natural language, with the commands that carry it out kept under each step, so one file is both the process a person reads and the test the binary replays. A test file is the same markdown with more than one test in it, hooks and fixtures.
 

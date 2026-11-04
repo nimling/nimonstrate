@@ -12,7 +12,7 @@ import (
 
 const playwrightBody = `import { test, expect } from '@playwright/test'
 
-test.use({ baseURL: 'http://localhost:8090' })
+test.use({ baseURL: 'http://localhost:5173' })
 
 test.describe('Pages', () => {
   test.beforeEach(async ({ page }) => {
@@ -56,7 +56,7 @@ func TestParsePlaywright(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sc.BaseURL != "http://localhost:8090" || len(sc.Tests) != 2 || sc.Tests[0].Name != "Pages › the breadcrumb opens the list" || sc.Tests[1].Name != "outside" {
+	if sc.BaseURL != "http://localhost:5173" || len(sc.Tests) != 2 || sc.Tests[0].Name != "Pages › the breadcrumb opens the list" || sc.Tests[1].Name != "outside" {
 		t.Fatalf("the structure is wrong: %+v", sc)
 	}
 	if hook := sc.Hooks["before each"]; len(hook) != 1 || hook[0].Commands[0] != "go /" {
@@ -121,7 +121,7 @@ func TestHistoryRecordsMasksAndExports(t *testing.T) {
 	}
 	started := time.Now()
 	for _, step := range []historyStep{
-		{Args: []string{"open", "http://localhost:8090/"}, OK: true},
+		{Args: []string{"open", "http://localhost:5173/"}, OK: true},
 		{Args: []string{"look"}, OK: true},
 		{Args: []string{"click", `css=nav >> role=link[name="Pages"]`}, OK: true},
 		{Args: maskSecrets([]string{"fill", "label=Password", "hunter2"}, false), OK: true},
@@ -133,7 +133,7 @@ func TestHistoryRecordsMasksAndExports(t *testing.T) {
 		if step.Secret {
 			step.Args = maskSecrets(step.Args, true)
 		}
-		step.At, step.Session, step.Project, step.Base = started, "proof", "work", "http://localhost:8090"
+		step.At, step.Session, step.Project, step.Base = started, "proof", "work", "http://localhost:5173"
 		if err := appendHistory(root, step); err != nil {
 			t.Fatal(err)
 		}
@@ -144,7 +144,7 @@ func TestHistoryRecordsMasksAndExports(t *testing.T) {
 		t.Fatalf("history did not keep or mask the steps: %v %+v", err, steps)
 	}
 	reply, body, err := exportSteps(steps, "proof", exportNimonMD)
-	if err != nil || reply.Steps != 6 || len(reply.Skipped) != 3 || !strings.Contains(body, "base_url: \"http://localhost:8090\"") || !strings.Contains(body, "go \"http://localhost:8090/\"") && !strings.Contains(body, "go http://localhost:8090/") {
+	if err != nil || reply.Steps != 6 || len(reply.Skipped) != 3 || !strings.Contains(body, "base_url: \"http://localhost:5173\"") || !strings.Contains(body, "go \"http://localhost:5173/\"") && !strings.Contains(body, "go http://localhost:5173/") {
 		t.Fatalf("the nimon.md export is wrong: %v %+v\n%s", err, reply, body)
 	}
 	reply, body, err = exportSteps(steps, "proof", exportPW)

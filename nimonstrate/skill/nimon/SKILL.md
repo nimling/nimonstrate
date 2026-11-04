@@ -252,10 +252,10 @@ Everything nimon keeps on the machine lives in `~/.nimon/`: `config.yaml` with o
 default: dev
 configs:
   dev:
-    base_url: http://localhost:4200
+    base_url: http://localhost:5173
     viewport: 1440x900
   prd:
-    base_url: https://me.nim.io
+    base_url: https://app.example.com
     protected: "true"
 ```
 
@@ -263,7 +263,7 @@ configs:
 config get | list | set [--to <name>|--local] key=value... | use <name> | init [name] | local on|off | path
 ```
 
-`nimon config set --to dev base_url=http://localhost:4200` writes a named config, `nimon config init dev` pins this directory to it, and `nimon config set --local cursor_size=32` writes the local `.nimon/config.yaml`. On a `protected` config every write prints its plan and asks for `yes`, a pipe or an mcp call needs `--yes`, and `--plan` prints the plan and stops.
+`nimon config set --to dev base_url=http://localhost:5173` writes a named config, `nimon config init dev` pins this directory to it, and `nimon config set --local cursor_size=32` writes the local `.nimon/config.yaml`. On a `protected` config every write prints its plan and asks for `yes`, a pipe or an mcp call needs `--yes`, and `--plan` prints the plan and stops.
 
 ## Tooling
 

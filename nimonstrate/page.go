@@ -32,7 +32,7 @@ func resolveRoute(target string) (string, error) {
 	}
 	base := strings.TrimRight(Setting("NIMON_BASE_URL"), "/")
 	if base == "" {
-		return "", cli.Refused("a route needs NIMON_BASE_URL, set it with nimon config set base_url=http://localhost:4200, in a local .nimon with --local after nimon config init, or pass a full url", "")
+		return "", cli.Refused("a route needs NIMON_BASE_URL, set it with nimon config set base_url=http://localhost:5173, in a local .nimon with --local after nimon config init, or pass a full url", "")
 	}
 	if !strings.HasPrefix(target, "/") {
 		target = "/" + target

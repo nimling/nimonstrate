@@ -3,7 +3,6 @@ title: "Overlay contract"
 description: "The TypeScript overlay nimon injects into every page: its api, the target resolver and how clickables are indexed."
 tags: nimon, overlay, typescript, targets, resolver
 order: 5
-gate: samna-developer
 ---
 One TypeScript package, `packages/nimonstrate-vite`, published as `@nimling/nimonstrate-vite`. It has two build entries: `dist/overlay.iife.js`, the overlay the Go binary embeds and injects into its isolated world, and `dist/plugin.js`, the Vite plugin, which injects the same overlay into the main world of a dev server. No workspace link: the Go side copies the built IIFE into `nimonstrate/overlay/dist/overlay.js` at build time.
 

@@ -10,7 +10,7 @@ import (
 func TestParseStory(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "coupon.md")
-	body := "---\nstory: Apply a coupon\nhost: localhost-4200\nstart: /checkout\nservices: api, web\npace: cursor 0.5, typing 80ms\n---\n\n# Apply a coupon\n\n1. Enter the coupon SUMMER25 in the coupon field.\n   ```\n   type label=\"Coupon\" SUMMER25\n   ```\n2. Apply it and confirm\n   the discount shows.\n   ```\n   click role=button[name=\"Apply\"]\n   expect text=\"Discount applied\"\n   ```\n3. Zoom on the order total.\n"
+	body := "---\nstory: Apply a coupon\nhost: localhost-5173\nstart: /checkout\nservices: api, web\npace: cursor 0.5, typing 80ms\n---\n\n# Apply a coupon\n\n1. Enter the coupon SUMMER25 in the coupon field.\n   ```\n   type label=\"Coupon\" SUMMER25\n   ```\n2. Apply it and confirm\n   the discount shows.\n   ```\n   click role=button[name=\"Apply\"]\n   expect text=\"Discount applied\"\n   ```\n3. Zoom on the order total.\n"
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -18,7 +18,7 @@ func TestParseStory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sc.Title != "Apply a coupon" || sc.Host != "localhost-4200" || sc.Pace != "cursor 0.5, typing 80ms" || sc.Start != "/checkout" || len(sc.Services) != 2 || sc.Services[1] != "web" {
+	if sc.Title != "Apply a coupon" || sc.Host != "localhost-5173" || sc.Pace != "cursor 0.5, typing 80ms" || sc.Start != "/checkout" || len(sc.Services) != 2 || sc.Services[1] != "web" {
 		t.Fatalf("header parsed wrong: %+v", sc)
 	}
 	if len(sc.Steps) != 3 || len(sc.Steps[0].Commands) != 1 || len(sc.Steps[1].Commands) != 2 || len(sc.Steps[2].Commands) != 0 {
@@ -88,9 +88,9 @@ func TestResolveRoute(t *testing.T) {
 	if _, err := resolveRoute("/settings"); err == nil {
 		t.Fatal("a route without a base url is accepted")
 	}
-	t.Setenv("NIMON_BASE_URL", "http://localhost:4200/")
+	t.Setenv("NIMON_BASE_URL", "http://localhost:5173/")
 	url, err := resolveRoute("settings")
-	if err != nil || url != "http://localhost:4200/settings" {
+	if err != nil || url != "http://localhost:5173/settings" {
 		t.Fatalf("route resolved to %q %v", url, err)
 	}
 	url, err = resolveRoute("https://example.com/x")

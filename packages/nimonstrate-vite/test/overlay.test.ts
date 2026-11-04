@@ -98,10 +98,10 @@ describe('overlay', () => {
   })
 
   it('clicks every target look lists by role and name, text, bare text and ref', async () => {
-    document.title = 'Bookable'
+    document.title = 'Example'
     const shell = document.createElement('nav')
     shell.innerHTML = `
-      <a href="/">Bookable</a>
+      <a href="/">Example</a>
       <a href="/schedule"><span>Schedule</span></a>
       <button aria-label="Notifications"><svg></svg></button>
       <div class="profile" style="cursor: pointer"><span>DU</span><span>Debug User</span></div>`
@@ -113,7 +113,7 @@ describe('overlay', () => {
       expect(api.resolve(`ref=${m.ref}`)).toMatchObject({ role: m.role, name: m.name })
     }
     expect(listed.find((m) => m.tag === 'div' && m.name.includes('Debug User'))).toMatchObject({ role: 'generic' })
-    expect(api.resolve('text="Bookable"')).toMatchObject({ tag: 'a', role: 'link' })
+    expect(api.resolve('text="Example"')).toMatchObject({ tag: 'a', role: 'link' })
     expect(api.resolve('text="Notifications"')).toMatchObject({ tag: 'button', name: 'Notifications' })
     expect(api.resolve('Schedule')).toMatchObject({ tag: 'span', name: 'Schedule' })
     const schedule = listed.find((m) => m.name === 'Schedule')!

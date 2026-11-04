@@ -3,19 +3,19 @@ package nimonstrate
 import "testing"
 
 func TestURLMatches(t *testing.T) {
-	if urlMatches("https://me.nim.io/settings", "https://me.nim.io/settings") != 3 {
+	if urlMatches("https://app.example.com/settings", "https://app.example.com/settings") != 3 {
 		t.Fatal("an exact url is not the best match")
 	}
-	if urlMatches("https://me.nim.io/settings", "https://me.nim.io/settings/?tab=1") != 2 {
+	if urlMatches("https://app.example.com/settings", "https://app.example.com/settings/?tab=1") != 2 {
 		t.Fatal("the same path with a query or slash is not a path match")
 	}
-	if urlMatches("https://me.nim.io/settings", "https://me.nim.io/settings/profile") != 1 {
+	if urlMatches("https://app.example.com/settings", "https://app.example.com/settings/profile") != 1 {
 		t.Fatal("a deeper path is not a prefix match")
 	}
-	if urlMatches("https://me.nim.io/settings", "https://other.io/settings") != 0 {
+	if urlMatches("https://app.example.com/settings", "https://other.io/settings") != 0 {
 		t.Fatal("another host matches")
 	}
-	if urlMatches("https://me.nim.io/", "https://me.nim.io/anything") != 1 {
+	if urlMatches("https://app.example.com/", "https://app.example.com/anything") != 1 {
 		t.Fatal("a bare origin does not match its pages")
 	}
 }
@@ -84,10 +84,10 @@ func TestDetectVersion(t *testing.T) {
 	if v := detectVersion(headInfo{Meta: map[string]string{"generator": "Hugo 0.128.0"}}); v != "0.128.0" {
 		t.Fatalf("generator gives %q", v)
 	}
-	if v := detectVersion(headInfo{Footer: "© 2026 Nimtech · versjon 2.3.1-beta"}); v != "2.3.1-beta" {
+	if v := detectVersion(headInfo{Footer: "© 2026 Example · versjon 2.3.1-beta"}); v != "2.3.1-beta" {
 		t.Fatalf("footer gives %q", v)
 	}
-	if v := detectVersion(headInfo{Footer: "© 2026 Nimtech"}); v != "" {
+	if v := detectVersion(headInfo{Footer: "© 2026 Example"}); v != "" {
 		t.Fatalf("no version gives %q", v)
 	}
 }

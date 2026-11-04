@@ -5,7 +5,6 @@ description: "Drive a real browser through a feature and keep what you find, fea
 tags: nimon, nimonstrate, browser, testing, recording, scraping, claude
 order: 1
 lastUpdated: true
-gate: samna-developer
 ---
 
 # nimon
@@ -16,15 +15,15 @@ gate: samna-developer
 
 ## Install
 
-1. Download `nimon-darwin-arm64.tar.gz` (Apple silicon), `nimon-darwin-amd64.tar.gz` (Intel Mac) or `nimon-linux-amd64.tar.gz` / `nimon-linux-arm64.tar.gz` from the latest release. The repository is private, so the download needs a GitHub login with access to it.
+1. Download `nimon-darwin-arm64.tar.gz` (Apple silicon), `nimon-darwin-amd64.tar.gz` (Intel Mac) or `nimon-linux-amd64.tar.gz` / `nimon-linux-arm64.tar.gz` from the latest release.
 2. Unpack it onto your `PATH`, clearing the macOS quarantine flag on the way.
 3. `nimon tools install` installs ffmpeg, claude and gh with Homebrew where they are missing.
 4. `nimon plugin install` registers the plugin, its two skills and the mcp server with Claude Code.
 
 ```sh
-gh release download --repo nimling/nimonstrate --pattern 'nimon-darwin-arm64.tar.gz'
+curl -LO https://github.com/nimling/nimonstrate/releases/latest/download/nimon-darwin-arm64.tar.gz
 tar -xzf nimon-darwin-arm64.tar.gz
-xattr -d com.apple.quarantine nimon
+xattr -d com.apple.quarantine nimon 2>/dev/null || true
 sudo mv nimon /usr/local/bin/nimon
 nimon tools install
 nimon plugin install

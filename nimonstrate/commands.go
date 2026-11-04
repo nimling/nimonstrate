@@ -581,7 +581,7 @@ var expectCmd = &cobra.Command{
   screenshot:<name>   the target or the page looks like <store>/snapshots/<name>.png, written on the first run
 
 A string in /slashes/ is a regular expression, /i ignores case. --not inverts any assertion.`,
-	Example: "  nimon expect 'role=heading[level=1]' text:Pages\n  nimon expect page title:Hvergel\n  nimon expect 'css=li.row' count>=3\n  nimon expect --not 'text=Error' visible",
+	Example: "  nimon expect 'role=heading[level=1]' text:Pages\n  nimon expect page title:Checkout\n  nimon expect 'css=li.row' count>=3\n  nimon expect --not 'text=Error' visible",
 	GroupID: groupBrowser,
 	Args:    cobra.RangeArgs(1, 2),
 	RunE: func(cmd *cobra.Command, args []string) error {

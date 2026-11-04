@@ -211,7 +211,7 @@ var historyListCmd = &cobra.Command{
 	Use:         "list",
 	Annotations: map[string]string{"mcp": "read"},
 	Short:       "The recorded sessions of the project, newest first: id, session, project, steps, failed steps and when",
-	Example:     "  nimon history list --session hvergel-home",
+	Example:     "  nimon history list --session checkout",
 	Args:        cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		ids, err := historyIDs()
@@ -244,7 +244,7 @@ var historyShowCmd = &cobra.Command{
 	Use:         "show <id>",
 	Annotations: map[string]string{"mcp": "read"},
 	Short:       "The steps of one recorded session: when, the command, whether it passed and how long it took",
-	Example:     "  nimon history show 2026-10-27/hvergel-home",
+	Example:     "  nimon history show 2026-10-27/checkout",
 	Args:        cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		steps, err := historySteps(args[0])
@@ -274,7 +274,7 @@ The passing go, click, fill, type, press, select, check, expect, wait, resize an
 steps such as look and shot are left out, failed steps are skipped and named, and a masked secret is exported as
 <secret> to fill in. --as nimon.md writes the markdown test, test a .nimon.ts in the Playwright style nimon runs,
 playwright a .spec.ts for Playwright itself; a step the target form cannot say is listed as unmapped.`,
-	Example: "  nimon history export 2026-10-27/hvergel-home --as nimon.md --file tests/home.nimon.md",
+	Example: "  nimon history export 2026-10-27/checkout --as nimon.md --file tests/checkout.nimon.md",
 	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		steps, err := historySteps(args[0])

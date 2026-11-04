@@ -27,7 +27,7 @@ func TestConfigLayers(t *testing.T) {
 
 	okCLI(t, "config", "set", "--to", "dev", "viewport=1280x720", "CURSOR_SIZE=32")
 	okCLI(t, "config", "init", "dev")
-	okCLI(t, "config", "set", "--local", "viewport=1920x1080", "base_url=http://localhost:4200")
+	okCLI(t, "config", "set", "--local", "viewport=1920x1080", "base_url=http://localhost:5173")
 
 	if _, err := os.Stat(filepath.Join(home, ".nimon", cli.ConfigFile)); err != nil {
 		t.Fatal("the home config was not written: " + err.Error())

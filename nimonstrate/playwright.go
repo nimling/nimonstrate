@@ -910,7 +910,7 @@ test, test.describe and the before and after hooks become sections; page.goto, g
 getByPlaceholder, getByTestId, locator, first, last, nth and filter become nimon targets; click, fill, press, check,
 selectOption, hover and setInputFiles become commands; expect matchers become expect assertions. A line that does not
 map is listed with its line number and kept in the file as a comment, never guessed.`,
-	Example: "  nimon tests import ~/Projects/nimtech/nimployer/web/e2e --out tests/imported --base-url http://localhost:4200",
+	Example: "  nimon tests import web/e2e --out tests/imported --base-url http://localhost:5173",
 	Args:    cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		var files []string

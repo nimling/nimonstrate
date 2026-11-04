@@ -15,7 +15,7 @@ beforeAll(async () => {
         <li class="row"><span>Traces</span><button disabled>Open</button></li>
       </ul>
       <input placeholder="Search pages" data-testid="search">
-      <img alt="Hvergel logo" src="logo.svg">
+      <img alt="Site logo" src="logo.svg">
       <label><input type="checkbox" id="live" checked> Live</label>
       <p class="note warn" title="Heads up" data-state="open">Two pages need attention</p>
     </main>`
@@ -28,7 +28,7 @@ describe('locators', () => {
     expect(api.resolve('testid=search')).toMatchObject({ tag: 'input' })
     expect(api.resolve('placeholder="Search pages"')).toMatchObject({ tag: 'input' })
     expect(api.resolve('placeholder=search')).toMatchObject({ tag: 'input' })
-    expect(api.resolve('alt="Hvergel logo"')).toMatchObject({ tag: 'img' })
+    expect(api.resolve('alt="Site logo"')).toMatchObject({ tag: 'img' })
     expect(api.resolve('title="Heads up"')).toMatchObject({ tag: 'p' })
     expect(api.resolve('xpath=//main//h2')).toMatchObject({ tag: 'h2', name: 'Recent' })
   })
