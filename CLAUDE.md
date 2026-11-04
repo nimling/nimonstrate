@@ -1,6 +1,6 @@
 # nimonstrate
 
-The `nimon` cli: one Go binary built from `nimonstrate/` that drives a real browser, the overlay built from `packages/nimonstrate-vite`, the `nimon` and `nimon-pr` skills embedded from `nimonstrate/skill/`, an mcp server and a Claude plugin generated from the same binary, on `github.com/nimling/nimbody/cli`. `.nimpress/` is the reference published gated under tools on developer.samna.io by `docs.yml` on every tag, `docs/plan.md` the original build plan; the `Check` and `Release` workflows run on the tag.
+The `nimon` cli: one Go binary built from `nimonstrate/` that drives a real browser, the overlay built from `packages/nimonstrate-vite`, the `nimon` and `nimon-pr` skills embedded from `nimonstrate/skill/`, an mcp server and a Claude plugin generated from the same binary, on `github.com/nimling/nimbody/cli`. `.nimpress/` is the reference; the `Check` and `Release` workflows run on the tag.
 
 ## Commands
 

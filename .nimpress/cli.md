@@ -3,7 +3,6 @@ title: "The nimon cli"
 description: "Every nimon command and flag, the target grammar, the store layout and the config keys."
 tags: nimon, cli, commands, flags, config, targets, mcp
 order: 2
-gate: samna-developer
 ---
 ## Commands
 

@@ -16,7 +16,7 @@ paths:
 3. **daemon ops**: a command that works on the open page registers an op in `ops["<name>"]` inside the area file's `init`, called from the cli with `call("<name>", payload, &result)`. The daemon is the running binary, so a changed op only takes effect after the session is closed and reopened on the new build.
 4. **skills**: `nimonstrate/skill/nimon/SKILL.md` and `nimonstrate/skill/nimon-pr/SKILL.md`, embedded into the binary by `skill.go` as one tree served by `cli.SkillTreeCommand`. They are written by hand: the command list line and the paragraph that explains the command.
 5. **plugin**: `nimon plugin install|desktop|status` (`plugin.go`, `cli.PluginCommand` with `Tree`) writes the plugin manifest, every skill under `nimonstrate/skill/` and the mcp server entry, and registers it with `claude`; the plugin version hashes the whole skill tree. It carries what the binary carries, nothing more.
-6. **docs**: `.nimpress/cli.md` holds the command reference lines and the other `.nimpress/` pages the explanations, published gated (`gate: samna-developer`) under `tools/nimon` on developer.samna.io by the `docs.yml` workflow on every tag. All are written by hand, and a change worth a release note adds `.nimpress/changelog/vX.Y.Z.md`. The README is the user's own and a session never edits it.
+6. **docs**: `.nimpress/cli.md` holds the command reference lines and the other `.nimpress/` pages the explanations. All are written by hand, and a change worth a release note adds `.nimpress/changelog/vX.Y.Z.md`. The README is the user's own and a session never edits it.
 
 ## Changing a command, a flag or a check
 

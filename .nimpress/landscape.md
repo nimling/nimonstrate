@@ -3,7 +3,6 @@ title: "Landscape"
 description: "What other browser agent, testing and scraping tools do, and what nimon takes from each."
 tags: nimon, playwright, browser agents, scraping, comparison
 order: 8
-gate: samna-developer
 ---
 What other tools do that nimon does or should do, read in October 2026, and what each one teaches. nimon is one Go binary that drives a real browser over CDP with no model of its own; everything below that needs a model, nimon hands to the claude cli, and everything it can do mechanically it does mechanically.
 

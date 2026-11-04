@@ -19,15 +19,15 @@ A test file is `<name>.nimon.md`, or `<name>.nimon.ts` in the Playwright style, 
 
 ````
 ---
-story: Hvergel home
-base_url: http://localhost:8090
+story: Shop home
+base_url: http://localhost:5173
 viewport: 1440x900
 storage: admin
 timeout: 10s
 retries: 1
 ---
 
-# Hvergel home
+# Shop home
 
 ## Before each
 
@@ -68,9 +68,9 @@ expect page js:"document.documentElement.scrollWidth <= innerWidth"
 ```ts
 import { test, expect } from '@playwright/test'
 
-test.use({ baseURL: 'http://localhost:8090' })
+test.use({ baseURL: 'http://localhost:5173' })
 
-test.describe('Hvergel home', () => {
+test.describe('Shop home', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/')
   })
@@ -79,7 +79,7 @@ test.describe('Hvergel home', () => {
     const crumb = page.locator('nav[aria-label=breadcrumb]').getByRole('link', { name: 'Pages' })
     await crumb.click()
     await expect(page).toHaveURL(/\/pages$/)
-    await expect(page.getByRole('row').filter({ hasText: 'Hvergel' })).toBeVisible()
+    await expect(page.getByRole('row').filter({ hasText: 'Shop' })).toBeVisible()
   })
 })
 ```

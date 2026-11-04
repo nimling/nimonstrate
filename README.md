@@ -6,7 +6,6 @@
   <span><i>Drive a real browser through a feature or a fix, and hand the review an mp4 or gif of it, from a terminal or from an agent over mcp.</i></span>
 
   [![Check](https://github.com/nimling/nimonstrate/actions/workflows/check.yml/badge.svg)](https://github.com/nimling/nimonstrate/actions/workflows/check.yml)
-  [![Publish docs](https://github.com/nimling/nimonstrate/actions/workflows/docs.yml/badge.svg)](https://github.com/nimling/nimonstrate/actions/workflows/docs.yml)
   [![Release](https://github.com/nimling/nimonstrate/actions/workflows/release.yml/badge.svg)](https://github.com/nimling/nimonstrate/actions/workflows/release.yml)
 </div>
 
@@ -20,7 +19,7 @@
 
 Showing that a feature or a fix works usually means clicking through it by hand and screen recording the result; `nimon` drives a real Chromium browser on your machine through it with a drawn cursor and keyboard, asserts what it sees, and composes the run into an mp4 or gif for the review. Unlike the browser agents and test runners it sits beside, it is one Go binary with no Node or Python runtime, it attaches to a tab you already have open, its commands are also mcp tools shipped with two skills as a Claude Code plugin, and every model-driven step goes through the `claude` cli, so no API key lives in the tool. What it finds on the way, the features, the data, the design system, the frontend security weaknesses, the bugs and the recordings, is stored per domain under `<store>/<host>/` as markdown with frontmatter naming the host, page and route, so a feature, a bug or a component can be recreated in another project from the file alone.
 
-The reference lives in [.nimpress/](.nimpress/): the full [cli reference](.nimpress/cli.md), [stories and test files](.nimpress/story.md), the [architecture](.nimpress/architecture.md), the [overlay contract](.nimpress/overlay.md), the [vite plugin](.nimpress/vite-plugin.md), the [nimon-pr skill](.nimpress/pr-skill.md), the [landscape](.nimpress/landscape.md) comparing it to other tools, and a [changelog](.nimpress/changelog/) per release; [docs/plan.md](docs/plan.md) is the original build plan.
+The reference lives in [.nimpress/](.nimpress/): the full [cli reference](.nimpress/cli.md), [stories and test files](.nimpress/story.md), the [architecture](.nimpress/architecture.md), the [overlay contract](.nimpress/overlay.md), the [vite plugin](.nimpress/vite-plugin.md), the [nimon-pr skill](.nimpress/pr-skill.md), the [landscape](.nimpress/landscape.md) comparing it to other tools, and a [changelog](.nimpress/changelog/) per release.
 
 ## Features
 
