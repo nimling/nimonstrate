@@ -1,7 +1,6 @@
 package nimonstrate
 
 import (
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -440,12 +439,4 @@ func (s *Session) step(kind string, target string, detail string) {
 		s.recorder.step(kind, target, detail)
 	}
 	s.notePost(kind, target, detail)
-}
-
-func rawString(raw json.RawMessage) string {
-	var text string
-	if err := json.Unmarshal(raw, &text); err == nil {
-		return text
-	}
-	return string(raw)
 }

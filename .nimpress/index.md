@@ -9,7 +9,7 @@ lastUpdated: true
 
 # nimon
 
-`nimon` is one Go binary that opens a real Chromium based browser on your machine, walks a page or a whole site with a drawn cursor and keyboard, and writes down what it sees as markdown under `<store>/<host>/`: the features, the data, the design system, the frontend security weaknesses, the bugs and a recording. The same binary is an mcp server and ships the `nimon` and `nimon-pr` skills as a Claude Code plugin, and every model-driven step runs through the `claude` cli, so no API key lives in the tool.
+`nimon` is one Go binary that opens a real browser on your machine, Chromium or Firefox based, walks a page or a whole site with a drawn cursor and keyboard, and writes down what it sees as markdown under `<store>/<host>/`: the features, the data, the design system, the frontend security weaknesses, the bugs and a recording. The same binary is an mcp server and ships the `nimon` and `nimon-pr` skills as a Claude Code plugin, and every model-driven step runs through the `claude` cli, so no API key lives in the tool.
 
 **Repository**: [nimling/nimonstrate](https://github.com/nimling/nimonstrate) · **Download**: [latest release](https://github.com/nimling/nimonstrate/releases/latest)
 
@@ -30,7 +30,7 @@ nimon plugin install
 nimon doctor
 ```
 
-The browser is the one thing nimon never installs. Any Chromium based browser works: Brave, Chrome, Edge, Arc, Chromium, Vivaldi, or the path `nimon config set browser=<name|path>` names.
+The browser is the one thing nimon never installs. A Chromium based browser is driven over the DevTools protocol: Brave, Chrome and Edge with their Beta, Nightly, Dev and Canary channels, Chromium, Thorium, Arc, Dia, Vivaldi, Opera, Opera GX, Comet, Helium and Yandex. A Firefox based one is driven over WebDriver BiDi: Zen, Firefox with Developer Edition and Nightly, LibreWolf, Waterfox and Floorp. `nimon config set browser=<name|path>` picks it; Safari and other WebKit browsers serve no remote protocol and are not driven.
 
 ## What it does
 

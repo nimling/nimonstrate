@@ -1,10 +1,10 @@
 ---
 title: "Architecture"
 description: "How the nimon binary drives the browser, keeps a session daemon, records and composes video, and serves the mcp."
-tags: nimon, architecture, chromedp, cdp, daemon, ffmpeg
+tags: nimon, architecture, chromedp, cdp, bidi, daemon, ffmpeg
 order: 4
 ---
-Go CLI with chromedp, a vanilla TypeScript overlay embedded with `go:embed`, ffmpeg for encoding.
+Go CLI with chromedp for Chromium based browsers and a WebDriver BiDi client for Firefox based ones, a vanilla TypeScript overlay embedded with `go:embed`, ffmpeg for encoding.
 
 ## Repo layout
 
@@ -12,9 +12,9 @@ Go CLI with chromedp, a vanilla TypeScript overlay embedded with `go:embed`, ffm
 main.go  justfile  go.mod  pnpm-workspace.yaml
 nimonstrate/
   root.go config.go output.go style.go banner.go
-  browser.go browsercache.go defaultbrowser.go attach.go session.go registry.go daemon.go ipc.go detach_unix.go detach_windows.go
+  browser.go browsercache.go defaultbrowser.go attach.go session.go driver.go bidi.go gecko.go registry.go daemon.go ipc.go detach_unix.go detach_windows.go
   overlay.go input.go target.go page.go commands.go run.go evaluate.go expect.go settle.go resize.go storage.go download.go login.go mode.go
-  record.go recordcmd.go compose.go service.go story.go journal.go tests.go runner.go stage.go pr.go auto.go
+  record.go recordcmd.go compose.go video.go service.go story.go journal.go tests.go runner.go stage.go pr.go auto.go
   chart.go explore.go features.go review.go security.go noauth.go prep.go site.go routes.go data.go design.go network.go report.go pagestore.go store.go
   plugin.go skill.go mcp.go doctor.go tools.go completion.go version.go
   skill/nimon/SKILL.md
@@ -33,15 +33,23 @@ packages/
 
 ## Browser
 
-1. `NIMON_BROWSER`, default `Brave`: a name (Brave, Chrome, Edge, Arc, Chromium, Vivaldi) found in `/Applications` or `~/Applications`, or on `PATH` on Linux, or a path to a `.app` or an executable; a `.app` resolves to `Contents/MacOS/<name>`. The binary is launched directly, never with `open -a`.
-2. Flags: `--user-data-dir=~/.nimon/profiles/<NIMON_PROFILE>`, `--remote-debugging-port=0`, `--no-first-run`, `--no-default-browser-check`, `--disable-session-crashed-bubble`, `--hide-crash-restore-bubble`, `--disable-infobars`, `--disable-background-timer-throttling`, `--disable-renderer-backgrounding`, `--disable-backgrounding-occluded-windows`, `--window-size` of the viewport plus 88px of height, `--headless=new` when headless, then `NIMON_BROWSER_ARGS`, then `about:blank`.
-3. The ws url is read from `DevToolsActivePort` in the profile dir.
+1. `NIMON_BROWSER`, default `Brave`: a browser name, one of those listed on the [front page](./index.md), found in `/Applications` or `~/Applications`, or on `PATH` on Linux, or a path to a `.app` or an executable; a `.app` resolves to `Contents/MacOS/<name>`. The binary is launched directly, never with `open -a`.
+2. Flags in a Chromium based browser: `--user-data-dir=~/.nimon/profiles/<NIMON_PROFILE>`, `--remote-debugging-port=0`, `--no-first-run`, `--no-default-browser-check`, `--disable-session-crashed-bubble`, `--hide-crash-restore-bubble`, `--disable-infobars`, `--disable-background-timer-throttling`, `--disable-renderer-backgrounding`, `--disable-backgrounding-occluded-windows`, `--window-size` of the viewport plus 88px of height, `--headless=new` when headless, then `NIMON_BROWSER_ARGS`, then `about:blank`.
+3. The ws url is read from `DevToolsActivePort` in the profile dir, or in its `User Data` folder where Dia keeps it.
 4. A non default profile dir avoids Chrome 136's block on remote debugging of the default profile, runs beside the user's own Brave, and keeps logins between runs.
+
+## Two drivers
+
+1. Every page command goes through one driver interface: evaluate, resolve an element, mouse, keys, navigate, capture, tabs, cookies, interception, screencast and downloads.
+2. One driver implements it over the DevTools protocol with chromedp, for every Chromium based browser. The other implements it over WebDriver BiDi on a websocket client of its own, for Zen, Firefox and the browsers built on it.
+3. A Firefox based browser is launched with `--profile`, `--no-remote` and `--remote-debugging-port 0`, and its port is read from `WebDriverBiDiServer.json` in the profile dir.
+4. Such a browser takes one automation session on one connection: the first nimon session holds it and the others go through it.
+5. What differs there: `emulate` is refused, a request body is not captured while a response body is, `scroll` moves the page by script, and a recording is screenshots taken on a timer instead of a screencast.
 
 ## Daemon
 
 1. `nimon open` spawns `nimon serve` in the background, one per session; the session name defaults to the repo root's folder name and a short hash of its path.
-2. The daemon holds the CDP connection, the screencast, the cursor position and the recording timeline.
+2. The daemon holds the browser connection, the screencast, the cursor position and the recording timeline.
 3. It listens on `~/.nimon/run/<session>.sock`. Every other command and `nimon mcp` is a thin client over it.
 4. It exits when the browser closes, after `NIMON_IDLE` (30m) with no command, or when the `--owner` process exits. Same pattern as tide's `daemon.go` and `ipc.go`.
 

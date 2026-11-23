@@ -105,29 +105,6 @@ func (t designTokens) markdown(target string) string {
 	return out.String()
 }
 
-func (s *Session) captureElement(target string, dir string, name string) (*elementDesign, error) {
-	found, err := s.resolve(target)
-	if err != nil {
-		return nil, err
-	}
-	tokens, err := s.styleAt(found.CX, found.CY)
-	if err != nil || !tokens.Found {
-		return nil, err
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return nil, err
-	}
-	image := filepath.Join(dir, name+".png")
-	if err := s.shotClip(tokens.Box, image); err != nil {
-		image = ""
-	}
-	sidecar := filepath.Join(dir, name+".design.md")
-	if err := os.WriteFile(sidecar, []byte(tokens.markdown(target)+designImageLink(image)), 0o644); err != nil {
-		return nil, err
-	}
-	return &elementDesign{Target: target, Tokens: tokens, Image: image}, nil
-}
-
 func designImageLink(image string) string {
 	if image == "" {
 		return ""
