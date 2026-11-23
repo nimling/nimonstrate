@@ -7,6 +7,7 @@
 
   [![Check](https://github.com/nimling/nimonstrate/actions/workflows/check.yml/badge.svg)](https://github.com/nimling/nimonstrate/actions/workflows/check.yml)
   [![Release](https://github.com/nimling/nimonstrate/actions/workflows/release.yml/badge.svg)](https://github.com/nimling/nimonstrate/actions/workflows/release.yml)
+  [![Docs](https://github.com/nimling/nimonstrate/actions/workflows/docs.yml/badge.svg)](https://github.com/nimling/nimonstrate/actions/workflows/docs.yml)
 </div>
 
 <div align="center">
@@ -17,17 +18,17 @@
 
 ## About
 
-Showing that a feature or a fix works usually means clicking through it by hand and screen recording the result; `nimon` drives a real Chromium browser on your machine through it with a drawn cursor and keyboard, asserts what it sees, and composes the run into an mp4 or gif for the review. Unlike the browser agents and test runners it sits beside, it is one Go binary with no Node or Python runtime, it attaches to a tab you already have open, its commands are also mcp tools shipped with two skills as a Claude Code plugin, and every model-driven step goes through the `claude` cli, so no API key lives in the tool. What it finds on the way, the features, the data, the design system, the frontend security weaknesses, the bugs and the recordings, is stored per domain under `<store>/<host>/` as markdown with frontmatter naming the host, page and route, so a feature, a bug or a component can be recreated in another project from the file alone.
+Showing that a feature or a fix works usually means clicking through it by hand and screen recording the result; `nimon` drives a real browser on your machine, Chromium or Firefox based, through it with a drawn cursor and keyboard, asserts what it sees, and composes the run into an mp4 or gif for the review. Unlike the browser agents and test runners it sits beside, it is one Go binary with no Node or Python runtime, it attaches to a tab you already have open, its commands are also mcp tools shipped with two skills as a Claude Code plugin, and every model-driven step goes through the `claude` cli, so no API key lives in the tool. What it finds on the way, the features, the data, the design system, the frontend security weaknesses, the bugs and the recordings, is stored per domain under `<store>/<host>/` as markdown with frontmatter naming the host, page and route, so a feature, a bug or a component can be recreated in another project from the file alone.
 
 The reference lives in [.nimpress/](.nimpress/): the full [cli reference](.nimpress/cli.md), [stories and test files](.nimpress/story.md), the [architecture](.nimpress/architecture.md), the [overlay contract](.nimpress/overlay.md), the [vite plugin](.nimpress/vite-plugin.md), the [nimon-pr skill](.nimpress/pr-skill.md), the [landscape](.nimpress/landscape.md) comparing it to other tools, and a [changelog](.nimpress/changelog/) per release.
 
 ## Features
 
-1. **Records with a drawn cursor and real intent**. `record start` captures the page as a screencast and `record stop --mp4 --gif` composes it with ffmpeg: the captions become chapters in the mp4, `zoom` writes a camera move applied in the composition so the live page and its coordinates never move, `focus` dims everything but the target, and an element carrying `data-nim-redact` or matching `NIMON_RECORD_REDACT` is pixelated. Clicks and keys are trusted DevTools events, so hover and focus states fire and the OS pointer never moves, the cursor travels a curved, eased path, and `overlay burst` throws confetti or a splash of emoji on each click or keystroke.
+1. **Records with a drawn cursor and real intent**. `record start` captures the page as a screencast and `record stop --mp4 --gif` composes it with ffmpeg: the captions become chapters in the mp4, `zoom` writes a camera move applied in the composition so the live page and its coordinates never move, `focus` dims everything but the target, and an element carrying `data-nim-redact` or matching `NIMON_RECORD_REDACT` is pixelated. Clicks and keys are trusted browser events, so hover and focus states fire and the OS pointer never moves, the cursor travels a curved, eased path, and `overlay burst` throws confetti or a splash of emoji on each click or keystroke.
 
 2. **One call per step of intent**. `run` carries every command line of a step in one call and stops at the first failure with its exit code. Targets resolve by `nim=` handle, role and name, label, test id, placeholder, text, css, xpath, a numbered `look` mark or `@x,y`, chain with `>>` and filter with `has-text`, `nth` or `visible`, and every action waits up to `--timeout` for its target to be visible, still, enabled and the element a click would hit.
 
-3. **One browser, many tabs**. Sessions, commands, test workers and agents share the one browser running on a profile, each in a tab or a private context of its own, and leave the browser running when done; nimon never takes focus unless `open --focus` asks. `attach <url>` drives a tab you already have open, otherwise nimon launches Brave, or the Chromium browser `nimon config set browser=<name|path>` names, on its own profile, and saves any triggered download into the store instead of a native save dialog.
+3. **One browser, many tabs**. Sessions, commands, test workers and agents share the one browser running on a profile, each in a tab or a private context of its own, and leave the browser running when done; nimon never takes focus unless `open --focus` asks. `attach <url>` drives a tab you already have open, in a Chromium based browser over the DevTools protocol or in Zen, Firefox and the browsers built on it over WebDriver BiDi; otherwise nimon launches Brave, or the browser `nimon config set browser=<name|path>` names, on its own profile, and saves any triggered download into the store instead of a native save dialog.
 
 4. **An mcp server and a Claude Code plugin from the same binary**. `nimon mcp` serves the commands as tools over stdio, each command's `Short` its description and its flags its input schema, and `shot` and `look marks` return their screenshot inline. `nimon plugin install` registers the plugin with the `nimon` and `nimon-pr` skills and the mcp server; `nimon-pr` reads what a pull request claims through `pr prepare`, finds where the change is reached and tries it in the browser, recorded, and `auto "<goal>"` hands a goal to the `claude` cli with the nimon skill.
 
@@ -55,6 +56,8 @@ The reference lives in [.nimpress/](.nimpress/): the full [cli reference](.nimpr
 
 16. **Sets up the machine it runs on**. `nimon tools` lists the browser, ffmpeg, claude and gh with the command that installs each one missing, `nimon tools install` runs Homebrew for every one missing or only those named, `nimon doctor` adds the config files, and `nimon plugin install` hands the two skills and the mcp server to Claude Code from the same binary.
 
+17. **Edits any video**. `video edit <file>` works on a video from anywhere, a macOS screen recording included, with no browser session: `--audio` replaces the sound, `--follow-cursor` finds the OS cursor and lets the camera follow it at `--view`, and `--zoom-out auto` returns to the full frame at the first scene change.
+
 ## Installation
 
 [![Download nimon](https://img.shields.io/badge/Download-nimon_for_macOS_and_Linux-6966da?style=for-the-badge&logo=github&logoColor=white&labelColor=1d1d33)](https://github.com/nimling/nimonstrate/releases/latest)
@@ -75,7 +78,7 @@ Every `v*` tag runs the [Release](.github/workflows/release.yml) workflow, which
 
 ### Requirements
 
-1. A **Chromium based browser**: Brave, Chrome, Edge, Arc, Chromium, Vivaldi, or any other `nimon config set browser=<name|path>` points at. nimon drives it over the DevTools protocol and never installs one.
+1. A **browser**, which nimon never installs. Chromium based, driven over the DevTools protocol: Brave, Chrome and Edge with their Beta, Nightly, Dev and Canary channels, Chromium, Thorium, Arc, Dia, Vivaldi, Opera, Opera GX, Comet, Helium and Yandex. Firefox based, driven over WebDriver BiDi: Zen, Firefox with Developer Edition and Nightly, LibreWolf, Waterfox and Floorp. `nimon config set browser=<name|path>` picks it; Safari and other WebKit browsers serve no remote protocol and are not driven.
 2. **ffmpeg** for composing mp4 and gif recordings; without it a recording stays as frames.
 3. The **`claude` cli** for the model-driven commands, `auto` and the describe passes in `explore`, `review` and `chart`, which carries the login so no API key lives in `nimon`.
 4. **gh** for `pr prepare`.
@@ -114,7 +117,7 @@ Everything lands under `<store>/<host>/`, where the store is the project's `.nim
 
 ### Technologies
 
-`nimon` is one Go binary that drives the browser over the DevTools protocol, plus one TypeScript package, `packages/nimonstrate-vite`, carrying the overlay it embeds and a Vite plugin.
+`nimon` is one Go binary that drives the browser over the DevTools protocol or WebDriver BiDi, plus one TypeScript package, `packages/nimonstrate-vite`, carrying the overlay it embeds and a Vite plugin.
 
 1. **Go**. One static binary per platform holding the cli, the session daemon on a unix socket, the recorder and compositor and the mcp server, with the overlay and the two skills embedded by `go:embed`. [docs](https://go.dev/doc/)
 
@@ -122,17 +125,19 @@ Everything lands under `<store>/<host>/`, where the store is the project's `.nim
 
 3. **chromedp** and **cdproto**. Drive any Chromium browser over the Chrome DevTools Protocol with no external driver, so `nimon` launches or attaches to a real browser directly. [docs](https://pkg.go.dev/github.com/chromedp/chromedp)
 
-4. **nimbody**. The shared cli module that gives `nimon` its output, exit codes, layered config, mcp server and Claude Code plugin. [docs](https://github.com/nimling/nimbody)
+4. **WebDriver BiDi**. The protocol Zen, Firefox and the browsers built on it are driven over, on a websocket client inside the binary, so they need no geckodriver. [docs](https://w3c.github.io/webdriver-bidi/)
 
-5. **TypeScript**. The overlay: the drawn cursor, click ripples, keycaps, captions, the spotlight and the target resolver, in a closed shadow root of an isolated world the page cannot reach. [docs](https://www.typescriptlang.org/docs/)
+5. **nimbody**. The shared cli module that gives `nimon` its output, exit codes, layered config, mcp server and Claude Code plugin. [docs](https://github.com/nimling/nimbody)
 
-6. **Vite**. Builds the overlay to the single IIFE the Go binary embeds, and the `@nimling/nimonstrate-vite` Vite plugin adds `data-nim` tags, a clickable index and a manifest to a Vue or Svelte project. [docs](https://vite.dev/)
+6. **TypeScript**. The overlay: the drawn cursor, click ripples, keycaps, captions, the spotlight and the target resolver, in a closed shadow root of an isolated world the page cannot reach. [docs](https://www.typescriptlang.org/docs/)
 
-7. **ffmpeg**. Encodes the composed frames to an h264 mp4 with the captions as chapters, and renders the gif from it with a generated palette. [docs](https://ffmpeg.org/documentation.html)
+7. **Vite**. Builds the overlay to the single IIFE the Go binary embeds, and the `@nimling/nimonstrate-vite` Vite plugin adds `data-nim` tags, a clickable index and a manifest to a Vue or Svelte project. [docs](https://vite.dev/)
 
-8. **The Anthropic `claude` cli**. Runs the model-driven passes in print mode, so the describe, review and `auto` steps need no API key in the tool. [docs](https://code.claude.com/docs/en/overview)
+8. **ffmpeg**. Encodes the composed frames to an h264 mp4 with the captions as chapters, and renders the gif from it with a generated palette. [docs](https://ffmpeg.org/documentation.html)
 
-9. **Model Context Protocol**. `nimon mcp` serves the commands as tools over stdio to Claude Code or any other mcp host. [docs](https://modelcontextprotocol.io/)
+9. **The Anthropic `claude` cli**. Runs the model-driven passes in print mode, so the describe, review and `auto` steps need no API key in the tool. [docs](https://code.claude.com/docs/en/overview)
+
+10. **Model Context Protocol**. `nimon mcp` serves the commands as tools over stdio to Claude Code or any other mcp host. [docs](https://modelcontextprotocol.io/)
 
 ## Examples
 
