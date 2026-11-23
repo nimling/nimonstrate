@@ -58,3 +58,13 @@ func chosenBrowser() (string, string, string) {
 	}
 	return configured, name, browserSource()
 }
+
+func browserNames() string {
+	var names []string
+	for _, kind := range browserKinds {
+		if kind.Name != "Safari" {
+			names = append(names, kind.Name)
+		}
+	}
+	return strings.Join(names, "|")
+}

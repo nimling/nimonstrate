@@ -1,29 +1,17 @@
 package nimonstrate
 
 import (
-	"context"
 	"math"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/chromedp/cdproto/cdp"
-	"github.com/chromedp/cdproto/dom"
 	"github.com/chromedp/cdproto/input"
-	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
 	"github.com/nimling/nimbody/cli"
 )
 
 const moveHz = 60
-
-func (s *Session) executor() context.Context {
-	return cdp.WithExecutor(s.ctx, chromedp.FromContext(s.ctx).Target)
-}
-
-func (s *Session) browserExecutor() context.Context {
-	return cdp.WithExecutor(s.ctx, chromedp.FromContext(s.ctx).Browser)
-}
 
 func (s *Session) cursor() (float64, float64) {
 	s.mu.Lock()
@@ -81,14 +69,7 @@ func (s *Session) moveTo(x float64, y float64, button input.MouseButton) error {
 }
 
 func (s *Session) mouse(kind input.MouseType, x float64, y float64, button input.MouseButton, count int64) error {
-	params := input.DispatchMouseEvent(kind, x, y).WithButton(button)
-	if count > 0 {
-		params = params.WithClickCount(count)
-	}
-	if kind == input.MouseMoved && button != input.None {
-		params = params.WithButtons(1)
-	}
-	if err := params.Do(s.executor()); err != nil {
+	if err := s.driver.mouse(kind, x, y, button, count); err != nil {
 		return err
 	}
 	if kind == input.MouseMoved {
@@ -186,7 +167,7 @@ func (s *Session) scroll(target string, dy float64, timeout string) error {
 	remaining := dy
 	for math.Abs(remaining) > 0.5 {
 		step := math.Copysign(math.Min(math.Abs(remaining), 120), remaining)
-		if err := input.DispatchMouseEvent(input.MouseWheel, x, y).WithDeltaY(step).Do(s.executor()); err != nil {
+		if err := s.driver.wheel(x, y, step); err != nil {
 			return err
 		}
 		remaining -= step
@@ -209,7 +190,7 @@ func (s *Session) typeText(target string, text string, delay time.Duration, time
 	instant := s.instant
 	s.mu.Unlock()
 	if instant {
-		if err := input.InsertText(text).Do(s.executor()); err != nil {
+		if err := s.driver.insertText(text); err != nil {
 			return err
 		}
 		s.afterAction()
@@ -217,7 +198,7 @@ func (s *Session) typeText(target string, text string, delay time.Duration, time
 	}
 	for _, r := range text {
 		ch := string(r)
-		if err := input.InsertText(ch).Do(s.executor()); err != nil {
+		if err := s.driver.insertText(ch); err != nil {
 			return err
 		}
 		_, _ = s.overlay("typed", ch)
@@ -322,7 +303,7 @@ func (s *Session) press(text string) (string, error) {
 		return "", err
 	}
 	_, _ = s.overlay("key", label)
-	if err := chromedp.Run(s.ctx, chromedp.KeyEvent(key, chromedp.KeyModifiers(modifiers...))); err != nil {
+	if err := s.driver.key(key, modifiers); err != nil {
 		return "", err
 	}
 	s.afterAction()
@@ -341,7 +322,7 @@ func (s *Session) selectOption(target string, value string, timeout string) erro
 		return err
 	}
 	var outcome string
-	err = chromedp.Run(s.ctx, chromedp.Evaluate(selectScript(found.CX, found.CY, value), &outcome))
+	err = s.pageEval(selectScript(found.CX, found.CY, value), &outcome)
 	if err != nil {
 		return err
 	}
@@ -377,7 +358,7 @@ func (s *Session) upload(target string, files []string, timeout string) error {
 	if err := s.guardInput("upload"); err != nil {
 		return err
 	}
-	object, backend, err := s.elementObject(target, timeout)
+	object, err := s.elementObject(target, timeout)
 	if err != nil {
 		return err
 	}
@@ -386,11 +367,11 @@ func (s *Session) upload(target string, files []string, timeout string) error {
 		return err
 	}
 	if string(isFile) != "true" {
-		if _, backend, err = s.elementObject(target+" >> css=input[type=file]", "0"); err != nil {
+		if object, err = s.elementObject(target+" >> css=input[type=file]", "0"); err != nil {
 			return cli.Refused(target+" is not a file input and holds none", "")
 		}
 	}
-	if err := dom.SetFileInputFiles(files).WithBackendNodeID(backend).Do(s.executor()); err != nil {
+	if err := s.driver.setFiles(object, files); err != nil {
 		return cli.Refused("the files were not set: "+err.Error(), "")
 	}
 	_, _ = s.overlay("caption", strings.Join(files, ", "), 1200)
@@ -429,7 +410,7 @@ func (s *Session) fill(target string, value string, timeout string) error {
 	if err := s.moveTo(found.CX, found.CY, input.None); err != nil {
 		return err
 	}
-	object, _, err := s.elementObject(target, timeout)
+	object, err := s.elementObject(target, timeout)
 	if err != nil {
 		return err
 	}
@@ -446,7 +427,7 @@ func (s *Session) fill(target string, value string, timeout string) error {
 		return nil
 	}
 	if value == "" {
-		if err := chromedp.Run(s.ctx, chromedp.KeyEvent(kb.Backspace)); err != nil {
+		if err := s.driver.key(kb.Backspace, nil); err != nil {
 			return err
 		}
 		s.afterAction()

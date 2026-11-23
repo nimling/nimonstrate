@@ -1,7 +1,6 @@
 package nimonstrate
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -10,8 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chromedp/cdproto/page"
-	"github.com/chromedp/chromedp"
 	"github.com/nimling/nimbody/cli"
 )
 
@@ -46,7 +43,7 @@ func (s *Session) navigate(target string) (navigateReply, error) {
 		return navigateReply{}, err
 	}
 	s.step("go", target, "")
-	if err := chromedp.Run(s.ctx, chromedp.Navigate(url)); err != nil {
+	if err := s.driver.navigate(url); err != nil {
 		return navigateReply{}, &cli.Error{Code: cli.ExitFailure, Message: "could not open " + url, Cause: err}
 	}
 	return s.arrived()
@@ -58,24 +55,9 @@ func (s *Session) history(direction string) (navigateReply, error) {
 		return navigateReply{}, cli.Refused("history is back, forward or reload", "")
 	}
 	s.step("go", direction, "")
-	move := chromedp.ActionFunc(func(ctx context.Context) error {
-		if step == 0 {
-			return page.Reload().Do(ctx)
-		}
-		current, entries, err := page.GetNavigationHistory().Do(ctx)
-		if err != nil {
-			return err
-		}
-		next := current + step
-		if next < 0 || next >= int64(len(entries)) {
-			return cli.Refused("there is no page to go "+direction+" to", "")
-		}
-		return page.NavigateToHistoryEntry(entries[next].ID).Do(ctx)
-	})
-	if err := chromedp.Run(s.ctx, move); err != nil {
-		var refused *cli.Error
-		if errors.As(err, &refused) {
-			return navigateReply{}, err
+	if err := s.driver.history(step); err != nil {
+		if errors.Is(err, errNoHistory) {
+			return navigateReply{}, cli.Refused("there is no page to go "+direction+" to", "")
 		}
 		return navigateReply{}, &cli.Error{Code: cli.ExitFailure, Message: "could not go " + direction, Cause: err}
 	}
@@ -99,7 +81,7 @@ func (s *Session) settle(quiet time.Duration) {
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		var state string
-		if err := chromedp.Run(s.ctx, chromedp.Evaluate("document.readyState", &state)); err == nil && state == "complete" {
+		if err := s.pageEval("document.readyState", &state); err == nil && state == "complete" {
 			break
 		}
 		time.Sleep(50 * time.Millisecond)
@@ -153,7 +135,7 @@ func (s *Session) wait(request waitRequest) (any, error) {
 		for time.Now().Before(deadline) {
 			var present bool
 			script := "document.body && document.body.innerText.includes(" + strconv.Quote(request.Text) + ")"
-			if err := chromedp.Run(s.ctx, chromedp.Evaluate(script, &present)); err == nil && present {
+			if err := s.pageEval(script, &present); err == nil && present {
 				return map[string]string{"text": request.Text}, nil
 			}
 			time.Sleep(150 * time.Millisecond)
@@ -190,7 +172,7 @@ func (s *Session) screenshot(file string, hideOverlay bool) (string, error) {
 		_, _ = s.overlay("hide", true)
 		defer func() { _, _ = s.overlay("hide", false) }()
 	}
-	raw, err := page.CaptureScreenshot().WithFormat(page.CaptureScreenshotFormatPng).Do(s.executor())
+	raw, err := s.driver.capture(nil, false)
 	if err != nil {
 		return "", err
 	}
@@ -435,11 +417,7 @@ func (s *Session) handleDialog(accept bool, text string) error {
 			return err
 		}
 	}
-	params := page.HandleJavaScriptDialog(accept)
-	if text != "" {
-		params = params.WithPromptText(text)
-	}
-	if err := params.Do(s.executor()); err != nil {
+	if err := s.driver.dialog(accept, text); err != nil {
 		return cli.Refused("no dialog is open", "")
 	}
 	s.mu.Lock()

@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/chromedp/cdproto/input"
-	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
 	"github.com/nimling/nimbody/cli"
 
@@ -228,7 +227,7 @@ func (s *Session) afterPost(mark postMark, control string) string {
 	}
 	exchanges := s.awaitExchanges(mark.seq)
 	var answer pageAnswer
-	_ = chromedp.Run(s.ctx, chromedp.Evaluate(answerScript, &answer))
+	_ = s.pageEval(answerScript, &answer)
 	sent := false
 	for _, e := range exchanges {
 		switch strings.ToUpper(e.Method) {

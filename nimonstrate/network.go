@@ -127,13 +127,13 @@ func (s *Session) onFinished(event *network.EventLoadingFinished) {
 	go func() {
 		requestBody, responseBody := "", ""
 		if needPost {
-			if data, err := network.GetRequestPostData(event.RequestID).Do(s.executor()); err == nil {
+			if data, err := s.driver.requestBody(event.RequestID); err == nil {
 				requestBody = redactBody(data, contentType)
 			}
 		}
 		if needBody {
-			if data, err := network.GetResponseBody(event.RequestID).Do(s.executor()); err == nil {
-				responseBody = redactBody(string(data), mime)
+			if data, err := s.driver.responseBody(event.RequestID); err == nil {
+				responseBody = redactBody(data, mime)
 			}
 		}
 		s.mu.Lock()
@@ -714,7 +714,7 @@ func (s *Session) route(rule routeRule) ([]routeRule, error) {
 	rules := append([]routeRule{}, s.routes...)
 	s.mu.Unlock()
 	if start {
-		if err := fetch.Enable().WithPatterns([]*fetch.RequestPattern{{URLPattern: "*", RequestStage: fetch.RequestStageRequest}}).Do(s.executor()); err != nil {
+		if err := s.driver.intercept(true); err != nil {
 			return nil, err
 		}
 	}
@@ -737,7 +737,7 @@ func (s *Session) unroute(pattern string) ([]routeRule, error) {
 	rules := append([]routeRule{}, kept...)
 	s.mu.Unlock()
 	if stop {
-		if err := fetch.Disable().Do(s.executor()); err != nil {
+		if err := s.driver.intercept(false); err != nil {
 			return nil, err
 		}
 	}
@@ -745,7 +745,6 @@ func (s *Session) unroute(pattern string) ([]routeRule, error) {
 }
 
 func (s *Session) onPaused(event *fetch.EventRequestPaused) {
-	executor := s.executor()
 	s.mu.Lock()
 	var rule *routeRule
 	for index := len(s.routes) - 1; index >= 0; index-- {
@@ -761,15 +760,15 @@ func (s *Session) onPaused(event *fetch.EventRequestPaused) {
 	s.mu.Unlock()
 	switch {
 	case rule == nil:
-		_ = fetch.ContinueRequest(event.RequestID).Do(executor)
+		s.driver.continueRequest(event.RequestID)
 	case rule.Abort:
-		_ = fetch.FailRequest(event.RequestID, network.ErrorReasonFailed).Do(executor)
+		s.driver.failRequest(event.RequestID)
 	default:
 		headers := []*fetch.HeaderEntry{{Name: "Content-Type", Value: rule.ContentType}, {Name: "Access-Control-Allow-Origin", Value: "*"}}
 		for name, value := range rule.Headers {
 			headers = append(headers, &fetch.HeaderEntry{Name: name, Value: value})
 		}
-		_ = fetch.FulfillRequest(event.RequestID, int64(rule.Status)).WithResponseHeaders(headers).WithBody(base64.StdEncoding.EncodeToString([]byte(rule.Body))).Do(executor)
+		s.driver.fulfillRequest(event.RequestID, rule.Status, headers, rule.Body)
 	}
 }
 

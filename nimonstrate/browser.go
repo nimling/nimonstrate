@@ -2,6 +2,7 @@ package nimonstrate
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -18,7 +19,7 @@ import (
 func browserExecutable() (string, error) {
 	path, name, _ := chosenBrowser()
 	if path == "" {
-		return "", cli.Refused(name+" is not installed", "Install it, or pick another with nimon config set browser=<Brave|Chrome|Edge|Arc|Chromium|Vivaldi> or a path to a .app or an executable.")
+		return "", cli.Refused(name+" is not installed", "Install it, or pick another with nimon config set browser=<"+browserNames()+"> or a path to a .app or an executable.")
 	}
 	return resolveExecutable(path)
 }
@@ -96,9 +97,15 @@ func launchExecutable(ctx context.Context, executable string, profile string, he
 	if _, _, running := profileBrowser(profile); running {
 		return nil, cli.Refused("a browser already runs on the profile "+profile, "nimon open opens a tab in it; --new-browser needs a --profile no browser holds.")
 	}
-	_ = os.Remove(filepath.Join(dir, "DevToolsActivePort"))
+	if kind := kindOf(executable); kind != nil && kind.BiDi {
+		return launchBiDi(ctx, executable, kind.Name, dir, headless, width, height)
+	}
+	for _, stale := range devToolsPortFiles(dir) {
+		_ = os.Remove(stale)
+	}
 	for _, restored := range []string{"Sessions", "Current Session", "Current Tabs", "Last Session", "Last Tabs"} {
 		_ = os.RemoveAll(filepath.Join(dir, "Default", restored))
+		_ = os.RemoveAll(filepath.Join(dir, "User Data", "Default", restored))
 	}
 
 	args := []string{
@@ -145,7 +152,6 @@ func launchExecutable(ctx context.Context, executable string, profile string, he
 }
 
 func waitDevTools(ctx context.Context, dir string, cmd *exec.Cmd, patience time.Duration) (string, error) {
-	path := filepath.Join(dir, "DevToolsActivePort")
 	deadline := time.Now().Add(patience)
 	exited := make(chan error, 1)
 	go func() { exited <- cmd.Wait() }()
@@ -160,12 +166,8 @@ func waitDevTools(ctx context.Context, dir string, cmd *exec.Cmd, patience time.
 			return "", ctx.Err()
 		case <-time.After(100 * time.Millisecond):
 		}
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			continue
-		}
-		lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
-		if len(lines) < 2 {
+		lines, found := devToolsPortIn(dir)
+		if !found || len(lines) < 2 {
 			continue
 		}
 		port := strings.TrimSpace(lines[0])
@@ -175,4 +177,92 @@ func waitDevTools(ctx context.Context, dir string, cmd *exec.Cmd, patience time.
 		_ = cmd.Process.Kill()
 	}
 	return "", cli.Refused("the browser did not open its DevTools port within "+patience.String(), "")
+}
+
+const bidiPortFile = "WebDriverBiDiServer.json"
+
+type bidiServer struct {
+	Host string `json:"ws_host"`
+	Port int    `json:"ws_port"`
+}
+
+func bidiServerIn(dir string) (bidiServer, bool) {
+	var server bidiServer
+	raw, err := os.ReadFile(filepath.Join(dir, bidiPortFile))
+	if err != nil || json.Unmarshal(raw, &server) != nil || server.Port == 0 {
+		return bidiServer{}, false
+	}
+	if server.Host == "" {
+		server.Host = "127.0.0.1"
+	}
+	return server, true
+}
+
+func bidiURL(port int) string {
+	return "ws://127.0.0.1:" + strconv.Itoa(port)
+}
+
+func launchBiDi(ctx context.Context, executable string, name string, dir string, headless bool, width int, height int) (*launch, error) {
+	_ = os.Remove(filepath.Join(dir, bidiPortFile))
+	args := []string{
+		"--profile", dir,
+		"--no-remote",
+		"--remote-debugging-port", "0",
+		"--width", strconv.Itoa(width),
+		"--height", strconv.Itoa(height + 88),
+	}
+	if headless {
+		args = append(args, "--headless")
+	}
+	for _, extra := range strings.Fields(Setting("NIMON_BROWSER_ARGS")) {
+		args = append(args, extra)
+	}
+	args = append(args, "about:blank")
+	cmd := exec.Command(executable, args...)
+	cmd.Stdout = os.Stderr
+	cmd.Stderr = os.Stderr
+	if runtime.GOOS != "windows" {
+		cmd.SysProcAttr = detachAttr()
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, &cli.Error{Code: cli.ExitFailure, Message: "could not start " + executable, Cause: err}
+	}
+	exited := make(chan error, 1)
+	go func() { exited <- cmd.Wait() }()
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
+		select {
+		case err := <-exited:
+			if err == nil {
+				err = errors.New("exited")
+			}
+			return nil, cli.Refused("the browser "+err.Error()+" before it opened its remote port; another browser may hold the profile", "")
+		case <-ctx.Done():
+			_ = cmd.Process.Kill()
+			return nil, ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+		if server, found := bidiServerIn(dir); found {
+			return &launch{cmd: cmd, profile: dir, wsURL: bidiURL(server.Port), name: name}, nil
+		}
+	}
+	_ = cmd.Process.Kill()
+	return nil, cli.Refused("the browser did not open its remote port within 30s", "")
+}
+
+const devToolsPortFile = "DevToolsActivePort"
+
+func devToolsPortFiles(dir string) []string {
+	return []string{filepath.Join(dir, devToolsPortFile), filepath.Join(dir, "User Data", devToolsPortFile)}
+}
+
+func devToolsPortIn(dir string) ([]string, bool) {
+	for _, path := range devToolsPortFiles(dir) {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		return strings.Split(strings.TrimSpace(string(raw)), "\n"), true
+	}
+	return nil, false
 }

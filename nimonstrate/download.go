@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/chromedp/cdproto/browser"
 	"github.com/chromedp/cdproto/input"
 	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
@@ -32,7 +31,7 @@ func (s *Session) armDownloads() {
 	if err != nil {
 		return
 	}
-	_ = browser.SetDownloadBehavior(browser.SetDownloadBehaviorBehaviorAllow).WithDownloadPath(dir).WithEventsEnabled(true).Do(s.browserExecutor())
+	_ = s.driver.downloads(dir)
 }
 
 func (s *Session) onDownload(guid string, filePath string) {

@@ -9,8 +9,8 @@ order: 2
 ```
 nimon
   open [route|url] [--session --profile --headless --viewport WxH --scale --owner <pid> --idle 30m --isolated --new-browser --new-tab --focus]   the session's one tab in the one browser running on the profile, found by its DevTools port, launched only when none runs: the tab the session name held last, else one no live session holds, else a new background tab; --new-browser and --new-tab opt out of reuse; never takes focus unless --focus
-  attach <url> [--relaunch]                                      drive a tab the person already has open, in whatever browser holds it
-  browsers                                                       every running browser, its DevTools port and profile, cached in ~/.nimon/browsers.json
+  attach <url> [--relaunch]                                      drive a tab the person already has open, in whatever browser holds it: a Chromium based browser over the DevTools protocol, a Firefox based one over WebDriver BiDi
+  browsers                                                       every running browser, its remote port and profile, cached in ~/.nimon/browsers.json
   close [--browser --all --stale] | status | doctor              close ends the session and its tab, the browser keeps running; --browser quits it; --all every session and browser; --stale the dead, orphaned and idle sessions; doctor: browser path, ffmpeg, claude, gh and the config files
   tools | tools install [ffmpeg|claude|gh ...]                  tools: the browser, ffmpeg, claude and gh, each with the command that installs it; install: brew installs every one missing, or the ones named, then shows the status
   sessions                                                       every session: state, daemon and owner pid, profile, browser pid, last use; stray browsers
@@ -45,6 +45,7 @@ nimon
   story new <name> [step]... [--start <route> --services a,b] | list [--unresolved] | resolve <name>
            | run <name>... [--strict --mp4 --gif --no-record --every 30m --speed --typing] | check [name...]     story.md
   record start [--name] | stop [--mp4 --gif --no-zoom] | status | list | export <id> --format mp4|gif [--no-zoom]
+  video edit <file> [--audio --follow-cursor --sample 5 --view 5cm|180px --zoom-out auto|<s>|none --cursor --out]   any video: replace the sound, the camera follows the OS cursor and zooms out at the first scene change
   chart page|site|describe [route|url] [site: --depth 2 --max 30 --out]   the page as text; site walks the links; describe adds prose by the claude cli
   explore page|site|list|scan [route|url] [--out --global --design --force --no-data --security; site: --depth 2 --max 30; scan: --depth 0 --max 500]   one markdown file per feature with frontmatter, a how to, described by the claude cli in read mode
   explore site|scan [--parallel 3 --repo <dir> --stored]          discovery first into <store>/<host>/routes.json, then the pages in parallel tabs
@@ -127,7 +128,7 @@ Keys:
 
 | Key | Default |
 |---|---|
-| `NIMON_BROWSER` | `Brave`; a browser name, Brave, Chrome, Edge, Arc, Chromium or Vivaldi, found where it installs, or a path to a .app or an executable |
+| `NIMON_BROWSER` | `Brave`; a browser name, Brave, Chrome and Edge with their Beta, Nightly, Dev and Canary channels, Chromium, Thorium, Arc, Dia, Vivaldi, Opera, Opera GX, Comet, Helium, Yandex, Zen, Firefox with Developer Edition and Nightly, LibreWolf, Waterfox or Floorp, found where it installs, or a path to a .app or an executable |
 | `NIMON_PROFILE` | `default` |
 | `NIMON_NEW_BROWSER` | `false`; launch a browser of its own instead of reusing the running one, `open --new-browser` |
 | `NIMON_NEW_TAB` | `false`; open a tab of its own, closed with the session, instead of driving a tab no live session holds, `open --new-tab` |

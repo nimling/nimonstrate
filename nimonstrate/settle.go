@@ -5,7 +5,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/chromedp/chromedp"
 	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
 )
@@ -48,7 +47,7 @@ func (s *Session) settleVisual(limit time.Duration) visualState {
 	stable := 0
 	for {
 		var state visualState
-		if err := chromedp.Run(s.ctx, chromedp.Evaluate(settleScript, &state)); err != nil {
+		if err := s.pageEval(settleScript, &state); err != nil {
 			return state
 		}
 		if state.still() && state.Shape == last.Shape {

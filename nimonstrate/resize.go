@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chromedp/cdproto/emulation"
 	"github.com/spf13/cobra"
 )
 
@@ -29,7 +28,7 @@ type resizeRequest struct {
 }
 
 func (s *Session) resize(width int, height int) error {
-	if err := emulation.SetDeviceMetricsOverride(int64(width), int64(height), s.scale, false).Do(s.executor()); err != nil {
+	if err := s.driver.metrics(width, height, s.scale); err != nil {
 		return err
 	}
 	s.mu.Lock()

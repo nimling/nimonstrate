@@ -310,6 +310,9 @@ func profileBrowser(profile string) (browserProcess, string, bool) {
 		if process.Port == 0 {
 			return browserProcess{}, "", false
 		}
+		if kind := kindNamed(process.Name); kind != nil && kind.BiDi {
+			return process, bidiURL(process.Port), true
+		}
 		_, ws, err := debuggerTabs(process.Port)
 		if err != nil || ws == "" {
 			return browserProcess{}, "", false

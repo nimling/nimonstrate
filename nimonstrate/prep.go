@@ -20,8 +20,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chromedp/cdproto/page"
-	"github.com/chromedp/chromedp"
 	"github.com/spf13/cobra"
 	_ "golang.org/x/image/webp"
 )
@@ -272,7 +270,7 @@ var (
 
 func (s *Session) head() (headInfo, error) {
 	var info headInfo
-	if err := chromedp.Run(s.ctx, chromedp.Evaluate(headScript, &info)); err != nil {
+	if err := s.pageEval(headScript, &info); err != nil {
 		return headInfo{}, err
 	}
 	return info, nil
@@ -851,7 +849,7 @@ func prepPage(s *Session, c chart, deepA11y bool) (prepReport, error) {
 	add("app", "charset", strings.EqualFold(info.Charset, "UTF-8"), info.Charset)
 
 	var a11y a11yInfo
-	_ = chromedp.Run(s.ctx, chromedp.Evaluate(a11yScript, &a11y))
+	_ = s.pageEval(a11yScript, &a11y)
 	byRule := map[string][]a11yFinding{}
 	for _, finding := range a11y.Findings {
 		byRule[finding.Rule] = append(byRule[finding.Rule], finding)
@@ -1041,13 +1039,13 @@ type renderRequest struct {
 
 func (s *Session) render(request renderRequest) (map[string]string, error) {
 	target := "data:text/html;base64," + base64.StdEncoding.EncodeToString([]byte(request.HTML))
-	if err := chromedp.Run(s.ctx, chromedp.Navigate(target)); err != nil {
+	if err := s.driver.navigate(target); err != nil {
 		return nil, err
 	}
 	var settled bool
 	deadline := time.Now().Add(6 * time.Second)
 	for time.Now().Before(deadline) {
-		_ = chromedp.Run(s.ctx, chromedp.Evaluate(`Array.from(document.images).every((i) => i.complete)`, &settled))
+		_ = s.pageEval(`Array.from(document.images).every((i) => i.complete)`, &settled)
 		if settled {
 			break
 		}
@@ -1057,10 +1055,10 @@ func (s *Session) render(request renderRequest) (map[string]string, error) {
 		W float64 `json:"w"`
 		H float64 `json:"h"`
 	}
-	if err := chromedp.Run(s.ctx, chromedp.Evaluate(`({ w: document.documentElement.scrollWidth, h: document.documentElement.scrollHeight })`, &size)); err != nil {
+	if err := s.pageEval(`({ w: document.documentElement.scrollWidth, h: document.documentElement.scrollHeight })`, &size); err != nil {
 		return nil, err
 	}
-	raw, err := page.CaptureScreenshot().WithFormat(page.CaptureScreenshotFormatPng).WithCaptureBeyondViewport(true).WithClip(&page.Viewport{X: 0, Y: 0, Width: size.W, Height: size.H, Scale: 1}).Do(s.executor())
+	raw, err := s.driver.capture(&box{X: 0, Y: 0, W: size.W, H: size.H}, true)
 	if err != nil {
 		return nil, err
 	}

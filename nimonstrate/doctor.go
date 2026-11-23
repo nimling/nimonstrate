@@ -60,7 +60,7 @@ func printChecks(cmd *cobra.Command, rows []checkRow) error {
 }
 
 func checkBrowser() checkRow {
-	row := checkRow{Check: "browser", Fix: "nimon config set browser=<Brave|Chrome|Edge|Arc|Chromium|Vivaldi> or a path to a .app"}
+	row := checkRow{Check: "browser", Fix: "nimon config set browser=<" + browserNames() + "> or a path to a .app"}
 	path, err := browserExecutable()
 	if err != nil {
 		row.State = stateBroken

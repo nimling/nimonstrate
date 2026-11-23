@@ -13,9 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chromedp/cdproto/page"
-	"github.com/chromedp/cdproto/runtime"
-	"github.com/chromedp/chromedp"
 	"github.com/nimling/nimbody/cli"
 )
 
@@ -135,7 +132,7 @@ func (s *Session) read(target string, what string, arg string, holds func(string
 
 func (s *Session) pageValue(expression string) (string, error) {
 	var value string
-	err := chromedp.Run(s.ctx, chromedp.Evaluate(expression, &value))
+	err := s.pageEval(expression, &value)
 	return value, err
 }
 
@@ -224,16 +221,16 @@ func (s *Session) assertion(request expectRequest) (assertion, error) {
 		}, nil
 	case "js":
 		return func() (bool, string, error) {
-			result, exception, err := runtime.Evaluate(callable(arg)).WithReturnByValue(true).WithAwaitPromise(true).Do(s.executor())
+			result, exception, err := s.driver.evaluate(callable(arg))
 			if err != nil {
 				return false, "", err
 			}
-			if exception != nil {
-				return false, "", &cli.Error{Code: cli.ExitFailure, Message: "the expression threw: " + exceptionText(exception)}
+			if exception != "" {
+				return false, "", &cli.Error{Code: cli.ExitFailure, Message: "the expression threw: " + exception}
 			}
 			raw := "undefined"
-			if result != nil && len(result.Value) > 0 {
-				raw = string(result.Value)
+			if len(result) > 0 {
+				raw = string(result)
 			}
 			return raw != "false" && raw != "null" && raw != "0" && raw != `""` && raw != "undefined", raw, nil
 		}, nil
@@ -283,7 +280,7 @@ func (s *Session) expect(request expectRequest) (any, error) {
 func (s *Session) capture(target string) ([]byte, error) {
 	_, _ = s.overlay("hide", true)
 	defer func() { _, _ = s.overlay("hide", false) }()
-	shot := page.CaptureScreenshot().WithFormat(page.CaptureScreenshotFormatPng)
+	var clip *box
 	if !onPage(target) {
 		found, err := s.resolve(target)
 		if err != nil {
@@ -292,9 +289,9 @@ func (s *Session) capture(target string) ([]byte, error) {
 		if found.Box.W < 1 || found.Box.H < 1 {
 			return nil, cli.Refused(target+" has no size to capture", "")
 		}
-		shot = shot.WithClip(&page.Viewport{X: found.Box.X, Y: found.Box.Y, Width: found.Box.W, Height: found.Box.H, Scale: 1})
+		clip = &found.Box
 	}
-	return shot.Do(s.executor())
+	return s.driver.capture(clip, false)
 }
 
 func (s *Session) screenshotAssertion(target string, baseline string, update bool) assertion {

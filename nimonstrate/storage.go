@@ -11,9 +11,6 @@ import (
 
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/network"
-	"github.com/chromedp/cdproto/page"
-	"github.com/chromedp/cdproto/storage"
-	"github.com/chromedp/chromedp"
 	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
 )
@@ -100,7 +97,7 @@ func (s *Session) storageSave(request storageRequest) (storageReply, error) {
 	if err != nil {
 		return storageReply{}, err
 	}
-	cookies, err := storage.GetCookies().WithBrowserContextID(s.context).Do(s.browserExecutor())
+	cookies, err := s.driver.cookies()
 	if err != nil {
 		return storageReply{}, err
 	}
@@ -108,7 +105,7 @@ func (s *Session) storageSave(request storageRequest) (storageReply, error) {
 	location, _ := s.pageInfo()
 	if origin := originOf(location); origin != "" {
 		var items [][2]string
-		if err := chromedp.Run(s.ctx, chromedp.Evaluate(`Object.entries(localStorage)`, &items)); err != nil {
+		if err := s.pageEval(`Object.entries(localStorage)`, &items); err != nil {
 			return storageReply{}, err
 		}
 		kept := []storedOrigin{{Origin: origin, LocalStorage: items}}
@@ -150,7 +147,7 @@ func (s *Session) storageLoad(request storageRequest) (storageReply, error) {
 		params = append(params, param)
 	}
 	if len(params) > 0 {
-		if err := storage.SetCookies(params).WithBrowserContextID(s.context).Do(s.browserExecutor()); err != nil {
+		if err := s.driver.setCookies(params); err != nil {
 			return storageReply{}, err
 		}
 	}
@@ -163,7 +160,7 @@ func (s *Session) storageLoad(request storageRequest) (storageReply, error) {
 		if err != nil {
 			return storageReply{}, err
 		}
-		id, err := page.AddScriptToEvaluateOnNewDocument(fmt.Sprintf(storageScript, string(raw))).Do(s.executor())
+		id, err := s.driver.addScript(fmt.Sprintf(storageScript, string(raw)))
 		if err != nil {
 			return storageReply{}, err
 		}
@@ -175,7 +172,7 @@ func (s *Session) storageLoad(request storageRequest) (storageReply, error) {
 }
 
 func (s *Session) storageClear() (map[string]int, error) {
-	if err := storage.ClearCookies().WithBrowserContextID(s.context).Do(s.browserExecutor()); err != nil {
+	if err := s.driver.clearCookies(); err != nil {
 		return nil, err
 	}
 	s.mu.Lock()
@@ -187,13 +184,13 @@ func (s *Session) storageClear() (map[string]int, error) {
 	s.injected, s.origins = nil, nil
 	s.mu.Unlock()
 	for _, id := range injected {
-		_ = page.RemoveScriptToEvaluateOnNewDocument(id).Do(s.executor())
+		_ = s.driver.removeScript(id)
 	}
-	if err := chromedp.Run(s.ctx, chromedp.Navigate("about:blank")); err != nil {
+	if err := s.driver.navigate("about:blank"); err != nil {
 		return nil, err
 	}
 	for _, origin := range origins {
-		if err := storage.ClearDataForOrigin(origin, "all").Do(s.executor()); err != nil {
+		if err := s.driver.clearOrigin(origin); err != nil {
 			return nil, err
 		}
 	}

@@ -90,7 +90,12 @@ func compose(dir string, options composeOptions) (composeResult, error) {
 		return composeResult{}, err
 	}
 
-	if err := renderFrames(dir, frames, tl, fps, outW, outH, options.NoZoom, stdin); err != nil {
+	sort.Slice(frames, func(i, j int) bool { return frames[i].T < frames[j].T })
+	end := tl.Duration
+	if last := frames[len(frames)-1].T; last > end {
+		end = last
+	}
+	if err := renderFrames(&recordingFrames{dir: dir, frames: frames}, end, tl, fps, outW, outH, options.NoZoom, stdin); err != nil {
 		_ = stdin.Close()
 		_ = ffmpeg.Wait()
 		return composeResult{}, err
@@ -121,13 +126,37 @@ func compose(dir string, options composeOptions) (composeResult, error) {
 	return result, nil
 }
 
-func renderFrames(dir string, frames []frameRef, tl timeline, fps int, outW int, outH int, noZoom bool, out io.Writer) error {
-	sort.Slice(frames, func(i, j int) bool { return frames[i].T < frames[j].T })
-	end := tl.Duration
-	if last := frames[len(frames)-1].T; last > end {
-		end = last
+type frameSource interface {
+	frameAt(t float64) (*image.RGBA, error)
+}
+
+type recordingFrames struct {
+	dir     string
+	frames  []frameRef
+	index   int
+	current *image.RGBA
+}
+
+func (r *recordingFrames) frameAt(t float64) (*image.RGBA, error) {
+	if r.current == nil {
+		first, err := loadFrame(filepath.Join(r.dir, "frames", r.frames[0].File))
+		if err != nil {
+			return nil, err
+		}
+		r.current = first
 	}
-	first, err := loadFrame(filepath.Join(dir, "frames", frames[0].File))
+	for r.index+1 < len(r.frames) && r.frames[r.index+1].T <= t {
+		r.index++
+		loaded, err := loadFrame(filepath.Join(r.dir, "frames", r.frames[r.index].File))
+		if err == nil {
+			r.current = loaded
+		}
+	}
+	return r.current, nil
+}
+
+func renderFrames(source frameSource, end float64, tl timeline, fps int, outW int, outH int, noZoom bool, out io.Writer) error {
+	first, err := source.frameAt(0)
 	if err != nil {
 		return err
 	}
@@ -135,8 +164,6 @@ func renderFrames(dir string, frames []frameRef, tl timeline, fps int, outW int,
 	factorX := float64(bounds.Dx()) / float64(tl.Width)
 	factorY := float64(bounds.Dy()) / float64(tl.Height)
 
-	current := first
-	currentIndex := 0
 	resting := cameraState{cx: float64(tl.Width) / 2, cy: float64(tl.Height) / 2, scale: 1}
 	from, to := resting, resting
 	moveStart, moveDuration := 0.0, 0.0
@@ -150,12 +177,9 @@ func renderFrames(dir string, frames []frameRef, tl timeline, fps int, outW int,
 	total := int(math.Ceil(end/step)) + 1
 	for n := 0; n < total; n++ {
 		t := float64(n) * step
-		for currentIndex+1 < len(frames) && frames[currentIndex+1].T <= t {
-			currentIndex++
-			loaded, err := loadFrame(filepath.Join(dir, "frames", frames[currentIndex].File))
-			if err == nil {
-				current = loaded
-			}
+		current, err := source.frameAt(t)
+		if err != nil {
+			return err
 		}
 		for !noZoom && cameraIndex < len(tl.Camera) && tl.Camera[cameraIndex].T <= t {
 			key := tl.Camera[cameraIndex]

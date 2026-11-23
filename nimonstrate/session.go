@@ -3,6 +3,7 @@ package nimonstrate
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"sync"
@@ -10,7 +11,6 @@ import (
 
 	"github.com/chromedp/cdproto/browser"
 	"github.com/chromedp/cdproto/cdp"
-	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/cdproto/fetch"
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/page"
@@ -74,7 +74,7 @@ type Session struct {
 	fetching    bool
 	origins     map[string]bool
 	codegen     bool
-	injected    []page.ScriptIdentifier
+	injected    []string
 	downloads   []downloadRecord
 	owned       map[target.ID]bool
 	beganDL     map[string]downloadRecord
@@ -84,6 +84,7 @@ type Session struct {
 	lastSnap    string
 	snapHits    []hit
 	loaded      chan struct{}
+	driver      driver
 }
 
 func newSession(parent context.Context, options serveOptions) (*Session, error) {
@@ -97,7 +98,14 @@ func newSession(parent context.Context, options serveOptions) (*Session, error) 
 		launched = started
 		wsURL = started.wsURL
 	}
+	browserName, browserPID := options.Browser, options.BrowserPID
+	if launched != nil {
+		browserName, browserPID = launched.name, launched.cmd.Process.Pid
+	}
 	ownTab := options.Target == ""
+	if kind := kindNamed(browserName); kind != nil && kind.BiDi {
+		return newGeckoSession(parent, options, launched, wsURL, browserName, browserPID)
+	}
 	var browserContext cdp.BrowserContextID
 	closeTab := false
 	if ownTab {
@@ -120,39 +128,17 @@ func newSession(parent context.Context, options serveOptions) (*Session, error) 
 	}
 	ctx, cancel := chromedp.NewContext(allocCtx, contextOptions...)
 	stop := func() { allocCancel(); cancel() }
-	browserName, browserPID := options.Browser, options.BrowserPID
-	if launched != nil {
-		browserName, browserPID = launched.name, launched.cmd.Process.Pid
-	}
-	session := &Session{
-		name:     options.Session,
-		browser:  browserName,
-		launch:   launched,
-		ctx:      ctx,
-		cancel:   stop,
-		width:    options.Width,
-		height:   options.Height,
-		scale:    options.Scale,
-		headless: options.Headless,
-		ownTab:   ownTab,
-		closeTab: closeTab,
-		context:  browserContext,
-		mode:     modeWrite,
-		speed:    settingFloat("NIMON_CURSOR_SPEED", 1),
-		typing:   settingDuration("NIMON_TYPING_DELAY", 40*time.Millisecond),
-		settleBy: settingDuration("NIMON_SETTLE", 4*time.Second),
-		hold:     settingDuration("NIMON_RECORD_HOLD", 400*time.Millisecond),
-		loaded:   make(chan struct{}, 1),
-	}
-	session.browserPID = browserPID
-	session.applyPace(options.Pace == paceHuman)
+	session := startSession(options, launched, browserName, browserPID, ownTab)
+	session.ctx, session.cancel, session.closeTab, session.context = ctx, stop, closeTab, browserContext
 	if err := chromedp.Run(ctx); err != nil {
 		session.cancel()
 		return nil, &cli.Error{Code: cli.ExitFailure, Message: "could not attach to the browser", Cause: err}
 	}
-	session.listen()
+	driven := &chromium{s: session}
+	session.driver = driven
+	driven.listen()
 	if options.Focus {
-		_ = target.ActivateTarget(target.ID(options.Target)).Do(session.browserExecutor())
+		_ = target.ActivateTarget(target.ID(options.Target)).Do(driven.browserExecutor())
 	}
 	if launched == nil && !ownTab {
 		var metrics []float64
@@ -168,25 +154,8 @@ func newSession(parent context.Context, options serveOptions) (*Session, error) 
 	return session, nil
 }
 
-func (s *Session) prepare(sized bool) error {
-	var steps []chromedp.Action
-	if sized {
-		steps = append(steps, emulation.SetDeviceMetricsOverride(int64(s.width), int64(s.height), s.scale, false))
-		steps = append(steps, emulation.SetFocusEmulationEnabled(true))
-	}
-	if err := chromedp.Run(s.ctx, append(steps,
-		chromedp.ActionFunc(func(ctx context.Context) error {
-			_, err := page.AddScriptToEvaluateOnNewDocument(overlayBootstrap()).WithWorldName(worldName).Do(ctx)
-			return err
-		}),
-		page.SetLifecycleEventsEnabled(true),
-	)...); err != nil {
-		return &cli.Error{Code: cli.ExitFailure, Message: "could not prepare the page", Cause: err}
-	}
-	return s.ensureWorld()
-}
-
-func (s *Session) listen() {
+func (c *chromium) listen() {
+	s := c.s
 	owner := s.ctx
 	chromedp.ListenTarget(s.ctx, func(ev any) {
 		s.mu.Lock()
@@ -264,7 +233,11 @@ func (s *Session) listen() {
 				s.onDownload(event.GUID, event.FilePath)
 			}
 		case *page.EventScreencastFrame:
-			s.onFrame(event)
+			at := time.Now()
+			if event.Metadata != nil && event.Metadata.Timestamp != nil {
+				at = event.Metadata.Timestamp.Time()
+			}
+			s.onFrame(event.Data, at, func() { _ = page.ScreencastFrameAck(event.SessionID).Do(c.executor()) })
 		case *fetch.EventRequestPaused:
 			go s.onPaused(event)
 		case *runtime.EventBindingCalled:
@@ -322,75 +295,6 @@ func (s *Session) remember(list *[]logLine, line logLine) {
 	}
 }
 
-func (s *Session) mainFrame() (cdp.FrameID, error) {
-	s.mu.Lock()
-	frame := s.frame
-	s.mu.Unlock()
-	if frame != "" {
-		return frame, nil
-	}
-	tree, err := page.GetFrameTree().Do(cdp.WithExecutor(s.ctx, chromedp.FromContext(s.ctx).Target))
-	if err != nil {
-		return "", err
-	}
-	s.mu.Lock()
-	s.frame = tree.Frame.ID
-	s.mu.Unlock()
-	return tree.Frame.ID, nil
-}
-
-func (s *Session) ensureWorld() error {
-	s.mu.Lock()
-	world := s.world
-	s.mu.Unlock()
-	if world != 0 {
-		if _, err := s.eval("__nimonstrate.version"); err == nil {
-			return nil
-		}
-	}
-	frame, err := s.mainFrame()
-	if err != nil {
-		return err
-	}
-	executor := cdp.WithExecutor(s.ctx, chromedp.FromContext(s.ctx).Target)
-	id, err := page.CreateIsolatedWorld(frame).WithWorldName(worldName).WithGrantUniveralAccess(true).Do(executor)
-	if err != nil {
-		return &cli.Error{Code: cli.ExitFailure, Message: "could not create the overlay world", Cause: err}
-	}
-	s.mu.Lock()
-	s.world = id
-	s.mu.Unlock()
-	if _, err := s.eval(overlayBootstrap()); err != nil {
-		return &cli.Error{Code: cli.ExitFailure, Message: "could not inject the overlay", Cause: err}
-	}
-	return nil
-}
-
-func (s *Session) eval(expression string) (json.RawMessage, error) {
-	s.mu.Lock()
-	world := s.world
-	s.mu.Unlock()
-	if world == 0 {
-		return nil, cli.Refused("the overlay world is not ready", "")
-	}
-	executor := cdp.WithExecutor(s.ctx, chromedp.FromContext(s.ctx).Target)
-	result, exception, err := runtime.Evaluate(expression).WithContextID(world).WithReturnByValue(true).WithAwaitPromise(true).Do(executor)
-	if err != nil {
-		return nil, err
-	}
-	if exception != nil {
-		text := exception.Text
-		if exception.Exception != nil && exception.Exception.Description != "" {
-			text = exception.Exception.Description
-		}
-		return nil, &cli.Error{Code: cli.ExitFailure, Message: "overlay: " + text}
-	}
-	if result == nil {
-		return nil, nil
-	}
-	return json.RawMessage(result.Value), nil
-}
-
 func (s *Session) overlay(method string, args ...any) (json.RawMessage, error) {
 	if err := s.ensureWorld(); err != nil {
 		return nil, err
@@ -415,61 +319,6 @@ func (s *Session) overlayInto(result any, method string, args ...any) error {
 		return nil
 	}
 	return json.Unmarshal(raw, result)
-}
-
-func (s *Session) pageInfo() (string, string) {
-	var url, title string
-	_ = chromedp.Run(s.ctx, chromedp.Location(&url), chromedp.Title(&title))
-	return url, title
-}
-
-func (s *Session) close(withBrowser bool) {
-	if s.recorder != nil {
-		_ = s.recordStop()
-	}
-	if !s.ownTab {
-		_, _ = s.overlay("show", false)
-		s.cancel()
-		return
-	}
-	if !withBrowser {
-		switch {
-		case s.context != "":
-			_ = target.DisposeBrowserContext(s.context).Do(s.browserExecutor())
-		case s.closeTab:
-			_ = chromedp.Run(s.ctx, page.Close())
-		default:
-			_ = chromedp.Run(s.ctx, emulation.ClearDeviceMetricsOverride())
-			_, _ = s.overlay("show", false)
-		}
-		s.cancel()
-		return
-	}
-	_ = browser.Close().Do(s.browserExecutor())
-	s.cancel()
-	pid := s.browserPID
-	if s.launch != nil && s.launch.cmd != nil && s.launch.cmd.Process != nil {
-		pid = s.launch.cmd.Process.Pid
-	}
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) && alive(pid) {
-		time.Sleep(100 * time.Millisecond)
-	}
-	if alive(pid) {
-		killTree(pid)
-	}
-}
-
-func (s *Session) gone() bool {
-	select {
-	case <-s.ctx.Done():
-		return true
-	default:
-	}
-	if s.launch == nil {
-		return s.browserPID != 0 && !alive(s.browserPID)
-	}
-	return s.launch.cmd == nil || s.launch.cmd.ProcessState != nil
 }
 
 func browserConnection(ctx context.Context, wsURL string) (context.Context, context.CancelFunc, error) {
@@ -546,4 +395,123 @@ func dropTab(wsURL string, tab string, created cdp.BrowserContextID) {
 		return
 	}
 	_ = target.CloseTarget(target.ID(tab)).Do(executor)
+}
+
+var errNoHistory = errors.New("no page that way")
+
+func (s *Session) prepare(sized bool) error {
+	return s.driver.prepare(sized)
+}
+
+func (s *Session) ensureWorld() error {
+	return s.driver.ensureWorld()
+}
+
+func (s *Session) eval(expression string) (json.RawMessage, error) {
+	return s.driver.eval(expression)
+}
+
+func (s *Session) pageEval(expression string, result any) error {
+	raw, exception, err := s.driver.evaluate(expression)
+	if err != nil {
+		return err
+	}
+	if exception != "" {
+		return &cli.Error{Code: cli.ExitFailure, Message: "the expression threw: " + exception}
+	}
+	if result == nil || len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	return json.Unmarshal(raw, result)
+}
+
+func (s *Session) pageInfo() (string, string) {
+	return s.driver.pageInfo()
+}
+
+func (s *Session) close(withBrowser bool) {
+	if s.recorder != nil {
+		_ = s.recordStop()
+	}
+	if !s.ownTab || (!withBrowser && s.context == "" && !s.closeTab) {
+		_, _ = s.overlay("show", false)
+	}
+	s.driver.close(withBrowser)
+	s.cancel()
+	if !withBrowser || !s.ownTab {
+		return
+	}
+	pid := s.browserPID
+	if s.launch != nil && s.launch.cmd != nil && s.launch.cmd.Process != nil {
+		pid = s.launch.cmd.Process.Pid
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) && alive(pid) {
+		time.Sleep(100 * time.Millisecond)
+	}
+	if alive(pid) {
+		killTree(pid)
+	}
+}
+
+func (s *Session) gone() bool {
+	if s.driver.gone() {
+		return true
+	}
+	if s.launch == nil {
+		return s.browserPID != 0 && !alive(s.browserPID)
+	}
+	return s.launch.cmd == nil || s.launch.cmd.ProcessState != nil
+}
+
+func startSession(options serveOptions, launched *launch, browserName string, browserPID int, ownTab bool) *Session {
+	session := &Session{
+		name:       options.Session,
+		browser:    browserName,
+		browserPID: browserPID,
+		launch:     launched,
+		width:      options.Width,
+		height:     options.Height,
+		scale:      options.Scale,
+		headless:   options.Headless,
+		ownTab:     ownTab,
+		mode:       modeWrite,
+		speed:      settingFloat("NIMON_CURSOR_SPEED", 1),
+		typing:     settingDuration("NIMON_TYPING_DELAY", 40*time.Millisecond),
+		settleBy:   settingDuration("NIMON_SETTLE", 4*time.Second),
+		hold:       settingDuration("NIMON_RECORD_HOLD", 400*time.Millisecond),
+		loaded:     make(chan struct{}, 1),
+	}
+	session.applyPace(options.Pace == paceHuman)
+	return session
+}
+
+func newGeckoSession(parent context.Context, options serveOptions, launched *launch, wsURL string, browserName string, browserPID int) (*Session, error) {
+	ownTab := options.Target == ""
+	session := startSession(options, launched, browserName, browserPID, ownTab)
+	driven, err := newGecko(parent, session, wsURL, options)
+	if err != nil {
+		return nil, err
+	}
+	session.driver = driven
+	session.cancel = driven.b.close
+	session.context = cdp.BrowserContextID(driven.user)
+	if launched == nil && !ownTab {
+		var metrics []float64
+		if err := session.pageEval("[innerWidth, innerHeight, devicePixelRatio]", &metrics); err == nil && len(metrics) == 3 {
+			session.width, session.height, session.scale = int(metrics[0]), int(metrics[1]), metrics[2]
+		}
+	}
+	if err := session.prepare(launched != nil || ownTab); err != nil {
+		session.close(false)
+		return nil, err
+	}
+	return session, nil
+}
+
+func (s *Session) shared() bool {
+	if driven, ok := s.driver.(*gecko); ok {
+		return driven.b.dependents() > 0
+	}
+	return false
 }

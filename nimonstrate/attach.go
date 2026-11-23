@@ -48,22 +48,44 @@ type browserKind struct {
 	App     string
 	Bins    []string
 	DataDir map[string]string
+	BiDi    bool
 }
 
 var browserKinds = []browserKind{
+	{Name: "Brave Beta", Markers: []string{"Brave Browser Beta", "brave-browser-beta"}, App: "Brave Browser Beta", Bins: []string{"brave-browser-beta"}, DataDir: map[string]string{"darwin": "Library/Application Support/BraveSoftware/Brave-Browser-Beta", "linux": ".config/BraveSoftware/Brave-Browser-Beta"}},
+	{Name: "Brave Nightly", Markers: []string{"Brave Browser Nightly", "brave-browser-nightly"}, App: "Brave Browser Nightly", Bins: []string{"brave-browser-nightly"}, DataDir: map[string]string{"darwin": "Library/Application Support/BraveSoftware/Brave-Browser-Nightly", "linux": ".config/BraveSoftware/Brave-Browser-Nightly"}},
 	{Name: "Brave", Markers: []string{"Brave Browser", "brave-browser", "/brave"}, App: "Brave Browser", Bins: []string{"brave-browser", "brave"}, DataDir: map[string]string{"darwin": "Library/Application Support/BraveSoftware/Brave-Browser", "linux": ".config/BraveSoftware/Brave-Browser"}},
+	{Name: "Chrome Beta", Markers: []string{"Google Chrome Beta", "google-chrome-beta"}, App: "Google Chrome Beta", Bins: []string{"google-chrome-beta"}, DataDir: map[string]string{"darwin": "Library/Application Support/Google/Chrome Beta", "linux": ".config/google-chrome-beta"}},
+	{Name: "Chrome Dev", Markers: []string{"Google Chrome Dev", "google-chrome-unstable"}, App: "Google Chrome Dev", Bins: []string{"google-chrome-unstable"}, DataDir: map[string]string{"darwin": "Library/Application Support/Google/Chrome Dev", "linux": ".config/google-chrome-unstable"}},
+	{Name: "Chrome Canary", Markers: []string{"Google Chrome Canary"}, App: "Google Chrome Canary", DataDir: map[string]string{"darwin": "Library/Application Support/Google/Chrome Canary"}},
 	{Name: "Chrome", Markers: []string{"Google Chrome", "google-chrome", "/chrome"}, App: "Google Chrome", Bins: []string{"google-chrome", "google-chrome-stable"}, DataDir: map[string]string{"darwin": "Library/Application Support/Google/Chrome", "linux": ".config/google-chrome"}},
+	{Name: "Thorium", Markers: []string{"Thorium.app/Contents/MacOS/", "thorium-browser", "/thorium"}, App: "Thorium", Bins: []string{"thorium-browser"}, DataDir: map[string]string{"darwin": "Library/Application Support/Thorium", "linux": ".config/thorium"}},
 	{Name: "Chromium", Markers: []string{"Chromium", "chromium"}, App: "Chromium", Bins: []string{"chromium", "chromium-browser"}, DataDir: map[string]string{"darwin": "Library/Application Support/Chromium", "linux": ".config/chromium"}},
+	{Name: "Edge Beta", Markers: []string{"Microsoft Edge Beta", "microsoft-edge-beta", "msedge-beta"}, App: "Microsoft Edge Beta", Bins: []string{"microsoft-edge-beta"}, DataDir: map[string]string{"darwin": "Library/Application Support/Microsoft Edge Beta", "linux": ".config/microsoft-edge-beta"}},
+	{Name: "Edge Dev", Markers: []string{"Microsoft Edge Dev", "microsoft-edge-dev", "msedge-dev"}, App: "Microsoft Edge Dev", Bins: []string{"microsoft-edge-dev"}, DataDir: map[string]string{"darwin": "Library/Application Support/Microsoft Edge Dev", "linux": ".config/microsoft-edge-dev"}},
+	{Name: "Edge Canary", Markers: []string{"Microsoft Edge Canary"}, App: "Microsoft Edge Canary", DataDir: map[string]string{"darwin": "Library/Application Support/Microsoft Edge Canary"}},
 	{Name: "Edge", Markers: []string{"Microsoft Edge", "msedge"}, App: "Microsoft Edge", Bins: []string{"microsoft-edge"}, DataDir: map[string]string{"darwin": "Library/Application Support/Microsoft Edge", "linux": ".config/microsoft-edge"}},
 	{Name: "Arc", Markers: []string{"Arc.app/Contents/MacOS/Arc", "/Arc.app"}, App: "Arc", DataDir: map[string]string{"darwin": "Library/Application Support/Arc/User Data"}},
+	{Name: "Dia", Markers: []string{"Dia.app/Contents/MacOS/Dia"}, App: "Dia", DataDir: map[string]string{"darwin": "Library/Application Support/Dia/User Data"}},
 	{Name: "Vivaldi", Markers: []string{"Vivaldi"}, App: "Vivaldi", Bins: []string{"vivaldi"}, DataDir: map[string]string{"darwin": "Library/Application Support/Vivaldi", "linux": ".config/vivaldi"}},
+	{Name: "Opera GX", Markers: []string{"Opera GX.app/Contents/MacOS/"}, App: "Opera GX", DataDir: map[string]string{"darwin": "Library/Application Support/com.operasoftware.OperaGX"}},
+	{Name: "Opera", Markers: []string{"Opera.app/Contents/MacOS/", "/opera"}, App: "Opera", Bins: []string{"opera"}, DataDir: map[string]string{"darwin": "Library/Application Support/com.operasoftware.Opera", "linux": ".config/opera"}},
+	{Name: "Comet", Markers: []string{"Comet.app/Contents/MacOS/"}, App: "Comet", DataDir: map[string]string{"darwin": "Library/Application Support/Comet"}},
+	{Name: "Helium", Markers: []string{"Helium.app/Contents/MacOS/"}, App: "Helium", DataDir: map[string]string{"darwin": "Library/Application Support/net.imput.helium"}},
+	{Name: "Yandex", Markers: []string{"Yandex.app/Contents/MacOS/", "yandex-browser", "yandex_browser"}, App: "Yandex", Bins: []string{"yandex-browser"}, DataDir: map[string]string{"darwin": "Library/Application Support/Yandex/YandexBrowser", "linux": ".config/yandex-browser"}},
 	{Name: "Safari", Markers: []string{"Safari.app/Contents/MacOS/Safari"}, App: "Safari"},
-	{Name: "Firefox", Markers: []string{"Firefox"}, App: "Firefox"},
+	{Name: "Zen", Markers: []string{"Zen.app/Contents/MacOS/", "zen-browser"}, App: "Zen", Bins: []string{"zen-browser", "zen"}, DataDir: map[string]string{"darwin": "Library/Application Support/zen", "linux": ".zen"}, BiDi: true},
+	{Name: "LibreWolf", Markers: []string{"LibreWolf.app/Contents/MacOS/", "/librewolf"}, App: "LibreWolf", Bins: []string{"librewolf"}, DataDir: map[string]string{"darwin": "Library/Application Support/librewolf", "linux": ".librewolf"}, BiDi: true},
+	{Name: "Waterfox", Markers: []string{"Waterfox.app/Contents/MacOS/", "/waterfox"}, App: "Waterfox", Bins: []string{"waterfox"}, DataDir: map[string]string{"darwin": "Library/Application Support/Waterfox", "linux": ".waterfox"}, BiDi: true},
+	{Name: "Floorp", Markers: []string{"Floorp.app/Contents/MacOS/", "/floorp"}, App: "Floorp", Bins: []string{"floorp"}, DataDir: map[string]string{"darwin": "Library/Application Support/Floorp", "linux": ".floorp"}, BiDi: true},
+	{Name: "Firefox Developer Edition", Markers: []string{"Firefox Developer Edition.app/Contents/MacOS/", "firefox-developer-edition", "firefox-devedition"}, App: "Firefox Developer Edition", Bins: []string{"firefox-developer-edition", "firefox-devedition"}, DataDir: map[string]string{"darwin": "Library/Application Support/Firefox", "linux": ".mozilla/firefox"}, BiDi: true},
+	{Name: "Firefox Nightly", Markers: []string{"Firefox Nightly.app/Contents/MacOS/", "firefox-nightly"}, App: "Firefox Nightly", Bins: []string{"firefox-nightly"}, DataDir: map[string]string{"darwin": "Library/Application Support/Firefox", "linux": ".mozilla/firefox"}, BiDi: true},
+	{Name: "Firefox", Markers: []string{"Firefox.app/Contents/MacOS/", "/firefox"}, App: "Firefox", Bins: []string{"firefox"}, DataDir: map[string]string{"darwin": "Library/Application Support/Firefox", "linux": ".mozilla/firefox"}, BiDi: true},
 }
 
 var (
-	portPattern    = regexp.MustCompile(`--remote-debugging-port=(\d+)`)
-	dataDirPattern = regexp.MustCompile(`--user-data-dir=("[^"]+"|\S+)`)
+	portPattern    = regexp.MustCompile(`--remote-debugging-port[= ](\d+)`)
+	dataDirPattern = regexp.MustCompile(`--(?:user-data-dir|profile)[= ]("[^"]+"|\S+)`)
 )
 
 func kindOf(command string) *browserKind {
@@ -86,7 +108,7 @@ func browserProcesses() ([]browserProcess, error) {
 	var out []browserProcess
 	for _, line := range strings.Split(string(raw), "\n") {
 		line = strings.TrimSpace(line)
-		if line == "" || strings.Contains(line, "--type=") || strings.Contains(line, "crashpad") || strings.Contains(line, "Helper") {
+		if line == "" || strings.Contains(line, "--type=") || strings.Contains(line, "crashpad") || strings.Contains(line, "Helper") || strings.Contains(line, "-contentproc") || strings.Contains(line, "plugin-container") {
 			continue
 		}
 		pidText, command, found := strings.Cut(line, " ")
@@ -111,9 +133,10 @@ func browserProcesses() ([]browserProcess, error) {
 		} else if dir, ok := kind.DataDir[runtime.GOOS]; ok {
 			process.DataDir = filepath.Join(home, dir)
 		}
-		if process.Port == 0 && process.DataDir != "" {
-			if raw, err := os.ReadFile(filepath.Join(process.DataDir, "DevToolsActivePort")); err == nil {
-				lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+		if kind.BiDi {
+			process.Port = bidiPort(process, strings.Contains(command, "--profile"))
+		} else if process.Port == 0 && process.DataDir != "" {
+			if lines, found := devToolsPortIn(process.DataDir); found {
 				if port, err := strconv.Atoi(strings.TrimSpace(lines[0])); err == nil && portOpen(port) {
 					process.Port = port
 				}
@@ -199,7 +222,7 @@ func tabIn(processes []browserProcess, wanted string) *attachment {
 		if process.Port == 0 {
 			continue
 		}
-		tabs, ws, err := debuggerTabs(process.Port)
+		tabs, ws, err := processTabs(process)
 		if err != nil {
 			continue
 		}
@@ -218,7 +241,10 @@ func tabIn(processes []browserProcess, wanted string) *attachment {
 }
 
 func tabsByScript(kind browserKind) []string {
-	if runtime.GOOS != "darwin" || kind.App == "" || kind.Name == "Firefox" {
+	if kind.Name == "Zen" {
+		return slybTabs()
+	}
+	if runtime.GOOS != "darwin" || kind.App == "" || kind.BiDi {
 		return nil
 	}
 	script := `tell application "System Events" to set isOpen to (name of processes) contains "` + kind.App + `"
@@ -258,9 +284,9 @@ func holdersByScript(wanted string) []holder {
 			if urlMatches(wanted, tabURL) == 0 {
 				continue
 			}
-			drive := "relaunch with a DevTools port: nimon attach " + strconv.Quote(wanted) + " --relaunch"
-			if kind.Name == "Safari" || kind.Name == "Firefox" {
-				drive = kind.Name + " speaks no DevTools protocol; open the url in a Chromium browser"
+			drive := "relaunch with a remote port: nimon attach " + strconv.Quote(wanted) + " --relaunch"
+			if kind.Name == "Safari" {
+				drive = kind.Name + " speaks no remote protocol; open the url in another browser"
 			}
 			out = append(out, holder{Browser: kind.Name, URL: tabURL, Drive: drive})
 		}
@@ -296,7 +322,12 @@ func relaunch(ctx context.Context, name string, processes []browserProcess, want
 	if alive(target.PID) {
 		return nil, cli.Refused(name+" did not quit; close it yourself, then run nimon attach again", "")
 	}
-	_ = os.Remove(filepath.Join(target.DataDir, "DevToolsActivePort"))
+	if kind.BiDi {
+		return relaunchBiDi(ctx, name, *target, wanted)
+	}
+	for _, stale := range devToolsPortFiles(target.DataDir) {
+		_ = os.Remove(stale)
+	}
 	cmd := exec.Command(target.Path, "--remote-debugging-port=0", "--user-data-dir="+target.DataDir, "--restore-last-session", wanted)
 	cmd.SysProcAttr = detachAttr()
 	if err := cmd.Start(); err != nil {
@@ -324,12 +355,13 @@ var attachCmd = &cobra.Command{
 	Short: "Find the running browser that has this url open and drive that tab, whatever browser it is",
 	Long: `Find the running browser that has this url open and drive that tab in place, without launching anything.
 
-Every running browser process is read. A Chromium browser that exposes a DevTools port, because it
-was started with --remote-debugging-port or by nimon open, is asked for its tabs and the one showing
-the url, most recently active first, becomes the session. A browser without a port is found through
-its tabs on macOS and named; --relaunch quits it and starts it again with a port on the same profile,
-which keeps its tabs through session restore. Safari and Firefox speak no DevTools protocol and are
-named as holding the url, nothing more.`,
+Every running browser process is read. A browser that exposes a remote port, because it was started
+with --remote-debugging-port or by nimon open, is asked for its tabs and the one showing the url, most
+recently active first, becomes the session: a Chromium based browser over the DevTools protocol, Zen,
+Firefox and the browsers built on it over WebDriver BiDi. A browser without a port is found through its tabs on macOS, Zen through
+slyb, and named; --relaunch quits it and starts it again with a port on the same profile, which keeps
+its tabs through session restore. Safari speaks no remote protocol and is named as holding the url,
+nothing more.`,
 	GroupID: groupBrowser,
 	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -344,7 +376,7 @@ named as holding the url, nothing more.`,
 		}
 		if found == nil {
 			holders := holdersByScript(wanted)
-			if attachRelaunch && len(holders) > 0 && holders[0].Browser != "Safari" && holders[0].Browser != "Firefox" {
+			if attachRelaunch && len(holders) > 0 && holders[0].Browser != "Safari" {
 				found, err = relaunch(cmd.Context(), holders[0].Browser, processes, wanted)
 				if err != nil {
 					return err
@@ -353,7 +385,7 @@ named as holding the url, nothing more.`,
 				if err := printValue(cmd.OutOrStdout(), holders); err != nil {
 					return err
 				}
-				return cli.Refused("the url is open but not reachable over the DevTools protocol, see the drive column", "")
+				return cli.Refused("the url is open in a browser started without a remote port, see the drive column", "")
 			} else {
 				var names []string
 				for _, process := range processes {
@@ -379,7 +411,7 @@ named as holding the url, nothing more.`,
 var browsersCmd = &cobra.Command{
 	Use:         "browsers",
 	Annotations: map[string]string{"mcp": "read"},
-	Short:       "Every running browser, its pid, DevTools port and profile folder; remembered in ~/" + projectDirName + "/" + browserCacheName + " so attach finds it faster",
+	Short:       "Every running browser, its pid, remote port and profile folder; remembered in ~/" + projectDirName + "/" + browserCacheName + " so attach finds it faster",
 	GroupID:     groupBrowser,
 	Args:        cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -393,6 +425,98 @@ var browsersCmd = &cobra.Command{
 }
 
 func init() {
-	attachCmd.Flags().BoolVar(&attachRelaunch, "relaunch", false, "quit a browser that has the url but no DevTools port and start it again with one")
+	attachCmd.Flags().BoolVar(&attachRelaunch, "relaunch", false, "quit a browser that has the url but no remote port and start it again with one")
 	rootCmd.AddCommand(attachCmd, browsersCmd)
+}
+
+func bidiOpen(port int) bool {
+	client := &http.Client{Timeout: 500 * time.Millisecond}
+	response, err := client.Get("http://127.0.0.1:" + strconv.Itoa(port) + "/")
+	if err != nil {
+		return false
+	}
+	defer response.Body.Close()
+	return strings.Contains(response.Header.Get("Server"), "httpd.js")
+}
+
+func bidiPort(process browserProcess, ownProfile bool) int {
+	if process.Port != 0 && bidiOpen(process.Port) {
+		return process.Port
+	}
+	dirs := []string{process.DataDir}
+	if !ownProfile {
+		dirs, _ = filepath.Glob(filepath.Join(process.DataDir, "Profiles", "*"))
+	}
+	for _, dir := range dirs {
+		if server, found := bidiServerIn(dir); found && bidiOpen(server.Port) {
+			return server.Port
+		}
+	}
+	return 0
+}
+
+func bidiTabs(port int) ([]browserTab, string, error) {
+	connection, err := dialBidi(context.Background(), bidiURL(port))
+	if err != nil {
+		return nil, "", err
+	}
+	defer connection.close()
+	var tree geckoTree
+	depth := 0
+	if err := connection.send("browsingContext.getTree", geckoTreeParams{MaxDepth: &depth}, &tree); err != nil {
+		return nil, "", err
+	}
+	tabs := make([]browserTab, 0, len(tree.Contexts))
+	for _, page := range tree.Contexts {
+		tabs = append(tabs, browserTab{ID: page.Context, Type: "page", URL: page.URL})
+	}
+	return tabs, bidiURL(port), nil
+}
+
+func processTabs(process browserProcess) ([]browserTab, string, error) {
+	if kind := kindNamed(process.Name); kind != nil && kind.BiDi {
+		return bidiTabs(process.Port)
+	}
+	return debuggerTabs(process.Port)
+}
+
+type slybTab struct {
+	URL string `json:"url"`
+}
+
+func slybTabs() []string {
+	raw, err := exec.Command("slyb", "tab", "get", "--json").Output()
+	if err != nil {
+		return nil
+	}
+	var tabs []slybTab
+	if json.Unmarshal(raw, &tabs) != nil {
+		return nil
+	}
+	urls := make([]string, 0, len(tabs))
+	for _, one := range tabs {
+		urls = append(urls, one.URL)
+	}
+	return urls
+}
+
+func relaunchBiDi(ctx context.Context, name string, target browserProcess, wanted string) (*attachment, error) {
+	cmd := exec.Command(target.Path, "--remote-debugging-port", "0", wanted)
+	cmd.SysProcAttr = detachAttr()
+	if err := cmd.Start(); err != nil {
+		return nil, &cli.Error{Code: cli.ExitFailure, Message: "could not relaunch " + name, Cause: err}
+	}
+	go func() { _ = cmd.Wait() }()
+	deadline := time.Now().Add(45 * time.Second)
+	for time.Now().Before(deadline) {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		found, _, err := findTab(wanted)
+		if err == nil && found != nil {
+			return found, nil
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	return nil, cli.Refused(name+" is back but no tab shows "+wanted+" over its remote port yet; run nimon attach again", "")
 }

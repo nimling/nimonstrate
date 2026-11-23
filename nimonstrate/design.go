@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chromedp/cdproto/page"
 	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
 )
@@ -55,8 +54,7 @@ func (s *Session) shotClip(b box, file string) error {
 	if b.W < 1 || b.H < 1 {
 		return cli.Refused("the element has no size to capture", "")
 	}
-	clip := &page.Viewport{X: b.X, Y: b.Y, Width: b.W, Height: b.H, Scale: 1}
-	raw, err := page.CaptureScreenshot().WithFormat(page.CaptureScreenshotFormatPng).WithClip(clip).Do(s.executor())
+	raw, err := s.driver.capture(&b, false)
 	if err != nil {
 		return err
 	}

@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chromedp/cdproto/runtime"
 	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
 )
@@ -123,12 +122,7 @@ type codegenEvent struct {
 }
 
 func (s *Session) setCodegen(on bool) error {
-	executor := s.executor()
-	if on {
-		if err := runtime.AddBinding(codegenBinding).WithExecutionContextName(worldName).Do(executor); err != nil {
-			return err
-		}
-	} else if err := runtime.RemoveBinding(codegenBinding).Do(executor); err != nil {
+	if err := s.driver.binding(codegenBinding, on); err != nil {
 		return err
 	}
 	s.mu.Lock()

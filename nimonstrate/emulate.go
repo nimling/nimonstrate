@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 
 	"github.com/chromedp/cdproto/emulation"
-	"github.com/chromedp/chromedp"
 	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
 )
@@ -71,7 +70,7 @@ func init() {
 				return nil, err
 			}
 		}
-		if err := chromedp.Run(s.ctx, emulation.SetEmulatedMedia().WithFeatures(features)); err != nil {
+		if err := s.driver.media(features); err != nil {
 			return nil, &cli.Error{Code: cli.ExitFailure, Message: "could not emulate the media features", Cause: err}
 		}
 		shown := map[string]string{}

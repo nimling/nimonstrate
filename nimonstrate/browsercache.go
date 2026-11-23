@@ -86,9 +86,9 @@ func cachedProcesses() []browserProcess {
 		process := browserProcess{Name: entry.Name, PID: entry.PID, Path: entry.Path, DataDir: entry.DataDir}
 		if entry.Port != 0 && portOpen(entry.Port) {
 			process.Port = entry.Port
-		} else if raw, err := os.ReadFile(filepath.Join(entry.DataDir, "DevToolsActivePort")); err == nil {
+		} else if lines, found := devToolsPortIn(entry.DataDir); found {
 			var port int
-			if _, scanErr := fmt.Sscan(string(raw), &port); scanErr == nil && portOpen(port) {
+			if _, scanErr := fmt.Sscan(lines[0], &port); scanErr == nil && portOpen(port) {
 				process.Port = port
 			}
 		}

@@ -17,7 +17,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/chromedp/cdproto/input"
-	"github.com/chromedp/chromedp"
 )
 
 const tabBarScript = `(() => {
@@ -63,7 +62,7 @@ func (s *Session) discoverRoutes() ([]routeFound, error) {
 		return nil, err
 	}
 	var buttons []tabButton
-	if err := chromedp.Run(s.ctx, chromedp.Evaluate(tabBarScript, &buttons)); err != nil {
+	if err := s.pageEval(tabBarScript, &buttons); err != nil {
 		return nil, err
 	}
 	var found []routeFound
@@ -87,7 +86,7 @@ func (s *Session) discoverRoutes() ([]routeFound, error) {
 			found = append(found, routeFound{Button: button.Name, URL: now})
 		}
 		if now != start {
-			if err := chromedp.Run(s.ctx, chromedp.Navigate(start)); err != nil {
+			if err := s.driver.navigate(start); err != nil {
 				return found, err
 			}
 			s.settle(300 * time.Millisecond)
@@ -153,7 +152,7 @@ var routesCmd = &cobra.Command{
 func init() {
 	ops["tabs"] = func(s *Session, payload json.RawMessage) (any, error) {
 		var buttons []tabButton
-		err := chromedp.Run(s.ctx, chromedp.Evaluate(tabBarScript, &buttons))
+		err := s.pageEval(tabBarScript, &buttons)
 		return buttons, err
 	}
 	rootCmd.AddCommand(routesCmd)

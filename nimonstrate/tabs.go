@@ -7,8 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chromedp/cdproto/target"
-	"github.com/chromedp/chromedp"
 	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
 )
@@ -27,35 +25,11 @@ type tab struct {
 }
 
 func (s *Session) tabs() ([]tab, error) {
-	infos, err := target.GetTargets().Do(s.browserExecutor())
+	list, err := s.driver.tabs()
 	if err != nil {
 		return nil, &cli.Error{Code: cli.ExitFailure, Message: "could not read the tabs", Cause: err}
 	}
-	current := chromedp.FromContext(s.ctx).Target.TargetID
-	s.mu.Lock()
-	if s.owned == nil {
-		s.owned = map[target.ID]bool{}
-	}
-	s.owned[current] = true
-	for grown := true; grown; {
-		grown = false
-		for _, info := range infos {
-			if info.Type == "page" && !s.owned[info.TargetID] && s.owned[info.OpenerID] {
-				s.owned[info.TargetID] = true
-				grown = true
-			}
-		}
-	}
-	owned := s.owned
-	s.mu.Unlock()
-	out := []tab{}
-	for _, info := range infos {
-		if info.Type != "page" || !owned[info.TargetID] {
-			continue
-		}
-		out = append(out, tab{Index: len(out) + 1, ID: string(info.TargetID), URL: info.URL, Title: info.Title, Current: info.TargetID == current})
-	}
-	return out, nil
+	return list, nil
 }
 
 func pickTab(tabs []tab, wanted string) (tab, error) {
@@ -79,20 +53,7 @@ func pickTab(tabs []tab, wanted string) (tab, error) {
 }
 
 func (s *Session) useTab(chosen tab) error {
-	next, _ := chromedp.NewContext(s.ctx, chromedp.WithTargetID(target.ID(chosen.ID)))
-	if err := chromedp.Run(next); err != nil {
-		return &cli.Error{Code: cli.ExitFailure, Message: "could not attach to the tab", Cause: err}
-	}
-	s.mu.Lock()
-	s.ctx = next
-	s.world = 0
-	s.frame = ""
-	s.mu.Unlock()
-	s.listen()
-	if err := target.ActivateTarget(target.ID(chosen.ID)).Do(s.browserExecutor()); err != nil {
-		return &cli.Error{Code: cli.ExitFailure, Message: "could not bring the tab forward", Cause: err}
-	}
-	return s.prepare(false)
+	return s.driver.useTab(chosen.ID)
 }
 
 var (
@@ -144,7 +105,7 @@ func init() {
 			if chosen.Current {
 				return nil, cli.Refused("that is the tab the session drives, use another first or nimon close", "")
 			}
-			if err := target.CloseTarget(target.ID(chosen.ID)).Do(s.browserExecutor()); err != nil {
+			if err := s.driver.closeTab(chosen.ID); err != nil {
 				return nil, &cli.Error{Code: cli.ExitFailure, Message: "could not close the tab", Cause: err}
 			}
 			for wait := 0; wait < 20; wait++ {

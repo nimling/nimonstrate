@@ -11,7 +11,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/chromedp/chromedp"
 	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
 )
@@ -139,7 +138,7 @@ func serveSession(ctx context.Context, options serveOptions) error {
 		Shared:     options.Shared,
 		Attached:   options.Attach != "" && options.Shared == "",
 		Headless:   options.Headless,
-		Tab:        string(chromedp.FromContext(session.ctx).Target.TargetID),
+		Tab:        session.driver.tab(),
 		Width:      options.Width,
 		Height:     options.Height,
 		Scale:      options.Scale,
@@ -168,7 +167,7 @@ func serveSession(ctx context.Context, options serveOptions) error {
 				return nil
 			}
 			quiet := server.idle()
-			if idle > 0 && quiet > idle && dependents(readRegistry(), options.Session) == 0 {
+			if idle > 0 && quiet > idle && dependents(readRegistry(), options.Session) == 0 && !session.shared() {
 				return nil
 			}
 			if used := time.Now().Add(-quiet); used.Sub(entry.LastUse) > time.Second {
@@ -262,7 +261,7 @@ func opStatus(s *Session, payload json.RawMessage) (any, error) {
 	defer s.mu.Unlock()
 	reply := statusReply{
 		Session:  s.name,
-		Tab:      string(chromedp.FromContext(s.ctx).Target.TargetID),
+		Tab:      s.driver.tab(),
 		Browser:  s.browser,
 		Attached: s.launch == nil,
 		Mode:     s.mode,

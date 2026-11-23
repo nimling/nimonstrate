@@ -7,8 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chromedp/cdproto/cdp"
-	"github.com/chromedp/cdproto/dom"
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
@@ -37,75 +35,36 @@ func exceptionText(exception *runtime.ExceptionDetails) string {
 	return exception.Text
 }
 
-func (s *Session) elementObject(target string, timeout string) (runtime.RemoteObjectID, cdp.BackendNodeID, error) {
+func (s *Session) elementObject(target string, timeout string) (handle, error) {
 	limit, err := patience(timeout)
 	if err != nil {
-		return "", 0, err
+		return handle{}, err
 	}
 	if err := s.ensureWorld(); err != nil {
-		return "", 0, err
+		return handle{}, err
 	}
-	raw, err := json.Marshal(target)
-	if err != nil {
-		return "", 0, err
-	}
-	executor := s.executor()
 	deadline := time.Now().Add(limit)
 	for {
-		s.mu.Lock()
-		world := s.world
-		s.mu.Unlock()
-		result, exception, err := runtime.Evaluate("__nimonstrate.element(" + string(raw) + ")").WithContextID(world).Do(executor)
+		found, ok, err := s.driver.element(target)
 		if err != nil {
-			return "", 0, err
+			return handle{}, err
 		}
-		if exception != nil {
-			return "", 0, &cli.Error{Code: cli.ExitFailure, Message: "overlay: " + exceptionText(exception)}
-		}
-		if result != nil && result.ObjectID != "" {
-			node, err := dom.DescribeNode().WithObjectID(result.ObjectID).Do(executor)
-			_ = runtime.ReleaseObject(result.ObjectID).Do(executor)
-			if err != nil {
-				return "", 0, err
-			}
-			main, err := dom.ResolveNode().WithBackendNodeID(node.BackendNodeID).Do(executor)
-			if err != nil {
-				return "", 0, err
-			}
-			return main.ObjectID, node.BackendNodeID, nil
+		if ok {
+			return found, nil
 		}
 		if time.Now().After(deadline) {
-			return "", 0, &cli.Error{Code: cli.ExitRefused, Message: "nothing on the page matches " + target + " after " + limit.String(), Hint: "Run nimon look to see what the page holds."}
+			return handle{}, &cli.Error{Code: cli.ExitRefused, Message: "nothing on the page matches " + target + " after " + limit.String(), Hint: "Run nimon look to see what the page holds."}
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
 }
 
-func (s *Session) release(object runtime.RemoteObjectID) {
-	_ = runtime.ReleaseObject(object).Do(s.executor())
+func (s *Session) release(object handle) {
+	s.driver.release(object)
 }
 
-func (s *Session) callOn(object runtime.RemoteObjectID, function string, args ...any) (json.RawMessage, error) {
-	params := runtime.CallFunctionOn(function).WithObjectID(object).WithReturnByValue(true).WithAwaitPromise(true)
-	var arguments []*runtime.CallArgument
-	for _, arg := range args {
-		raw, err := json.Marshal(arg)
-		if err != nil {
-			return nil, err
-		}
-		arguments = append(arguments, &runtime.CallArgument{Value: raw})
-	}
-	result, exception, err := params.WithArguments(arguments).Do(s.executor())
-	if err != nil {
-		return nil, err
-	}
-	if exception != nil {
-		return nil, &cli.Error{Code: cli.ExitFailure, Message: "the function threw: " + exceptionText(exception)}
-	}
-	if result == nil || len(result.Value) == 0 {
-		return json.RawMessage("null"), nil
-	}
-	return json.RawMessage(result.Value), nil
+func (s *Session) callOn(object handle, function string, args ...any) (json.RawMessage, error) {
+	return s.driver.callOn(object, function, args...)
 }
 
 func (s *Session) evaluate(request evalRequest) (json.RawMessage, error) {
@@ -113,24 +72,24 @@ func (s *Session) evaluate(request evalRequest) (json.RawMessage, error) {
 		return nil, err
 	}
 	if request.Target != "" {
-		object, _, err := s.elementObject(request.Target, request.Timeout)
+		object, err := s.elementObject(request.Target, request.Timeout)
 		if err != nil {
 			return nil, err
 		}
 		defer s.release(object)
 		return s.callOn(object, "function() { return ("+strings.TrimSpace(request.Expression)+")(this) }")
 	}
-	result, exception, err := runtime.Evaluate(callable(request.Expression)).WithReturnByValue(true).WithAwaitPromise(true).Do(s.executor())
+	result, exception, err := s.driver.evaluate(callable(request.Expression))
 	if err != nil {
 		return nil, err
 	}
-	if exception != nil {
-		return nil, &cli.Error{Code: cli.ExitFailure, Message: "the expression threw: " + exceptionText(exception)}
+	if exception != "" {
+		return nil, &cli.Error{Code: cli.ExitFailure, Message: "the expression threw: " + exception}
 	}
-	if result == nil || len(result.Value) == 0 {
+	if len(result) == 0 {
 		return json.RawMessage("null"), nil
 	}
-	return json.RawMessage(result.Value), nil
+	return result, nil
 }
 
 var evalOn string

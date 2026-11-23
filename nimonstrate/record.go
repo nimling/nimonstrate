@@ -11,7 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/chromedp/cdproto/page"
 	"github.com/nimling/nimbody/cli"
 )
 
@@ -120,13 +119,7 @@ func (s *Session) recordStart(name string) (recordReply, error) {
 	s.recorder = rec
 	s.mu.Unlock()
 
-	params := page.StartScreencast().
-		WithFormat(page.ScreencastFormatJpeg).
-		WithQuality(85).
-		WithMaxWidth(int64(float64(s.width) * s.scale)).
-		WithMaxHeight(int64(float64(s.height) * s.scale)).
-		WithEveryNthFrame(1)
-	if err := params.Do(s.executor()); err != nil {
+	if err := s.driver.screencast(true); err != nil {
 		s.mu.Lock()
 		s.recorder = nil
 		s.mu.Unlock()
@@ -136,17 +129,13 @@ func (s *Session) recordStart(name string) (recordReply, error) {
 	return recordReply{Name: name, Dir: dir}, nil
 }
 
-func (s *Session) onFrame(event *page.EventScreencastFrame) {
+func (s *Session) onFrame(data string, at time.Time, ack func()) {
 	s.mu.Lock()
 	rec := s.recorder
 	s.mu.Unlock()
 	if rec == nil {
-		go func() { _ = page.ScreencastFrameAck(event.SessionID).Do(s.executor()) }()
+		go ack()
 		return
-	}
-	at := time.Now()
-	if event.Metadata != nil && event.Metadata.Timestamp != nil {
-		at = event.Metadata.Timestamp.Time()
 	}
 	rec.mu.Lock()
 	rec.count++
@@ -162,11 +151,11 @@ func (s *Session) onFrame(event *page.EventScreencastFrame) {
 	rec.writes.Add(1)
 	go func() {
 		defer rec.writes.Done()
-		raw, err := base64.StdEncoding.DecodeString(event.Data)
+		raw, err := base64.StdEncoding.DecodeString(data)
 		if err == nil {
 			_ = os.WriteFile(filepath.Join(rec.dir, "frames", file), raw, 0o644)
 		}
-		_ = page.ScreencastFrameAck(event.SessionID).Do(s.executor())
+		ack()
 	}()
 }
 
@@ -216,7 +205,7 @@ func (s *Session) recordStop() error {
 	if rec == nil {
 		return cli.Refused("no recording is running", "")
 	}
-	_ = page.StopScreencast().Do(s.executor())
+	_ = s.driver.screencast(false)
 	s.mu.Lock()
 	restore := s.recordPace
 	s.recordPace = false
