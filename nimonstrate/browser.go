@@ -108,8 +108,13 @@ func launchExecutable(ctx context.Context, executable string, profile string, he
 		_ = os.RemoveAll(filepath.Join(dir, "User Data", "Default", restored))
 	}
 
+	cacheDir, err := diskCacheDir(dir)
+	if err != nil {
+		return nil, err
+	}
 	args := []string{
 		"--user-data-dir=" + dir,
+		"--disk-cache-dir=" + cacheDir,
 		"--remote-debugging-port=0",
 		"--no-first-run",
 		"--no-default-browser-check",
@@ -204,6 +209,22 @@ func bidiURL(port int) string {
 
 func launchBiDi(ctx context.Context, executable string, name string, dir string, headless bool, width int, height int) (*launch, error) {
 	_ = os.Remove(filepath.Join(dir, bidiPortFile))
+	cacheDir, err := diskCacheDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	prefsPath := filepath.Join(dir, "user.js")
+	prefs, _ := os.ReadFile(prefsPath)
+	var kept []string
+	for _, line := range strings.Split(string(prefs), "\n") {
+		if line != "" && !strings.Contains(line, "browser.cache.disk.parent_directory") {
+			kept = append(kept, line)
+		}
+	}
+	kept = append(kept, `user_pref("browser.cache.disk.parent_directory", `+strconv.Quote(cacheDir)+`);`)
+	if err := os.WriteFile(prefsPath, []byte(strings.Join(kept, "\n")+"\n"), 0o644); err != nil {
+		return nil, err
+	}
 	args := []string{
 		"--profile", dir,
 		"--no-remote",

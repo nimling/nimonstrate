@@ -90,7 +90,11 @@ func pickServices(names []string) ([]service, error) {
 
 func serviceRunDir() (string, error) {
 	dir := filepath.Join(workDir(), projectDirName, "run")
-	return dir, os.MkdirAll(dir, 0o755)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	markCache(dir)
+	return dir, nil
 }
 
 func servicePid(name string) int {

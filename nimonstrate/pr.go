@@ -298,6 +298,7 @@ func prepareChange(ref string) (string, error) {
 	if err := os.MkdirAll(filepath.Join(dir, "stories"), 0o755); err != nil {
 		return "", err
 	}
+	markCache(filepath.Join(workDir(), projectDirName, "pr"))
 	ensureIgnored(workDir(), projectDirName+"/pr/")
 
 	criteria := []string{}

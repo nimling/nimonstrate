@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -45,6 +46,21 @@ func runDir() (string, error) {
 		return "", err
 	}
 	return filepath.Join(dir, "run"), nil
+}
+
+func pruneRunLogs(dir string) {
+	days, err := strconv.Atoi(Setting("NIMON_HISTORY_DAYS"))
+	if err != nil || days <= 0 {
+		return
+	}
+	cutoff := time.Now().AddDate(0, 0, -days)
+	entries, _ := os.ReadDir(dir)
+	for _, entry := range entries {
+		info, err := entry.Info()
+		if err == nil && !entry.IsDir() && strings.HasSuffix(entry.Name(), ".log") && info.ModTime().Before(cutoff) {
+			_ = os.Remove(filepath.Join(dir, entry.Name()))
+		}
+	}
 }
 
 func socketPath(session string) (string, error) {

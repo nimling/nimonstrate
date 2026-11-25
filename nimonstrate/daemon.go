@@ -194,6 +194,8 @@ func spawnDaemon(ctx context.Context, options serveOptions) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
+	markCache(dir)
+	pruneRunLogs(dir)
 	logFile, err := os.OpenFile(filepath.Join(dir, options.Session+".log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return err

@@ -21,11 +21,11 @@ type knownBrowser struct {
 }
 
 func browserCachePath() (string, error) {
-	dir, err := settings.Home()
+	dir, err := os.UserCacheDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, browserCacheName), nil
+	return filepath.Join(dir, "nimon", browserCacheName), nil
 }
 
 func readBrowserCache() []knownBrowser {

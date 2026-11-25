@@ -91,7 +91,7 @@ Every command runs at the fast pace unless asked: the drawn cursor jumps, text l
 
 ## History
 
-Every command a session runs, through the cli or the mcp, by an agent or a person, is appended to `<store>/history/<date>/<session>.jsonl`: when, the session, the project, the command with its arguments, whether it passed, its exit code and how long it took. A value typed into a password field, or a field named like password, secret, token or pin, is stored as `<secret>`. Tooling, `history` itself and the batch `run` are left out, since `run` records each of its lines. `history list` shows the sessions newest first, `history show <id>` their steps, and `history export <id>` writes the passing steps that act or assert as a test: `--as nimon.md`, `--as test` for a Playwright style `.nimon.ts`, or `--as playwright` for a `.spec.ts`; skipped and unmapped steps are listed. `NIMON_HISTORY_DAYS`, 30 by default, is how long a project keeps it.
+Every command a session runs, through the cli or the mcp, by an agent or a person, is appended to `<store>/history/<date>/<session>.jsonl`: when, the session, the project, the command with its arguments, whether it passed, its exit code and how long it took. A value typed into a password field, or a field named like password, secret, token or pin, is stored as `<secret>`. Tooling, `history` itself and the batch `run` are left out, since `run` records each of its lines. `history list` shows the sessions newest first, `history show <id>` their steps, and `history export <id>` writes the passing steps that act or assert as a test: `--as nimon.md`, `--as test` for a Playwright style `.nimon.ts`, or `--as playwright` for a `.spec.ts`; skipped and unmapped steps are listed. `NIMON_HISTORY_DAYS`, 30 by default, is how long a project keeps it, and how long a daemon log in `~/.nimon/run/` is kept.
 
 ## Target grammar
 
@@ -151,7 +151,7 @@ Keys:
 | `NIMON_KEYS_SHOW` | `true` |
 | `NIMON_KEYS_POSITION` | `bottom`; `top` or `bottom` |
 | `NIMON_PACE` | `fast`; no drawn cursor motion, typing delay, settling or hold; `human` paces like a recording, `--pace`, `pace human` |
-| `NIMON_HISTORY_DAYS` | `30`; how many days of `history` a project keeps |
+| `NIMON_HISTORY_DAYS` | `30`; how many days of `history` and of daemon logs are kept |
 | `NIMON_TYPING_DELAY` | `40ms` at the human pace, `pace --typing` |
 | `NIMON_TIMEOUT` | `5s`; how long an action waits for its target and an expect for its assertion, `--timeout` |
 | `NIMON_IDLE` | `30m`; a session with no command this long closes, `open --idle` |

@@ -505,7 +505,11 @@ func resultsDir(output string) (string, error) {
 		rel, _ := filepath.Rel(project, root)
 		ensureIgnored(project, rel+"/test-results/")
 	}
-	return dir, os.MkdirAll(dir, 0o755)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	markCache(dir)
+	return dir, nil
 }
 
 func runTests(cmd *cobra.Command, files []string, options runOptions) error {

@@ -119,7 +119,7 @@ var recordListCmd = &cobra.Command{
 
 var recordExportCmd = &cobra.Command{
 	Use:   "export <id>",
-	Short: "Compose a finished recording again from its kept frames, --format mp4 or gif, --no-zoom flat",
+	Short: "Compose a recording again while its frames exist, --format mp4 or gif, --no-zoom flat",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		dir := args[0]

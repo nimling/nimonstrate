@@ -3,9 +3,20 @@ package nimonstrate
 import (
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
+
+const (
+	cacheTagName       = "CACHEDIR.TAG"
+	cacheTagBody       = "Signature: 8a477f597d28d172789f06886806bc55\n# This file is a cache directory tag created by nimon.\n# For information about cache directory tags, see:\n#\thttps://bford.info/cachedir/\n"
+	backupExcludeAttr  = "com.apple.metadata:com_apple_backup_excludeItem"
+	backupExcludeValue = "com.apple.backupd"
+)
+
+var cacheKinds = map[string]bool{"chart": true, "data": true, "features": true, "bugs": true, "reviews": true, "network": true, "security": true, "prep": true}
 
 func hostSlug(pageURL string) string {
 	parsed, err := url.Parse(pageURL)
@@ -37,6 +48,9 @@ func storePath(global bool, pageURL string, kind string) (string, error) {
 	path := filepath.Join(root, hostSlug(pageURL), kind)
 	if err := os.MkdirAll(path, 0o755); err != nil {
 		return "", err
+	}
+	if cacheKinds[kind] {
+		markCache(path)
 	}
 	if project := ProjectRoot(); project != "" && strings.HasPrefix(root, project) {
 		rel, _ := filepath.Rel(project, root)
@@ -80,4 +94,26 @@ func currentStore(global bool, kind string) (string, error) {
 		return "", err
 	}
 	return storePath(global, status.URL, kind)
+}
+
+func markCache(dir string) {
+	tag := filepath.Join(dir, cacheTagName)
+	if _, err := os.Stat(tag); err == nil {
+		return
+	}
+	if err := os.WriteFile(tag, []byte(cacheTagBody), 0o644); err != nil {
+		return
+	}
+	if runtime.GOOS == "darwin" {
+		_ = exec.Command("xattr", "-w", backupExcludeAttr, backupExcludeValue, dir).Run()
+	}
+}
+
+func diskCacheDir(profile string) (string, error) {
+	base, err := os.UserCacheDir()
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Join(base, "nimon", filepath.Base(profile))
+	return dir, os.MkdirAll(dir, 0o700)
 }

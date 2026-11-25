@@ -423,6 +423,7 @@ func (m *siteModel) cache(c chart) []string {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil
 	}
+	markCache(dir)
 	path := filepath.Join(dir, routeSlug(c.Route)+".md")
 	now := c.markdown()
 	old, err := os.ReadFile(path)
