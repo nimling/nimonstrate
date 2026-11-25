@@ -3,6 +3,7 @@ package nimonstrate
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"os"
@@ -204,7 +205,7 @@ func urlMatches(wanted string, candidate string) int {
 }
 
 func findTab(wanted string) (*attachment, []browserProcess, error) {
-	if found := tabIn(cachedProcesses(), wanted); found != nil {
+	if found, _ := tabIn(cachedProcesses(), wanted); found != nil {
 		return found, nil, nil
 	}
 	processes, err := browserProcesses()
@@ -212,11 +213,16 @@ func findTab(wanted string) (*attachment, []browserProcess, error) {
 		return nil, nil, err
 	}
 	writeBrowserCache(processes)
-	return tabIn(processes, wanted), processes, nil
+	found, held := tabIn(processes, wanted)
+	if found == nil && held != nil {
+		return nil, processes, held
+	}
+	return found, processes, nil
 }
 
-func tabIn(processes []browserProcess, wanted string) *attachment {
+func tabIn(processes []browserProcess, wanted string) (*attachment, error) {
 	var best *attachment
+	var held error
 	bestScore := 0
 	for _, process := range processes {
 		if process.Port == 0 {
@@ -224,6 +230,9 @@ func tabIn(processes []browserProcess, wanted string) *attachment {
 		}
 		tabs, ws, err := processTabs(process)
 		if err != nil {
+			if kind := kindNamed(process.Name); kind != nil && kind.BiDi && held == nil {
+				held = err
+			}
 			continue
 		}
 		for _, tab := range tabs {
@@ -237,12 +246,16 @@ func tabIn(processes []browserProcess, wanted string) *attachment {
 			}
 		}
 	}
-	return best
+	return best, held
 }
 
 func tabsByScript(kind browserKind) []string {
 	if kind.Name == "Zen" {
-		return slybTabs()
+		var urls []string
+		for _, one := range slybTabs() {
+			urls = append(urls, one.URL)
+		}
+		return urls
 	}
 	if runtime.GOOS != "darwin" || kind.App == "" || kind.BiDi {
 		return nil
@@ -310,17 +323,16 @@ func relaunch(ctx context.Context, name string, processes []browserProcess, want
 			kind = candidate
 		}
 	}
+	if kind.Name == "Zen" {
+		return relaunchZen(ctx, wanted)
+	}
 	if runtime.GOOS == "darwin" {
 		_ = exec.Command("osascript", "-e", `tell application "`+kind.App+`" to quit`).Run()
 	} else if process, err := os.FindProcess(target.PID); err == nil {
 		_ = process.Signal(os.Interrupt)
 	}
-	deadline := time.Now().Add(20 * time.Second)
-	for time.Now().Before(deadline) && alive(target.PID) {
-		time.Sleep(300 * time.Millisecond)
-	}
-	if alive(target.PID) {
-		return nil, cli.Refused(name+" did not quit; close it yourself, then run nimon attach again", "")
+	if err := waitQuit(ctx, name, target.PID); err != nil {
+		return nil, err
 	}
 	if kind.BiDi {
 		return relaunchBiDi(ctx, name, *target, wanted)
@@ -337,7 +349,7 @@ func relaunch(ctx context.Context, name string, processes []browserProcess, want
 	if _, err := waitDevTools(ctx, target.DataDir, cmd, 30*time.Second); err != nil {
 		return nil, cli.Refused(name+" came back without a DevTools port, which Chrome refuses on its default profile since version 136; open the url in a profile started with --remote-debugging-port, or let nimon open launch its own", "")
 	}
-	deadline = time.Now().Add(15 * time.Second)
+	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
 		found, _, err := findTab(wanted)
 		if err == nil && found != nil {
@@ -360,7 +372,8 @@ with --remote-debugging-port or by nimon open, is asked for its tabs and the one
 recently active first, becomes the session: a Chromium based browser over the DevTools protocol, Zen,
 Firefox and the browsers built on it over WebDriver BiDi. A browser without a port is found through its tabs on macOS, Zen through
 slyb, and named; --relaunch quits it and starts it again with a port on the same profile, which keeps
-its tabs through session restore. Safari speaks no remote protocol and is named as holding the url,
+its tabs through session restore, waiting up to 90 seconds for a large session; Zen is never quit or
+started by nimon, slyb remote get gives its port. Safari speaks no remote protocol and is named as holding the url,
 nothing more.`,
 	GroupID: groupBrowser,
 	Args:    cobra.ExactArgs(1),
@@ -481,10 +494,12 @@ func processTabs(process browserProcess) ([]browserTab, string, error) {
 }
 
 type slybTab struct {
-	URL string `json:"url"`
+	ID     string `json:"id"`
+	URL    string `json:"url"`
+	Loaded bool   `json:"loaded"`
 }
 
-func slybTabs() []string {
+func slybTabs() []slybTab {
 	raw, err := exec.Command("slyb", "tab", "get", "--json").Output()
 	if err != nil {
 		return nil
@@ -493,11 +508,7 @@ func slybTabs() []string {
 	if json.Unmarshal(raw, &tabs) != nil {
 		return nil
 	}
-	urls := make([]string, 0, len(tabs))
-	for _, one := range tabs {
-		urls = append(urls, one.URL)
-	}
-	return urls
+	return tabs
 }
 
 func relaunchBiDi(ctx context.Context, name string, target browserProcess, wanted string) (*attachment, error) {
@@ -519,4 +530,90 @@ func relaunchBiDi(ctx context.Context, name string, target browserProcess, wante
 		time.Sleep(500 * time.Millisecond)
 	}
 	return nil, cli.Refused(name+" is back but no tab shows "+wanted+" over its remote port yet; run nimon attach again", "")
+}
+
+const relaunchQuitPatience = 90 * time.Second
+
+func waitQuit(ctx context.Context, name string, pid int) error {
+	started := time.Now()
+	noted := started
+	for alive(pid) {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if time.Since(started) > relaunchQuitPatience {
+			return cli.Refused(name+" did not quit within "+relaunchQuitPatience.String()+"; close it yourself, then run nimon attach again", "")
+		}
+		if time.Since(noted) >= 5*time.Second {
+			noted = time.Now()
+			fmt.Fprintf(os.Stderr, "waiting for %s to quit, %s\n", name, time.Since(started).Round(time.Second))
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+	return nil
+}
+
+type slybRemote struct {
+	Port int `json:"port"`
+}
+
+func slybRemotePort(ctx context.Context) (int, error) {
+	if _, err := exec.LookPath("slyb"); err != nil {
+		return 0, cli.Refused("Zen has no remote port and slyb is not on the PATH; start Zen with --remote-debugging-port, or install slyb", "")
+	}
+	cmd := exec.CommandContext(ctx, "slyb", "remote", "get", "--json")
+	cmd.Stderr = os.Stderr
+	raw, err := cmd.Output()
+	var remote slybRemote
+	if err != nil || json.Unmarshal(raw, &remote) != nil || remote.Port == 0 {
+		return 0, cli.Refused("Zen has no remote port and the installed slyb has no `slyb remote get` that gives it one; update slyb and run it, or start Zen with --remote-debugging-port", "")
+	}
+	return remote.Port, nil
+}
+
+func slybTabReady(wanted string, selected map[string]bool) bool {
+	var best *slybTab
+	bestScore := 0
+	tabs := slybTabs()
+	for index := range tabs {
+		if score := urlMatches(wanted, tabs[index].URL); score > bestScore {
+			bestScore = score
+			best = &tabs[index]
+		}
+	}
+	if best == nil {
+		return false
+	}
+	if !best.Loaded && !selected[best.ID] {
+		selected[best.ID] = true
+		_ = exec.Command("slyb", "tab", "update", best.ID, "--select").Run()
+	}
+	return best.Loaded
+}
+
+func relaunchZen(ctx context.Context, wanted string) (*attachment, error) {
+	port, err := slybRemotePort(ctx)
+	if err != nil {
+		return nil, err
+	}
+	started := time.Now()
+	noted := started
+	selected := map[string]bool{}
+	for time.Since(started) < relaunchQuitPatience {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if bidiOpen(port) && slybTabReady(wanted, selected) {
+			found, _, err := findTab(wanted)
+			if err == nil && found != nil {
+				return found, nil
+			}
+		}
+		if time.Since(noted) >= 5*time.Second {
+			noted = time.Now()
+			fmt.Fprintf(os.Stderr, "waiting for the tab showing %s in Zen, %s\n", wanted, time.Since(started).Round(time.Second))
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	return nil, cli.Refused("Zen has its remote port but the restored tab showing "+wanted+" is not loaded yet; run nimon attach again", "")
 }

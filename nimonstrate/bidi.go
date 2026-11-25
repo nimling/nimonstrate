@@ -58,6 +58,8 @@ type bidi struct {
 	once    sync.Once
 }
 
+const bidiEndPatience = 3 * time.Second
+
 type bidiEmpty struct{}
 
 type bidiPrompt struct {
@@ -126,10 +128,10 @@ func dialBidi(ctx context.Context, wsURL string) (*bidi, error) {
 	}
 	go connection.read()
 	if err := connection.send("session.new", bidiSessionNew{Capabilities: bidiCapabilities{AlwaysMatch: bidiMatch{UnhandledPromptBehavior: bidiPrompt{Default: "ignore"}}}}, nil); err != nil {
-		connection.close()
+		connection.shut()
 		var refused *bidiError
 		if errors.As(err, &refused) && refused.Code == "session not created" {
-			return nil, cli.Refused("the browser already serves an automation session that nimon did not start, and it takes one at a time", "Close the other automation client, then run this again.")
+			return nil, cli.Refused("the browser at "+wsURL+" has a remote port and already serves an automation session that nimon did not start, and it takes one at a time", "Close the other automation client, or quit and start the browser again to clear a session left behind, then run this again.")
 		}
 		return nil, &cli.Error{Code: cli.ExitFailure, Message: "could not start a session in the browser", Cause: err}
 	}
@@ -264,6 +266,20 @@ func (b *bidi) shut() {
 }
 
 func (b *bidi) close() {
+	b.mu.Lock()
+	own := b.relays != nil
+	b.mu.Unlock()
+	if own {
+		ended := make(chan struct{})
+		go func() {
+			_ = b.send("session.end", nil, nil)
+			close(ended)
+		}()
+		select {
+		case <-ended:
+		case <-time.After(bidiEndPatience):
+		}
+	}
 	b.shut()
 }
 

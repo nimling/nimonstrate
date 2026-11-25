@@ -1,0 +1,125 @@
+package nimonstrate
+
+import (
+	"encoding/json"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/gobwas/ws"
+	"github.com/gobwas/ws/wsutil"
+)
+
+type fakeBiDi struct {
+	mu     sync.Mutex
+	active bool
+	news   int
+	ends   int
+	server *httptest.Server
+	port   int
+}
+
+func newFakeBiDi(t *testing.T) *fakeBiDi {
+	t.Helper()
+	fake := &fakeBiDi{}
+	fake.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, _, _, err := ws.UpgradeHTTP(r, w)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		for {
+			raw, err := wsutil.ReadClientText(conn)
+			if err != nil {
+				return
+			}
+			var command bidiCommand
+			if json.Unmarshal(raw, &command) != nil {
+				return
+			}
+			reply := map[string]any{"type": "success", "id": command.ID, "result": map[string]any{}}
+			fake.mu.Lock()
+			switch command.Method {
+			case "session.new":
+				fake.news++
+				if fake.active {
+					reply = map[string]any{"type": "error", "id": command.ID, "error": "session not created", "message": "Session already started"}
+				}
+				fake.active = true
+			case "session.end":
+				fake.ends++
+				fake.active = false
+			case "browsingContext.getTree":
+				reply["result"] = map[string]any{"contexts": []map[string]any{{"context": "c1", "url": "https://time.nim.as/"}}}
+			}
+			fake.mu.Unlock()
+			answer, _ := json.Marshal(reply)
+			if wsutil.WriteServerText(conn, answer) != nil {
+				return
+			}
+		}
+	}))
+	t.Cleanup(fake.server.Close)
+	_, portText, _ := net.SplitHostPort(strings.TrimPrefix(fake.server.URL, "http://"))
+	fake.port, _ = strconv.Atoi(portText)
+	return fake
+}
+
+func (f *fakeBiDi) counts() (int, int, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.news, f.ends, f.active
+}
+
+func TestBidiTabsEndsItsSession(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	fake := newFakeBiDi(t)
+	for round := 0; round < 2; round++ {
+		tabs, _, err := bidiTabs(fake.port)
+		if err != nil {
+			t.Fatalf("round %d: %v", round, err)
+		}
+		if len(tabs) != 1 || tabs[0].URL != "https://time.nim.as/" {
+			t.Fatalf("tabs are %v", tabs)
+		}
+	}
+	news, ends, active := fake.counts()
+	if news != 2 || ends != 2 || active {
+		t.Fatalf("session.new %d, session.end %d, session left open %v", news, ends, active)
+	}
+}
+
+func TestBidiCloseEndsTheSession(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	fake := newFakeBiDi(t)
+	connection, err := dialBidi(t.Context(), bidiURL(fake.port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	connection.close()
+	if _, ends, active := fake.counts(); ends != 1 || active {
+		t.Fatalf("session.end %d, session left open %v", ends, active)
+	}
+}
+
+func TestTabInNamesTheHeldSession(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	fake := newFakeBiDi(t)
+	fake.mu.Lock()
+	fake.active = true
+	fake.mu.Unlock()
+	found, held := tabIn([]browserProcess{{Name: "Zen", PID: 1, Port: fake.port}}, "https://time.nim.as/")
+	if found != nil {
+		t.Fatal("a tab is found in a browser that refused the session")
+	}
+	if held == nil || !strings.Contains(held.Error(), "already serves an automation session") {
+		t.Fatalf("held error is %v", held)
+	}
+	if _, ends, _ := fake.counts(); ends != 0 {
+		t.Fatalf("session.end sent %d times to a session nimon never started", ends)
+	}
+}
