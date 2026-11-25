@@ -54,14 +54,14 @@ nimon
   review site [--parallel 3 --repo <dir> --stored --depth 2 --max 30]   discovery first, then N pages at once in tabs of the session's browser; never leaves the start host, exit 4 when a page lands on a login; a lost browser is reopened and the page retried; non zero when a page fails
   review read [route|url] [--prompt --depth 0 --max 10 --out --global]   reader mode: clicks, scrolls and opens sub pages in read mode, judges from its own shots, writes reviews/<route>.md and with --depth reviews/index.md
   bugs list|show|export [route|url]                              the bug files on record, severity first
-  collect page|site [route|url] [--global; site: --depth 0 --max 200]   tables, definition lists and repeated components as markdown with where each came from
+  collect page|site [route|url] [--global --out; site: --depth 0 --max 200]   tables, definition lists and repeated components as markdown with where each came from
   data list|show|export [route|url]                              the collections on record
-  security page|site [route|url] [--global; site: --depth 0 --max 200]   audit your own frontend: readable secrets, access-control risks, missing headers
+  security page|site [route|url] [--global --out; site: --depth 0 --max 200]   audit your own frontend: readable secrets, access-control risks, missing headers
   security apis                                                   the same-origin API calls the session has seen
   security list|show|export [route|url]                           the findings on record, severity first
   security noauth [--authorized]                                  refetch the seen API calls with no credentials, flag any that still return data
   network log [--since --match --full] | clear                     the requests the session saw, sent and received, credentials redacted
-  network page [route|url] [--global]                             every request a page makes, to <store>/<host>/network/<route>/page.md
+  network page [route|url] [--global --out]                             every request a page makes, to <store>/<host>/network/<route>/page.md
   network list|show|export [route|url]                            the page traffic and post records on record
   design system|element [url|target]                              DESIGN.md from live styles, or one element as image plus tokens
   report [url]                                                    one document of features, data, prep, security and bugs, recurring findings rolled up, changes since last run
@@ -73,7 +73,7 @@ nimon
   story start <name> [--codegen --video --gif] | stop [--file --gif] | new | list | resolve | run | check   repeatable flows per host, recorded by doing them; --codegen writes what a person does
   pace [fast|human] [--instant on|off --speed --typing --settle --hold]   still [--for]   fast by default; human while recording; tune the cursor and typing, wait for the page to go still
   site show|learn|diff|selectors [url] [--global; learn: --depth 0 --max 500]   the host model: fingerprints, shared regions, class census, selectors, versions, cached diff
-  prep page|site [route|url] [--viewport mobile,tablet,desktop,wide|WxH --a11y --previews=false --global; site: --depth 2 --max 30]   search, share preview, embed, AI, app, accessibility and content readiness, scored, with a preview image per platform and version detection
+  prep page|site [route|url] [--viewport mobile,tablet,desktop,wide|WxH --a11y --previews=false --global --out; site: --depth 2 --max 30]   search, share preview, embed, AI, app, accessibility and content readiness, scored, with a preview image per platform and version detection
   mode [read|post|write]                                         read refuses everything that changes state; post fills and submits forms, refuses deletes, payments and sign outs, and writes each submit with what was sent and received
   pr prepare <n|sha|from..to>                                    context.md, surface.md, diff.patch and proposed stories under .nimon/pr/<key>/
   config get | list | set [--to <name>|--local] key=value... | use <name> | init [name] | local on|off | path

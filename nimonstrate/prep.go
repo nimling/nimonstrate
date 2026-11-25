@@ -1144,6 +1144,7 @@ func siteMarkdown(reports []prepReport) string {
 
 var (
 	prepViewports string
+	prepOut       string
 	prepPreviews  bool
 	prepA11y      bool
 )
@@ -1196,9 +1197,13 @@ func prep(cmd *cobra.Command, args []string, site bool) error {
 		}
 		pages = append(pages, more...)
 	}
-	dir, err := currentStore(exploreGlobal, "prep")
-	if err != nil {
-		return err
+	dir := prepOut
+	if dir == "" {
+		stored, err := currentStore(exploreGlobal, "prep")
+		if err != nil {
+			return err
+		}
+		dir = stored
 	}
 	model, modelPath, err := loadSite(exploreGlobal, first.Chart.URL)
 	if err != nil {
@@ -1318,6 +1323,7 @@ func init() {
 	prepSiteCmd.Flags().IntVar(&exploreMax, "max", 30, "the most pages the walk visits")
 	for _, sub := range []*cobra.Command{prepPageCmd, prepSiteCmd} {
 		sub.Flags().BoolVar(&exploreGlobal, "global", false, "write under ~/"+projectDirName+"/<host> even inside a project")
+		sub.Flags().StringVar(&prepOut, "out", "", "the folder for the prep files, default <store>/<host>/prep")
 		sub.Flags().StringVar(&prepViewports, "viewport", "", "run each named viewport, comma separated: mobile, tablet, desktop, wide, or WxH")
 		sub.Flags().BoolVar(&prepPreviews, "previews", true, "render how the link unfurls on Google, Slack, Facebook, X, LinkedIn, Discord, iMessage and WhatsApp into previews/<route>.png")
 		sub.Flags().BoolVar(&prepA11y, "a11y", false, "list every accessibility and aria finding with the selector of the element, not only the first per rule")

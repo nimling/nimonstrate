@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/spf13/cobra"
 )
 
 func TestRebuildableStoreFoldersCarryTheCacheTag(t *testing.T) {
@@ -81,5 +83,27 @@ func TestRunLogsAreRemovedByAge(t *testing.T) {
 		if _, err := os.Stat(path); err != nil {
 			t.Fatalf("%s is removed: %v", path, err)
 		}
+	}
+}
+
+func TestScrapingCommandsTakeAnOutFolderAndKeptFramesAreTagged(t *testing.T) {
+	for name, command := range map[string]*cobra.Command{"collect page": collectPageCmd, "collect site": collectSiteCmd, "security page": securityPageCmd, "security site": securitySiteCmd, "network page": networkPageCmd, "prep page": prepPageCmd, "prep site": prepSiteCmd} {
+		flag := command.Flags().Lookup("out")
+		if flag == nil || flag.DefValue != "" || !strings.Contains(flag.Usage, "default <store>/<host>/") {
+			t.Fatalf("%s --out is %+v", name, flag)
+		}
+	}
+
+	pinHome(t)
+	recording := filepath.Join(t.TempDir(), "recordings", "20260101-000000-demo")
+	if err := os.MkdirAll(filepath.Join(recording, "frames"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	markCache(filepath.Join(recording, "frames"))
+	if _, err := os.Stat(filepath.Join(recording, "frames", cacheTagName)); err != nil {
+		t.Fatal("the frames folder is not tagged")
+	}
+	if _, err := os.Stat(filepath.Join(recording, cacheTagName)); err == nil {
+		t.Fatal("the finished recording is tagged as cache")
 	}
 }

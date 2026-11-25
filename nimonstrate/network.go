@@ -406,11 +406,12 @@ type networkRow struct {
 }
 
 var (
-	networkSince  int
-	networkMatch  string
-	networkFull   bool
-	networkGlobal bool
-	networkOut    string
+	networkSince   int
+	networkMatch   string
+	networkFull    bool
+	networkGlobal  bool
+	networkOut     string
+	networkPageOut string
 )
 
 var networkCmd = &cobra.Command{
@@ -486,9 +487,13 @@ var networkPageCmd = &cobra.Command{
 		if err := call("status", nil, &status); err != nil {
 			return err
 		}
-		dir, err := storePath(networkGlobal, status.URL, "network")
-		if err != nil {
-			return err
+		dir := networkPageOut
+		if dir == "" {
+			stored, err := storePath(networkGlobal, status.URL, "network")
+			if err != nil {
+				return err
+			}
+			dir = stored
 		}
 		pageDir := filepath.Join(dir, routeSlug(routeOfURL(status.URL)))
 		if err := os.MkdirAll(pageDir, 0o755); err != nil {
@@ -616,6 +621,7 @@ func init() {
 	networkLogCmd.Flags().StringVar(&networkMatch, "match", "", "only the requests whose url contains this, or whose method is this")
 	networkLogCmd.Flags().BoolVar(&networkFull, "full", false, "every request as markdown: headers and bodies sent and received, credentials redacted")
 	networkPageCmd.Flags().BoolVar(&networkGlobal, "global", false, "write under ~/"+projectDirName+"/<host> even inside a project")
+	networkPageCmd.Flags().StringVar(&networkPageOut, "out", "", "the folder for the page traffic files, default <store>/<host>/network")
 	networkExportCmd.Flags().StringVar(&networkOut, "out", "", "write the document here instead of stdout")
 	networkCmd.AddCommand(networkLogCmd, networkClearCmd, networkPageCmd, networkListCmd, networkShowCmd, networkExportCmd, networkWaitCmd, networkRouteCmd, networkUnrouteCmd)
 	rootCmd.AddCommand(networkCmd)

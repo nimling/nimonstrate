@@ -70,9 +70,6 @@ func compose(dir string, options composeOptions) (composeResult, error) {
 	if len(frames) == 0 {
 		return composeResult{}, cli.Refused("the recording holds no frames", "")
 	}
-	if _, err := os.Stat(filepath.Join(dir, "frames")); err != nil {
-		return composeResult{}, cli.Refused(dir+" holds no frames folder, the frames are removed once a recording is composed", "")
-	}
 	fps, _ := strconv.Atoi(Setting("NIMON_RECORD_FPS"))
 	if fps <= 0 {
 		fps = 30
@@ -126,7 +123,6 @@ func compose(dir string, options composeOptions) (composeResult, error) {
 		return composeResult{}, err
 	}
 	result.Report = report
-	_ = os.RemoveAll(filepath.Join(dir, "frames"))
 	return result, nil
 }
 

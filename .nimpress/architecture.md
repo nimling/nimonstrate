@@ -83,7 +83,7 @@ Live in the overlay: an SVG mask with a rounded hole around the target, with pad
 1. `Page.startScreencast` sends JPEG frames with timestamps to `<store>/<host>/recordings/<YYYYMMDD-HHMMSS>-<slug>/frames/`, indexed in `frames.json` beside `timeline.json` with steps, captions, camera and redactions.
 2. At `record stop` the Go compositor pads to constant fps by repeating the last frame (screencast only sends on change), applies the camera crop and scale with easing, and pixelates `[data-nim-redact]` and `NIMON_RECORD_REDACT` regions in 14px cells.
 3. Frames pipe into ffmpeg through image2pipe: mp4 as h264, yuv420p, `+faststart`; chapters from the captions; the gif from the composed mp4 in one filtergraph, split into palettegen and paletteuse, at `NIMON_GIF_FPS` and `NIMON_GIF_WIDTH`.
-4. `record export <id> --format gif --no-zoom` re-renders from the frames while they exist; the `frames` folder is removed once a recording is composed.
+4. `record export <id> --format gif --no-zoom` re-renders from the kept frames.
 5. Beside the video: `frames.json`, `timeline.json`, `steps.json`, `console.json`, `network.json` and `report.md`.
 
 ## Service under test

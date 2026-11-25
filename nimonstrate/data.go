@@ -115,9 +115,13 @@ func collectInto(cmd *cobra.Command, global bool, pages []chartOutput) (int, err
 		if err := call("collect", nil, &found); err != nil {
 			return total, err
 		}
-		dir, err := storePath(global, page.Chart.URL, "data")
-		if err != nil {
-			return total, err
+		dir := collectOut
+		if dir == "" {
+			stored, err := storePath(global, page.Chart.URL, "data")
+			if err != nil {
+				return total, err
+			}
+			dir = stored
 		}
 		written, err := writeCollections(dir, page.Chart, found)
 		if err != nil {
@@ -135,6 +139,7 @@ func collectInto(cmd *cobra.Command, global bool, pages []chartOutput) (int, err
 
 var (
 	collectGlobal bool
+	collectOut    string
 	collectDepth  int
 	collectMax    int
 )
@@ -289,6 +294,7 @@ func init() {
 	collectSiteCmd.Flags().IntVar(&collectMax, "max", 200, "the most pages the walk visits")
 	for _, sub := range []*cobra.Command{collectPageCmd, collectSiteCmd} {
 		sub.Flags().BoolVar(&collectGlobal, "global", false, "write under ~/"+projectDirName+"/<host> even inside a project")
+		sub.Flags().StringVar(&collectOut, "out", "", "the folder for the collection files, default <store>/<host>/data")
 	}
 	dataExportCmd.Flags().StringVar(&featuresOut, "out", "", "write the document here instead of stdout")
 	collectCmd.AddCommand(collectPageCmd, collectSiteCmd)

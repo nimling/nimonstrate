@@ -216,9 +216,13 @@ func securityInto(cmd *cobra.Command, global bool, pages []chartOutput) (int, er
 			return total, err
 		}
 		findings := auditViaCall(page.Chart)
-		dir, err := storePath(global, page.Chart.URL, "security")
-		if err != nil {
-			return total, err
+		dir := securityOut
+		if dir == "" {
+			stored, err := storePath(global, page.Chart.URL, "security")
+			if err != nil {
+				return total, err
+			}
+			dir = stored
 		}
 		written, err := writeFindings(dir, page.Chart, findings)
 		if err != nil {
@@ -238,6 +242,7 @@ func securityInto(cmd *cobra.Command, global bool, pages []chartOutput) (int, er
 
 var (
 	securityGlobal bool
+	securityOut    string
 	securityDepth  int
 	securityMax    int
 )
@@ -272,9 +277,13 @@ func runSecurity(cmd *cobra.Command, args []string, site bool) error {
 	if err != nil {
 		return err
 	}
-	dir, err := currentStore(securityGlobal, "security")
-	if err != nil {
-		return err
+	dir := securityOut
+	if dir == "" {
+		stored, err := currentStore(securityGlobal, "security")
+		if err != nil {
+			return err
+		}
+		dir = stored
 	}
 	cmd.Println(dir + "/index.md: " + strconv.Itoa(total) + " findings over " + strconv.Itoa(len(pages)) + " pages")
 	return writeSecurityIndex(dir)
@@ -415,6 +424,7 @@ func init() {
 	securitySiteCmd.Flags().IntVar(&securityMax, "max", 200, "the most pages the walk visits")
 	for _, sub := range []*cobra.Command{securityPageCmd, securitySiteCmd} {
 		sub.Flags().BoolVar(&securityGlobal, "global", false, "write under ~/"+projectDirName+"/<host> even inside a project")
+		sub.Flags().StringVar(&securityOut, "out", "", "the folder for the finding files, default <store>/<host>/security")
 	}
 	securityExportCmd.Flags().StringVar(&featuresOut, "out", "", "write the document here instead of stdout")
 	securityCmd.AddCommand(securityPageCmd, securitySiteCmd, securityListCmd, securityShowCmd, securityExportCmd)

@@ -91,7 +91,7 @@ func TestNetworkTools(t *testing.T) {
 	want := map[string][]string{
 		"network_log":    {"since", "match", "full"},
 		"network_clear":  {},
-		"network_page":   {"global"},
+		"network_page":   {"global", "out"},
 		"network_list":   {},
 		"network_show":   {},
 		"network_export": {"out"},

@@ -92,7 +92,7 @@ record status | list | export <id> --format mp4,gif
 video edit <file> [--audio <file>] [--follow-cursor --sample 5 --view 5cm|180px --zoom-out auto|<s>|none --cursor <png>] [--out <mp4>]
 ```
 
-A recording is a folder under `<store>/<host>/recordings/` with frames until it is composed, then `timeline.json`, `steps.json`, `console.json`, `network.json`, `report.md` and the videos. Elements matching `NIMON_RECORD_REDACT` or carrying `data-nim-redact` are pixelated.
+A recording is a folder under `<store>/<host>/recordings/` with frames, `timeline.json`, `steps.json`, `console.json`, `network.json`, `report.md` and the videos. Elements matching `NIMON_RECORD_REDACT` or carrying `data-nim-redact` are pixelated.
 
 `video edit` works on any video file, a macOS screen recording made outside nimon included, and needs no session. `--audio` replaces the sound with the file given, looped to the length of the video; without it the original sound is kept. `--follow-cursor` finds the OS cursor with ffmpeg `find_rect` on `--sample` frames a second, not every frame, smooths the path over three samples and writes one camera keyframe per sample, so the camera eases between them through the same camera `record` composes with. `--view` is the height of the screen kept around the cursor: in px, or in cm on the display the video was recorded on, read from the attached display whose pixel size matches the video; with no such display attached it refuses and `--view` is given in px. `--zoom-out auto` returns to the full frame at the first scene change, a window or a page appearing, and tracking stops there; seconds name the moment, `none` follows to the end. The built in cursor is the macOS arrow at 1x and 2x, the better match chosen on the first two seconds; when it is not found, cut the cursor from one frame and pass it as `--cursor`. The result names the file, the zoom, the zoom out and how many samples found the cursor. Read the video's frames as a contact sheet of a few frames, never frame by frame, to keep the cost down.
 
@@ -132,7 +132,7 @@ explore site [route|url] [--depth --max --parallel 3 --repo <dir> --stored]   th
 explore list [route|url]                    the features as the DOM walk finds them, mechanical, no model
 explore scan [route|url] [--depth 0 --max 500 --repo <dir> --stored]   every internal link as far as it goes, mechanical, no model: the scraper
 site show|learn|diff|selectors [url]        the learned model of a host, no model call; diff prints the changed regions and a line diff against the cached chart
-prep page|site [route|url] [--a11y] [--previews=false]  how ready a page is to be found, shared, read by AI and used by everyone: a scored report and a share preview image under <store>/<host>/prep
+prep page|site [route|url] [--a11y] [--previews=false] [--out]  how ready a page is to be found, shared, read by AI and used by everyone: a scored report and a share preview image under <store>/<host>/prep
 features list [route|url]                   every feature on record, or those of one page
 features show <route|url>                   the feature files of one page in full: description, how to, notes
 features export [route|url] [--out <file>]  one markdown document of them all, or of one page
@@ -200,7 +200,7 @@ report [url]   one document of everything on record for the host, with a regress
 ## Data
 
 ```
-collect page|site [route|url] [--depth --max --global]   the data a page shows, as one file per collection
+collect page|site [route|url] [--depth --max --global --out]   the data a page shows, as one file per collection
 data list|show|export [route|url]                         the collections on record
 ```
 
@@ -209,7 +209,7 @@ data list|show|export [route|url]                         the collections on rec
 ## Security
 
 ```
-security page|site [route|url] [--depth --max --global]   audit the frontend, one file per finding
+security page|site [route|url] [--depth --max --global --out]   audit the frontend, one file per finding
 security list|show|export [route|url]                     the findings on record, severity first
 security noauth [--authorized]                            refetch the seen API calls with no credentials
 ```
@@ -219,7 +219,7 @@ security noauth [--authorized]                            refetch the seen API c
 ```
 network log [--since <seq>] [--match /api] [--full]   the requests the open session saw; --full prints headers and bodies sent and received
 network clear                                      forget them
-network page [route|url] [--global]                load a page and write every request it makes to <store>/<host>/network/<route>/page.md
+network page [route|url] [--global --out]                load a page and write every request it makes to <store>/<host>/network/<route>/page.md
 network list|show|export [route|url] [--out]       the page traffic and post records on record
 ```
 
