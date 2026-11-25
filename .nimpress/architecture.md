@@ -42,8 +42,8 @@ packages/
 
 1. Every page command goes through one driver interface: evaluate, resolve an element, mouse, keys, navigate, capture, tabs, cookies, interception, screencast and downloads.
 2. One driver implements it over the DevTools protocol with chromedp, for every Chromium based browser. The other implements it over WebDriver BiDi on a websocket client of its own, for Zen, Firefox and the browsers built on it.
-3. A Firefox based browser is launched with `--profile`, `--no-remote` and `--remote-debugging-port 0`, and its port is read from `WebDriverBiDiServer.json` in the profile dir.
-4. Such a browser takes one automation session on one connection: the first nimon session holds it and the others go through it.
+3. A Firefox based browser is launched with `--profile`, `--no-remote` and `--remote-debugging-port 0`. An attach reads the port of a running one from its `--remote-debugging-port` argument, or from `WebDriverBiDiServer.json` in its profile dir, which the browser writes whenever its remote agent starts, at launch or while it runs.
+4. Such a browser takes one automation session on one connection: the first nimon session holds it and the others go through it. Every connection nimon opens ends its session with `session.end` before the socket closes, the tab listing of `attach` included, so no session is left behind.
 5. What differs there: `emulate` is refused, a request body is not captured while a response body is, `scroll` moves the page by script, and a recording is screenshots taken on a timer instead of a screencast.
 
 ## Daemon

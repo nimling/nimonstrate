@@ -131,7 +131,7 @@ func dialBidi(ctx context.Context, wsURL string) (*bidi, error) {
 		connection.shut()
 		var refused *bidiError
 		if errors.As(err, &refused) && refused.Code == "session not created" {
-			return nil, cli.Refused("the browser at "+wsURL+" has a remote port and already serves an automation session that nimon did not start, and it takes one at a time", "Close the other automation client, or quit and start the browser again to clear a session left behind, then run this again.")
+			return nil, cli.Refused("the browser at "+wsURL+" has a remote port and already serves an automation session that nimon did not start, and it takes one at a time", "Close the other automation client, then run this again.")
 		}
 		return nil, &cli.Error{Code: cli.ExitFailure, Message: "could not start a session in the browser", Cause: err}
 	}

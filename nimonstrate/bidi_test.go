@@ -5,6 +5,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,6 +29,10 @@ func newFakeBiDi(t *testing.T) *fakeBiDi {
 	t.Helper()
 	fake := &fakeBiDi{}
 	fake.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Server", "httpd.js")
+		if r.Header.Get("Upgrade") == "" {
+			return
+		}
 		conn, _, _, err := ws.UpgradeHTTP(r, w)
 		if err != nil {
 			return
@@ -121,5 +127,28 @@ func TestTabInNamesTheHeldSession(t *testing.T) {
 	}
 	if _, ends, _ := fake.counts(); ends != 0 {
 		t.Fatalf("session.end sent %d times to a session nimon never started", ends)
+	}
+}
+
+func TestBidiPortReadsAProfileFile(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	fake := newFakeBiDi(t)
+	data := t.TempDir()
+	profile := filepath.Join(data, "Profiles", "one.default")
+	if err := os.MkdirAll(profile, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	file := `{"ws_host": "127.0.0.1", "ws_port": ` + strconv.Itoa(fake.port) + `}`
+	if err := os.WriteFile(filepath.Join(profile, bidiPortFile), []byte(file), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if port := bidiPort(browserProcess{Name: "Zen", DataDir: data}, false); port != fake.port {
+		t.Fatalf("port from the profile file is %d, want %d", port, fake.port)
+	}
+	if port := bidiPort(browserProcess{Name: "Zen", DataDir: profile}, true); port != fake.port {
+		t.Fatalf("port from its own profile is %d, want %d", port, fake.port)
+	}
+	if !profilePattern.MatchString("/Applications/Zen.app/Contents/MacOS/zen -profile /x") {
+		t.Fatal("a single dash profile argument is not read")
 	}
 }
