@@ -168,11 +168,94 @@ func TestPickTabResolvesTheTabInItsOwnSession(t *testing.T) {
 	}
 	defer connection.close()
 	driven := &gecko{b: connection, frames: map[string]bool{}, owned: map[string]bool{}}
-	chosen, _, _, err := driven.pickTab(serveOptions{Target: tabs[0].ID, Wanted: "https://time.nim.as/"})
+	chosen, _, _, err := driven.pickTab(serveOptions{Wanted: "https://time.nim.as/"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if chosen == tabs[0].ID || chosen != "c2" {
 		t.Fatalf("the tab is %q, the id from the listing session was %q and does not outlive it", chosen, tabs[0].ID)
+	}
+}
+
+func TestChoosePage(t *testing.T) {
+	pages := []browserTab{
+		{ID: "a", URL: "https://time.nim.as/", Title: "Week"},
+		{ID: "b", URL: "https://time.nim.as/", Title: "Month"},
+		{ID: "c", URL: "https://time.nim.as/other", Title: "Other"},
+	}
+	cases := []struct {
+		id, title string
+		index     int
+		want      string
+	}{
+		{"", "", 1, "a"},
+		{"", "", 2, "b"},
+		{"", "month", 1, "b"},
+		{"", "", 3, ""},
+		{"c", "", 1, "c"},
+		{"missing", "", 1, ""},
+	}
+	for _, one := range cases {
+		got, score := choosePage(pages, "https://time.nim.as/", one.id, one.title, one.index)
+		if (one.want == "") != (score == 0) || got.ID != one.want {
+			t.Fatalf("%+v gave %q score %d", one, got.ID, score)
+		}
+	}
+}
+
+func TestAttachNamesTheBrowserDirectly(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	fake := newFakeBiDi(t)
+	attachPort, attachPID = fake.port, 0
+	t.Cleanup(func() { attachPort = 0 })
+	process, err := directProcess()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if process.Name != "Firefox" || process.Port != fake.port {
+		t.Fatalf("process is %+v", process)
+	}
+	if news, _, _ := fake.counts(); news != 0 {
+		t.Fatalf("naming the browser opened %d sessions", news)
+	}
+	attachPort = 1
+	if _, err := directProcess(); err == nil {
+		t.Fatal("a port nothing answers on was accepted")
+	}
+}
+
+func TestAttachNamesAChromiumTabByItsID(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/json/list":
+			_, _ = w.Write([]byte(`[{"id":"t1","type":"page","title":"One","url":"https://x.test/"},{"id":"t2","type":"page","title":"Two","url":"https://x.test/"}]`))
+		case "/json/version":
+			_, _ = w.Write([]byte(`{"webSocketDebuggerUrl":"ws://127.0.0.1/devtools/browser/b"}`))
+		}
+	}))
+	t.Cleanup(server.Close)
+	_, portText, _ := net.SplitHostPort(strings.TrimPrefix(server.URL, "http://"))
+	port, _ := strconv.Atoi(portText)
+	attachTab = "t2"
+	t.Cleanup(func() { attachTab = "" })
+	found, _ := tabIn([]browserProcess{{Name: "Chrome", PID: 1, Port: port}}, "")
+	if found == nil || found.Tab.ID != "t2" {
+		t.Fatalf("found %+v", found)
+	}
+}
+
+func TestPickTabTakesTheNthTabInItsOwnSession(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	fake := newFakeBiDi(t)
+	connection, err := dialBidi(t.Context(), bidiURL(fake.port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connection.close()
+	driven := &gecko{b: connection, frames: map[string]bool{}, owned: map[string]bool{}}
+	if _, _, _, err := driven.pickTab(serveOptions{Wanted: "https://time.nim.as/", Index: 2}); err == nil {
+		t.Fatal("a second tab was found where one shows the url")
 	}
 }

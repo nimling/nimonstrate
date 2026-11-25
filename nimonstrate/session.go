@@ -487,7 +487,7 @@ func startSession(options serveOptions, launched *launch, browserName string, br
 }
 
 func newGeckoSession(parent context.Context, options serveOptions, launched *launch, wsURL string, browserName string, browserPID int) (*Session, error) {
-	ownTab := options.Target == ""
+	ownTab := options.Target == "" && options.Wanted == ""
 	session := startSession(options, launched, browserName, browserPID, ownTab)
 	driven, err := newGecko(parent, session, wsURL, options)
 	if err != nil {

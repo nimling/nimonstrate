@@ -236,18 +236,89 @@ func tabIn(processes []browserProcess, wanted string) (*attachment, error) {
 			}
 			continue
 		}
+		var pages []browserTab
 		for _, tab := range tabs {
-			if tab.Type != "page" {
-				continue
+			if tab.Type == "page" {
+				pages = append(pages, tab)
 			}
-			score := urlMatches(wanted, tab.URL)
-			if score > bestScore {
-				bestScore = score
-				best = &attachment{Browser: process.Name, PID: process.PID, Port: process.Port, WSURL: ws, Tab: tab}
-			}
+		}
+		id, title, index := attachTab, attachTitle, attachIndex
+		if kind := kindNamed(process.Name); kind != nil && kind.BiDi {
+			id, title, index = "", "", 1
+		}
+		if tab, score := choosePage(pages, wanted, id, title, index); score > bestScore {
+			bestScore = score
+			best = &attachment{Browser: process.Name, PID: process.PID, Port: process.Port, WSURL: ws, Tab: tab}
 		}
 	}
 	return best, held
+}
+
+func choosePage(pages []browserTab, wanted string, id string, title string, index int) (browserTab, int) {
+	if id != "" {
+		for _, page := range pages {
+			if page.ID == id {
+				return page, 3
+			}
+		}
+		return browserTab{}, 0
+	}
+	scored := func(page browserTab) int {
+		if wanted == "" {
+			return 1
+		}
+		return urlMatches(wanted, page.URL)
+	}
+	top := 0
+	for _, page := range pages {
+		if score := scored(page); score > top {
+			top = score
+		}
+	}
+	var matches []browserTab
+	for _, page := range pages {
+		if scored(page) == top && strings.Contains(strings.ToLower(page.Title), strings.ToLower(title)) {
+			matches = append(matches, page)
+		}
+	}
+	if top == 0 || index < 1 || index > len(matches) {
+		return browserTab{}, 0
+	}
+	return matches[index-1], top
+}
+
+func directProcess() (browserProcess, error) {
+	process := browserProcess{PID: attachPID, Port: attachPort}
+	if attachPID != 0 {
+		processes, err := browserProcesses()
+		if err != nil {
+			return process, err
+		}
+		for _, running := range processes {
+			if running.PID == attachPID {
+				process.Name, process.Path, process.DataDir = running.Name, running.Path, running.DataDir
+				if process.Port == 0 {
+					process.Port = running.Port
+				}
+			}
+		}
+		if process.Name == "" {
+			return process, cli.Refused("process "+strconv.Itoa(attachPID)+" is not a running browser nimon knows", "nimon browsers lists them.")
+		}
+		if process.Port == 0 {
+			return process, cli.Refused(process.Name+" "+strconv.Itoa(attachPID)+" is running without a remote port, so nimon cannot ask it for its tabs; it must listen on a remote port on loopback, then pass --port", "")
+		}
+		return process, nil
+	}
+	switch {
+	case bidiOpen(attachPort):
+		process.Name = "Firefox"
+	case portOpen(attachPort):
+		process.Name = "Chromium"
+	default:
+		return process, cli.Refused("nothing answers as a browser remote port on 127.0.0.1:"+strconv.Itoa(attachPort), "")
+	}
+	return process, nil
 }
 
 func tabsByScript(kind browserKind) []string {
@@ -351,14 +422,28 @@ func relaunch(ctx context.Context, name string, processes []browserProcess, want
 	return nil, cli.Refused(name+" is back with a DevTools port but no tab shows "+wanted+" yet; run nimon attach again", "")
 }
 
-var attachRelaunch bool
+var (
+	attachRelaunch bool
+	attachPort     int
+	attachPID      int
+	attachTab      string
+	attachTitle    string
+	attachIndex    int
+)
 
 var attachCmd = &cobra.Command{
-	Use:   "attach <url>",
-	Short: "Find the running browser that has this url open and drive that tab, whatever browser it is",
+	Use:   "attach [url]",
+	Short: "Find the running browser that has this url open, or take the browser and tab you name, and drive that tab, whatever browser it is",
 	Long: `Find the running browser that has this url open and drive that tab in place, without launching anything.
 
-Every running browser process is read. A browser that exposes a remote port, because it was started
+--port names the browser directly, its remote port on loopback, and --pid its process id; the browser
+is then the only one read, and one session on it finds the tab and drives it. Among several tabs
+showing the url, --title keeps those whose title holds the text and --index takes the nth in the
+browser's tab order. --tab names a Chromium based tab by its DevTools target id from /json/list; a
+Firefox based browser has no tab id that outlives the session that saw it, so there the tab is its url,
+title and position.
+
+Without them every running browser process is read. A browser that exposes a remote port, because it was started
 with --remote-debugging-port or by nimon open, is asked for its tabs and the one showing the url, most
 recently active first, becomes the session: a Chromium based browser over the DevTools protocol, Zen,
 Firefox and the browsers built on it over WebDriver BiDi. A Firefox based browser reports its port in
@@ -370,12 +455,50 @@ a remote port. --relaunch quits a browser without a port and starts it again wit
 profile, which keeps its tabs through session restore, waiting up to 90 seconds for a large session.
 Safari speaks no remote protocol and is named as holding the url, nothing more.`,
 	GroupID: groupBrowser,
-	Args:    cobra.ExactArgs(1),
+	Args:    cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		wanted := args[0]
+		wanted := ""
+		if len(args) > 0 {
+			wanted = args[0]
+		}
+		if wanted == "" && attachTab == "" && attachTitle == "" && attachIndex == 0 {
+			return cli.Refused("name the tab: a url, --tab, --title or --index", "")
+		}
+		if attachTab != "" && attachPort == 0 && attachPID == 0 {
+			return cli.Refused("--tab names a tab in one browser, so it needs --port or --pid", "")
+		}
 		var status statusReply
 		if err := call("status", nil, &status); err == nil {
 			return cli.Refused("a session named "+status.Session+" is already open here; close it, or pick another with --session", "")
+		}
+		if attachPort != 0 || attachPID != 0 {
+			process, err := directProcess()
+			if err != nil {
+				return err
+			}
+			found := &attachment{Browser: process.Name, PID: process.PID, Port: process.Port, WSURL: bidiURL(process.Port)}
+			if kind := kindNamed(process.Name); kind != nil && kind.BiDi {
+				if attachTab != "" {
+					return cli.Refused(process.Name+" hands out a tab id that ends with the session that saw it, so --tab cannot name a tab there", "Choose it by url, --title or --index.")
+				}
+			} else {
+				tabs, ws, err := processTabs(process)
+				if err != nil {
+					return err
+				}
+				var pages []browserTab
+				for _, tab := range tabs {
+					if tab.Type == "page" {
+						pages = append(pages, tab)
+					}
+				}
+				tab, score := choosePage(pages, wanted, attachTab, attachTitle, max(attachIndex, 1))
+				if score == 0 {
+					return cli.Refused("no tab in the browser on port "+strconv.Itoa(process.Port)+" matches", "Choose it by url, --tab, --title or --index.")
+				}
+				found.WSURL, found.Tab = ws, tab
+			}
+			return startAttached(cmd, found, wanted)
 		}
 		found, processes, err := findTab(wanted)
 		if err != nil {
@@ -419,15 +542,23 @@ Safari speaks no remote protocol and is named as holding the url, nothing more.`
 				return cli.Refused("no tab in "+strings.Join(names, ", ")+" shows "+wanted+"; open it there, or nimon open "+wanted, "")
 			}
 		}
-		options := serveOptions{Session: sessionName(), Attach: found.WSURL, Target: found.Tab.ID, Wanted: wanted, Browser: found.Browser, BrowserPID: found.PID}
-		if err := spawnDaemon(cmd.Context(), options); err != nil {
-			return err
-		}
-		if err := call("status", nil, &status); err != nil {
-			return err
-		}
-		return printValue(cmd.OutOrStdout(), status)
+		return startAttached(cmd, found, wanted)
 	},
+}
+
+func startAttached(cmd *cobra.Command, found *attachment, wanted string) error {
+	options := serveOptions{Session: sessionName(), Attach: found.WSURL, Target: found.Tab.ID, Browser: found.Browser, BrowserPID: found.PID}
+	if kind := kindNamed(found.Browser); kind != nil && kind.BiDi {
+		options.Target, options.Wanted, options.Title, options.Index = "", wanted, attachTitle, max(attachIndex, 1)
+	}
+	if err := spawnDaemon(cmd.Context(), options); err != nil {
+		return err
+	}
+	var status statusReply
+	if err := call("status", nil, &status); err != nil {
+		return err
+	}
+	return printValue(cmd.OutOrStdout(), status)
 }
 
 var browsersCmd = &cobra.Command{
@@ -447,6 +578,11 @@ var browsersCmd = &cobra.Command{
 }
 
 func init() {
+	attachCmd.Flags().IntVar(&attachPort, "port", 0, "the remote port of the browser to use, on loopback; no other process is read")
+	attachCmd.Flags().IntVar(&attachPID, "pid", 0, "the process id of the browser to use; its remote port is read from the process unless --port is given")
+	attachCmd.Flags().StringVar(&attachTab, "tab", "", "the DevTools target id of the tab, as /json/list gives it; a Firefox based browser has no id that outlives a session, so choose its tab by url, --title or --index")
+	attachCmd.Flags().StringVar(&attachTitle, "title", "", "among the tabs showing the url, the one whose title holds this text")
+	attachCmd.Flags().IntVar(&attachIndex, "index", 0, "among the tabs showing the url and holding the title, the nth in the browser's tab order, from 1")
 	attachCmd.Flags().BoolVar(&attachRelaunch, "relaunch", false, "quit a browser that has the url but no remote port and start it again with one")
 	rootCmd.AddCommand(attachCmd, browsersCmd)
 }

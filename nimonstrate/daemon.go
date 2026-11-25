@@ -39,6 +39,8 @@ type serveOptions struct {
 	Attach     string   `json:"attach,omitempty"`
 	Target     string   `json:"target,omitempty"`
 	Wanted     string   `json:"wanted,omitempty"`
+	Title      string   `json:"title,omitempty"`
+	Index      int      `json:"index,omitempty"`
 	Browser    string   `json:"browser,omitempty"`
 	BrowserPID int      `json:"browser_pid,omitempty"`
 	Shared     string   `json:"shared,omitempty"`

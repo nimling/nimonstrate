@@ -543,24 +543,30 @@ func (g *gecko) tree(root string, depth int) ([]geckoContext, error) {
 }
 
 func (g *gecko) pickTab(options serveOptions) (string, string, bool, error) {
-	if options.Target != "" {
-		if options.Wanted == "" {
+	if options.Target != "" || options.Wanted != "" {
+		if options.Target != "" && options.Wanted == "" {
 			return options.Target, "", false, nil
 		}
 		pages, err := g.tree("", 0)
 		if err != nil {
 			return "", "", false, err
 		}
-		best, bestScore := "", 0
+		listed := make([]browserTab, 0, len(pages))
 		for _, page := range pages {
-			if score := urlMatches(options.Wanted, page.URL); score > bestScore {
-				best, bestScore = page.Context, score
+			title := ""
+			if options.Title != "" {
+				var result geckoResult
+				if err := g.b.send("script.evaluate", geckoEvaluate{Expression: "document.title", Target: geckoTarget{Context: page.Context}, ResultOwnership: "none"}, &result); err == nil {
+					title, _ = geckoPlain(result.Result).(string)
+				}
 			}
+			listed = append(listed, browserTab{ID: page.Context, Type: "page", Title: title, URL: page.URL})
 		}
-		if best == "" {
-			return "", "", false, cli.Refused("no tab in the browser shows "+options.Wanted+" any more", "")
+		chosen, score := choosePage(listed, options.Wanted, "", options.Title, max(options.Index, 1))
+		if score == 0 {
+			return "", "", false, cli.Refused("no tab in the browser matches "+options.Wanted+" any more", "")
 		}
-		return best, "", false, nil
+		return chosen.ID, "", false, nil
 	}
 	if options.Isolated {
 		var user geckoUser

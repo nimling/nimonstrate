@@ -9,7 +9,7 @@ order: 2
 ```
 nimon
   open [route|url] [--session --profile --headless --viewport WxH --scale --owner <pid> --idle 30m --isolated --new-browser --new-tab --focus]   the session's one tab in the one browser running on the profile, found by its DevTools port, launched only when none runs: the tab the session name held last, else one no live session holds, else a new background tab; --new-browser and --new-tab opt out of reuse; never takes focus unless --focus
-  attach <url> [--relaunch]                                      drive a tab the person already has open, in whatever browser holds it: a Chromium based browser over the DevTools protocol, a Firefox based one over WebDriver BiDi, found by the port in its arguments or in its profile
+  attach [url] [--port n --pid n --tab id --title text --index n --relaunch]                                      drive a tab the person already has open, in whatever browser holds it: a Chromium based browser over the DevTools protocol, a Firefox based one over WebDriver BiDi, found by the port in its arguments or in its profile
   browsers                                                       every running browser, its remote port and profile, cached in ~/.nimon/browsers.json
   close [--browser --all --stale] | status | doctor              close ends the session and its tab, the browser keeps running; --browser quits it; --all every session and browser; --stale the dead, orphaned and idle sessions; doctor: browser path, ffmpeg, claude, gh and the config files
   tools | tools install [ffmpeg|claude|gh ...]                  tools: the browser, ffmpeg, claude and gh, each with the command that installs it; install: brew installs every one missing, or the ones named, then shows the status
