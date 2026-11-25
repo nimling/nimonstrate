@@ -38,6 +38,7 @@ type serveOptions struct {
 	Scale      float64  `json:"scale"`
 	Attach     string   `json:"attach,omitempty"`
 	Target     string   `json:"target,omitempty"`
+	Wanted     string   `json:"wanted,omitempty"`
 	Browser    string   `json:"browser,omitempty"`
 	BrowserPID int      `json:"browser_pid,omitempty"`
 	Shared     string   `json:"shared,omitempty"`

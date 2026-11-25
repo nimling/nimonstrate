@@ -544,7 +544,23 @@ func (g *gecko) tree(root string, depth int) ([]geckoContext, error) {
 
 func (g *gecko) pickTab(options serveOptions) (string, string, bool, error) {
 	if options.Target != "" {
-		return options.Target, "", false, nil
+		if options.Wanted == "" {
+			return options.Target, "", false, nil
+		}
+		pages, err := g.tree("", 0)
+		if err != nil {
+			return "", "", false, err
+		}
+		best, bestScore := "", 0
+		for _, page := range pages {
+			if score := urlMatches(options.Wanted, page.URL); score > bestScore {
+				best, bestScore = page.Context, score
+			}
+		}
+		if best == "" {
+			return "", "", false, cli.Refused("no tab in the browser shows "+options.Wanted+" any more", "")
+		}
+		return best, "", false, nil
 	}
 	if options.Isolated {
 		var user geckoUser

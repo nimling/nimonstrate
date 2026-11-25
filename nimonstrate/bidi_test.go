@@ -38,6 +38,7 @@ func newFakeBiDi(t *testing.T) *fakeBiDi {
 			return
 		}
 		defer conn.Close()
+		current := 0
 		for {
 			raw, err := wsutil.ReadClientText(conn)
 			if err != nil {
@@ -52,6 +53,7 @@ func newFakeBiDi(t *testing.T) *fakeBiDi {
 			switch command.Method {
 			case "session.new":
 				fake.news++
+				current = fake.news
 				if fake.active {
 					reply = map[string]any{"type": "error", "id": command.ID, "error": "session not created", "message": "Session already started"}
 				}
@@ -60,7 +62,7 @@ func newFakeBiDi(t *testing.T) *fakeBiDi {
 				fake.ends++
 				fake.active = false
 			case "browsingContext.getTree":
-				reply["result"] = map[string]any{"contexts": []map[string]any{{"context": "c1", "url": "https://time.nim.as/"}}}
+				reply["result"] = map[string]any{"contexts": []map[string]any{{"context": "c" + strconv.Itoa(current), "url": "https://time.nim.as/"}}}
 			}
 			fake.mu.Unlock()
 			answer, _ := json.Marshal(reply)
@@ -150,5 +152,27 @@ func TestBidiPortReadsAProfileFile(t *testing.T) {
 	}
 	if !profilePattern.MatchString("/Applications/Zen.app/Contents/MacOS/zen -profile /x") {
 		t.Fatal("a single dash profile argument is not read")
+	}
+}
+
+func TestPickTabResolvesTheTabInItsOwnSession(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	fake := newFakeBiDi(t)
+	tabs, _, err := bidiTabs(fake.port)
+	if err != nil || len(tabs) != 1 {
+		t.Fatalf("tabs %v, error %v", tabs, err)
+	}
+	connection, err := dialBidi(t.Context(), bidiURL(fake.port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connection.close()
+	driven := &gecko{b: connection, frames: map[string]bool{}, owned: map[string]bool{}}
+	chosen, _, _, err := driven.pickTab(serveOptions{Target: tabs[0].ID, Wanted: "https://time.nim.as/"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if chosen == tabs[0].ID || chosen != "c2" {
+		t.Fatalf("the tab is %q, the id from the listing session was %q and does not outlive it", chosen, tabs[0].ID)
 	}
 }
