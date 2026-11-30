@@ -1,13 +1,10 @@
 ---
-layout: doc
-title: "nimon"
+title: nimonstrate
 description: "Drive a real browser through a feature and keep what you find, features, data, design, security and a recording, stored per domain as markdown."
 tags: nimon, nimonstrate, browser, testing, recording, scraping, claude
 order: 1
 lastUpdated: true
 ---
-
-# nimon
 
 `nimon` is one Go binary that opens a real browser on your machine, Chromium or Firefox based, walks a page or a whole site with a drawn cursor and keyboard, and writes down what it sees as markdown under `<store>/<host>/`: the features, the data, the design system, the frontend security weaknesses, the bugs and a recording. The same binary is an mcp server and ships the `nimon` and `nimon-pr` skills as a Claude Code plugin, and every model-driven step runs through the `claude` cli, so no API key lives in the tool.
 
