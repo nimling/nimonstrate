@@ -154,6 +154,35 @@ func TestDesktopContrastIsSampledFromTheRender(t *testing.T) {
 	}
 }
 
+func TestDesktopMotionIsTheShareOfPixelsThatChangedBetweenTwoCaptures(t *testing.T) {
+	root := desktopFixture()
+	white := color.RGBA{R: 255, G: 255, B: 255, A: 255}
+	still := desktopRender(root.Frame, 2, white, nil)
+	caret := desktopRender(root.Frame, 2, white, map[box]color.Color{
+		{X: 120, Y: 120, W: 1, H: 16}: color.RGBA{R: 17, G: 17, B: 17, A: 255},
+	})
+	dimmed := desktopRender(root.Frame, 2, color.RGBA{R: 250, G: 250, B: 250, A: 255}, nil)
+	spinner := desktopRender(root.Frame, 2, white, map[box]color.Color{
+		{X: 200, Y: 200, W: 40, H: 30}: color.RGBA{R: 17, G: 17, B: 17, A: 255},
+	})
+
+	for name, later := range map[string]image.Image{"the same render": still, "a caret of 0.01%": caret, "a shift of 5 of 255": dimmed} {
+		if findings := desktopMoved(root, still, later, desktopMotionInterval); len(findings) != 0 {
+			t.Fatalf("%s is within the tolerance: %+v", name, findings)
+		}
+	}
+
+	findings := desktopMoved(root, still, spinner, desktopMotionInterval)
+	if len(findings) != 1 || findings[0].Check != "motion" || findings[0].Number != 1 || findings[0].Element != `AXWindow "Fixture"` || findings[0].Frame != root.Frame || findings[0].Detail != "1.00% of the render, 4800 px, changed in 500ms with reduce motion on" {
+		t.Fatalf("a 40 x 30 pt region of a 400 x 300 pt window is 1%% of the render: %+v", findings)
+	}
+
+	resized := desktopRender(box{X: 100, Y: 100, W: 300, H: 300}, 2, white, nil)
+	if findings := desktopMoved(root, still, resized, desktopMotionInterval); len(findings) != 1 || findings[0].Number != 100 {
+		t.Fatalf("a render that changed size is one finding of 100%%: %+v", findings)
+	}
+}
+
 func TestDesktopChecksReturnNoFindingOnACleanWindow(t *testing.T) {
 	root := desktopFixture(
 		desktopElement{Role: "AXButton", Title: "Save", Frame: box{X: 120, Y: 120, W: 80, H: 28}},
@@ -199,6 +228,9 @@ func TestDesktopDesignRejectsUnreadableInputBeforeItReachesTheApp(t *testing.T) 
 	}
 	if code, _, errOut := runCLI(t, "desktop", "design", "Fixture", "--step", "0"); code != cli.ExitRejected {
 		t.Fatalf("--step 0 exits %d, not 2: %s", code, errOut)
+	}
+	if code, _, errOut := runCLI(t, "desktop", "design", "Fixture", "--interval", "0s"); code != cli.ExitRejected {
+		t.Fatalf("--interval 0s exits %d, not 2: %s", code, errOut)
 	}
 	if code, _, _ := runCLI(t, "desktop", "expect", "Fixture"); code != cli.ExitRejected {
 		t.Fatalf("expect without a target exits %d, not 2", code)

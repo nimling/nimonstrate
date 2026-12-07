@@ -1,3 +1,4 @@
+import AppKit
 import ApplicationServices
 import CoreGraphics
 import Foundation
@@ -39,6 +40,10 @@ struct Acted: Codable {
     var via: String
     var x: Double
     var y: Double
+}
+
+struct Motion: Codable {
+    var reduce: Bool
 }
 
 struct Failure: Codable {
@@ -257,6 +262,8 @@ let arguments = Array(CommandLine.arguments.dropFirst())
 switch arguments.first ?? "" {
 case "access":
     emit(Access(accessibility: AXIsProcessTrusted(), screen: CGPreflightScreenCaptureAccess()))
+case "motion":
+    emit(Motion(reduce: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion))
 case "windows":
     emit(windows())
 case "tree" where arguments.count == 3:
@@ -268,5 +275,5 @@ case "type" where arguments.count == 3:
 case "menu" where arguments.count == 4:
     emit(menu(pid: Int(arguments[1]) ?? 0, menu: arguments[2], item: arguments[3]))
 default:
-    fail("usage: access | windows | tree <window> <depth> | click <window> <path> | type <pid> <text> | menu <pid> <menu> <item>")
+    fail("usage: access | motion | windows | tree <window> <depth> | click <window> <path> | type <pid> <text> | menu <pid> <menu> <item>")
 }

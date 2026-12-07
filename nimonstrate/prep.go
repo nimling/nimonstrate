@@ -75,21 +75,24 @@ const a11yScript = `(() => {
 	for (const el of q('h1, h2, h3, h4, h5, h6')) { const level = +el.tagName[1]; if (last && level > last + 1) flag('heading levels do not skip', el, 'h' + last + ' then h' + level); last = level; }
 	for (const el of q('ul, ol')) for (const child of Array.from(el.children)) if (!['LI', 'SCRIPT', 'TEMPLATE'].includes(child.tagName)) { flag('lists hold items', el, child.tagName.toLowerCase() + ' directly inside a list'); break; }
 	const parse = (c) => { const m = c.match(/rgba?\(([^)]+)\)/); if (!m) return null; const p = m[1].split(/[ ,/]+/).filter(Boolean).map(Number); return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 }; };
-	const lum = (c) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b); };
-	const backdrop = (el) => { for (let node = el; node; node = node.parentElement) { const st = getComputedStyle(node); if (st.backgroundImage && st.backgroundImage !== 'none') return null; const c = parse(st.backgroundColor); if (c && c.a >= 0.95) return c; } return { r: 255, g: 255, b: 255, a: 1 }; };
-	let contrastChecked = 0;
+	const boxOf = (el) => { const r = el.getBoundingClientRect(); return { x: r.x + scrollX, y: r.y + scrollY, w: r.width, h: r.height }; };
+	const backdrop = (el) => { const layers = []; for (let node = el; node; node = node.parentElement) { const st = getComputedStyle(node); if (st.backgroundImage && st.backgroundImage !== 'none') return null; const c = parse(st.backgroundColor); if (!c || c.a === 0) continue; layers.push(c); if (c.a >= 1) break; } return layers; };
+	const texts = [];
 	for (const el of q('p, li, a, button, label, span, h1, h2, h3, h4, h5, h6, td, th, dd, dt')) {
-		if (contrastChecked > 400) break;
+		if (texts.length > 400) break;
 		if (!visible(el) || !Array.from(el.childNodes).some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
 		const st = getComputedStyle(el);
-		const fg = parse(st.color); const bg = backdrop(el);
-		if (!fg || !bg || fg.a < 0.95) continue;
-		contrastChecked++;
-		const a = lum(fg), b = lum(bg);
-		const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-		const size = parseFloat(st.fontSize); const bold = parseInt(st.fontWeight, 10) >= 700;
-		const need = size >= 24 || (bold && size >= 18.66) ? 3 : 4.5;
-		if (ratio < need) flag('text contrast', el, ratio.toFixed(2) + ':1, needs ' + need + ':1 for "' + (el.textContent || '').trim().slice(0, 40) + '"');
+		const color = parse(st.color); const backgrounds = backdrop(el);
+		if (!color || !backgrounds) continue;
+		texts.push({ selector: path(el), box: boxOf(el), text: (el.textContent || '').trim().slice(0, 40), color, backgrounds, size: parseFloat(st.fontSize), bold: parseInt(st.fontWeight, 10) >= 700 });
+	}
+	const controls = [];
+	for (const el of q('a[href], button, input:not([type=hidden]), select, textarea, summary, [role="button"], [role="link"], [role="tab"], [role="menuitem"], [role="checkbox"], [role="radio"], [role="switch"]')) {
+		if (controls.length > 400) break;
+		if (!visible(el) || el.disabled) continue;
+		const link = el.tagName === 'A' || el.getAttribute('role') === 'link';
+		const inline = link && getComputedStyle(el).display === 'inline' && !!el.parentElement && Array.from(el.parentElement.childNodes).some((n) => n.nodeType === 3 && n.textContent.trim());
+		controls.push({ selector: path(el), box: boxOf(el), inline });
 	}
 	const vp = (document.querySelector('meta[name=viewport]') || {}).content || '';
 	const zoomBlocked = /user-scalable\s*=\s*no|maximum-scale\s*=\s*1(\D|$)/i.test(vp);
@@ -97,7 +100,7 @@ const a11yScript = `(() => {
 	const lang = document.documentElement.lang || '';
 	const langValid = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(lang);
 	const landmarks = { main: q('main, [role=main]').length, nav: q('nav, [role=navigation]').length, banner: q('header:not(article header):not(section header), [role=banner]').length, contentinfo: q('footer:not(article footer):not(section footer), [role=contentinfo]').length };
-	return { findings, contrastChecked, zoomBlocked, skipLink, langValid, landmarks };
+	return { findings, texts, controls, zoomBlocked, skipLink, langValid, landmarks };
 })()`
 
 const headScript = `(() => {
@@ -188,19 +191,89 @@ type headLink struct {
 	Media    string `json:"media"`
 }
 
+const (
+	a11yContrastFloor      = 4.5
+	a11yContrastLargeFloor = 3.0
+	a11yLargeText          = 24.0
+	a11yLargeBoldText      = 18.66
+	a11yControlFloor       = 24.0
+)
+
 type a11yFinding struct {
-	Rule     string `json:"rule"`
+	Rule     string  `json:"rule"`
+	Selector string  `json:"selector"`
+	Detail   string  `json:"detail"`
+	Box      *box    `json:"box,omitempty"`
+	Number   float64 `json:"number,omitempty"`
+}
+
+type a11yColour struct {
+	R float64 `json:"r"`
+	G float64 `json:"g"`
+	B float64 `json:"b"`
+	A float64 `json:"a"`
+}
+
+type a11yText struct {
+	Selector    string       `json:"selector"`
+	Box         box          `json:"box"`
+	Text        string       `json:"text"`
+	Colour      a11yColour   `json:"color"`
+	Backgrounds []a11yColour `json:"backgrounds"`
+	Size        float64      `json:"size"`
+	Bold        bool         `json:"bold"`
+}
+
+type a11yControl struct {
 	Selector string `json:"selector"`
-	Detail   string `json:"detail"`
+	Box      box    `json:"box"`
+	Inline   bool   `json:"inline"`
 }
 
 type a11yInfo struct {
-	Findings        []a11yFinding  `json:"findings"`
-	ContrastChecked int            `json:"contrastChecked"`
-	ZoomBlocked     bool           `json:"zoomBlocked"`
-	SkipLink        bool           `json:"skipLink"`
-	LangValid       bool           `json:"langValid"`
-	Landmarks       map[string]int `json:"landmarks"`
+	Findings    []a11yFinding  `json:"findings"`
+	Texts       []a11yText     `json:"texts"`
+	Controls    []a11yControl  `json:"controls"`
+	ZoomBlocked bool           `json:"zoomBlocked"`
+	SkipLink    bool           `json:"skipLink"`
+	LangValid   bool           `json:"langValid"`
+	Landmarks   map[string]int `json:"landmarks"`
+}
+
+func (c a11yColour) over(below desktopColour) desktopColour {
+	return desktopColour{R: c.R*c.A + below.R*(1-c.A), G: c.G*c.A + below.G*(1-c.A), B: c.B*c.A + below.B*(1-c.A)}
+}
+
+func a11yContrast(texts []a11yText) []a11yFinding {
+	var findings []a11yFinding
+	for _, text := range texts {
+		background := desktopColour{R: 255, G: 255, B: 255}
+		for index := len(text.Backgrounds) - 1; index >= 0; index-- {
+			background = text.Backgrounds[index].over(background)
+		}
+		colour := text.Colour.over(background)
+		need := a11yContrastFloor
+		if text.Size >= a11yLargeText || (text.Bold && text.Size >= a11yLargeBoldText) {
+			need = a11yContrastLargeFloor
+		}
+		if ratio := colour.contrast(background); ratio < need {
+			frame := text.Box
+			findings = append(findings, a11yFinding{Rule: "text contrast", Selector: text.Selector, Box: &frame, Number: round2(ratio), Detail: colour.hex() + " on " + background.hex() + " is " + ftoa(round2(ratio)) + ":1, needs " + strconv.FormatFloat(need, 'f', -1, 64) + ":1 at " + strconv.FormatFloat(text.Size, 'f', -1, 64) + " px" + boolText(text.Bold, " bold", "") + " for " + strconv.Quote(text.Text)})
+		}
+	}
+	return findings
+}
+
+func a11yControls(controls []a11yControl) []a11yFinding {
+	var findings []a11yFinding
+	for _, control := range controls {
+		if control.Inline || (control.Box.W >= a11yControlFloor && control.Box.H >= a11yControlFloor) {
+			continue
+		}
+		frame := control.Box
+		findings = append(findings, a11yFinding{Rule: "control size", Selector: control.Selector, Box: &frame, Number: round2(min(control.Box.W, control.Box.H)), Detail: ftoa(round2(control.Box.W)) + " x " + ftoa(round2(control.Box.H)) + " css px, under " + strconv.FormatFloat(a11yControlFloor, 'f', -1, 64) + " by " + strconv.FormatFloat(a11yControlFloor, 'f', -1, 64)})
+	}
+	return findings
 }
 
 type check struct {
@@ -850,15 +923,19 @@ func prepPage(s *Session, c chart, deepA11y bool) (prepReport, error) {
 
 	var a11y a11yInfo
 	_ = s.pageEval(a11yScript, &a11y)
+	a11y.Findings = append(append(a11y.Findings, a11yContrast(a11y.Texts)...), a11yControls(a11y.Controls)...)
 	byRule := map[string][]a11yFinding{}
 	for _, finding := range a11y.Findings {
 		byRule[finding.Rule] = append(byRule[finding.Rule], finding)
 	}
-	for _, rule := range []string{"unique ids", "buttons have a name", "fields have a label", "aria references resolve", "roles are valid", "no focus inside aria-hidden", "no positive tabindex", "images have alt", "frames have a title", "heading levels do not skip", "lists hold items", "text contrast", "no autoplay with sound"} {
+	for _, rule := range []string{"unique ids", "buttons have a name", "fields have a label", "aria references resolve", "roles are valid", "no focus inside aria-hidden", "no positive tabindex", "images have alt", "frames have a title", "heading levels do not skip", "lists hold items", "text contrast", "control size", "no autoplay with sound"} {
 		found := byRule[rule]
 		detail := strconv.Itoa(len(found)) + " found"
 		if rule == "text contrast" {
-			detail += " in " + strconv.Itoa(a11y.ContrastChecked) + " text elements on a solid background"
+			detail += " in " + strconv.Itoa(len(a11y.Texts)) + " text elements on a solid background"
+		}
+		if rule == "control size" {
+			detail += " in " + strconv.Itoa(len(a11y.Controls)) + " controls, inline links in text aside"
 		}
 		if len(found) > 0 {
 			detail += ", first " + found[0].Selector + ": " + found[0].Detail
@@ -1107,7 +1184,11 @@ func prepMarkdown(report prepReport, c chart) string {
 	if len(report.A11y) > 0 {
 		out.WriteString("\n## Accessibility findings\n\n")
 		for i, finding := range report.A11y {
-			out.WriteString(strconv.Itoa(i+1) + ". **" + finding.Rule + "** `" + finding.Selector + "`: " + finding.Detail + "\n")
+			at := ""
+			if finding.Box != nil {
+				at = " at " + ftoa(finding.Box.X) + "," + ftoa(finding.Box.Y) + " " + ftoa(finding.Box.W) + "x" + ftoa(finding.Box.H)
+			}
+			out.WriteString(strconv.Itoa(i+1) + ". **" + finding.Rule + "** `" + finding.Selector + "`" + at + ": " + finding.Detail + "\n")
 		}
 	}
 	return out.String()
@@ -1326,7 +1407,7 @@ func init() {
 		sub.Flags().StringVar(&prepOut, "out", "", "the folder for the prep files, default <store>/<host>/prep")
 		sub.Flags().StringVar(&prepViewports, "viewport", "", "run each named viewport, comma separated: mobile, tablet, desktop, wide, or WxH")
 		sub.Flags().BoolVar(&prepPreviews, "previews", true, "render how the link unfurls on Google, Slack, Facebook, X, LinkedIn, Discord, iMessage and WhatsApp into previews/<route>.png")
-		sub.Flags().BoolVar(&prepA11y, "a11y", false, "list every accessibility and aria finding with the selector of the element, not only the first per rule")
+		sub.Flags().BoolVar(&prepA11y, "a11y", false, "list every accessibility and aria finding with the selector of the element, and for text contrast and control size its box and the number, not only the first per rule")
 	}
 	prepCmd.AddCommand(prepPageCmd, prepSiteCmd)
 	rootCmd.AddCommand(prepCmd)

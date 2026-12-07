@@ -34,6 +34,8 @@ const (
 	desktopEdgeTolerance   = 0.5
 	desktopColourTolerance = 8.0
 	desktopSampleCeiling   = 40000
+	desktopMotionFloor     = 0.1
+	desktopMotionInterval  = 500 * time.Millisecond
 	desktopColourProfile   = "/System/Library/ColorSync/Profiles/sRGB Profile.icc"
 )
 
@@ -89,6 +91,15 @@ type desktopFinding struct {
 	Detail  string  `json:"detail"`
 }
 
+type desktopSkip struct {
+	Check  string `json:"check"`
+	Detail string `json:"detail"`
+}
+
+type desktopMotion struct {
+	Reduce bool `json:"reduce"`
+}
+
 type desktopReport struct {
 	App      string           `json:"app"`
 	Window   desktopWindow    `json:"window"`
@@ -96,6 +107,7 @@ type desktopReport struct {
 	Image    string           `json:"image"`
 	File     string           `json:"file"`
 	Findings []desktopFinding `json:"findings"`
+	Skipped  []desktopSkip    `json:"skipped"`
 }
 
 type desktopColour struct {
@@ -669,6 +681,29 @@ func desktopColours(root desktopElement, img image.Image, tokens desktopTokens) 
 	return findings, nil
 }
 
+func desktopMoved(root desktopElement, first image.Image, second image.Image, interval time.Duration) []desktopFinding {
+	bounds := first.Bounds()
+	if bounds != second.Bounds() {
+		return []desktopFinding{{Check: "motion", Element: root.label(), Frame: root.Frame, Number: 100, Detail: "the render went from " + strconv.Itoa(bounds.Dx()) + "x" + strconv.Itoa(bounds.Dy()) + " to " + strconv.Itoa(second.Bounds().Dx()) + "x" + strconv.Itoa(second.Bounds().Dy()) + " px in " + interval.String() + " with reduce motion on"}}
+	}
+	changed := 0
+	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+		for x := bounds.Min.X; x < bounds.Max.X; x++ {
+			r, g, b, _ := first.At(x, y).RGBA()
+			r2, g2, b2, _ := second.At(x, y).RGBA()
+			before := desktopColour{R: float64(r >> 8), G: float64(g >> 8), B: float64(b >> 8)}
+			if before.distance(desktopColour{R: float64(r2 >> 8), G: float64(g2 >> 8), B: float64(b2 >> 8)}) > desktopColourTolerance {
+				changed++
+			}
+		}
+	}
+	share := 100 * float64(changed) / float64(bounds.Dx()*bounds.Dy())
+	if share <= desktopMotionFloor {
+		return nil
+	}
+	return []desktopFinding{{Check: "motion", Element: root.label(), Frame: root.Frame, Number: round2(share), Detail: ftoa(round2(share)) + "% of the render, " + strconv.Itoa(changed) + " px, changed in " + interval.String() + " with reduce motion on"}}
+}
+
 func desktopChecks(root desktopElement, img image.Image, step float64, tokens desktopTokens) ([]desktopFinding, error) {
 	findings := []desktopFinding{}
 	findings = append(findings, desktopClipped(root)...)
@@ -716,6 +751,7 @@ var (
 	desktopDepth       int
 	desktopTokensFile  string
 	desktopStep        float64
+	desktopInterval    time.Duration
 	desktopExpectText  string
 	desktopVisible     bool
 	desktopEnabled     bool
@@ -857,8 +893,8 @@ var desktopMenuCmd = &cobra.Command{
 }
 
 var desktopDesignCmd = &cobra.Command{
-	Use:   "design <app> [--window title] [--tokens file] [--step pt]",
-	Short: "Check the design of a native app window without a model: clipped text, overlapping siblings, controls under 24 pt, spacing off the step, edges 1 to 3 pt misaligned and text contrast under 4.5 from the render, and with --tokens every colour and spacing off a token; exits 1 on a finding",
+	Use:   "design <app> [--window title] [--tokens file] [--step pt] [--interval duration]",
+	Short: "Check the design of a native app window without a model: clipped text, overlapping siblings, controls under 24 pt, spacing off the step, edges 1 to 3 pt misaligned, text contrast under 4.5 from the render and, with reduce motion on in the system, a render that still moves between two captures, and with --tokens every colour and spacing off a token; exits 1 on a finding",
 	Long: `Check the design of one window of a native app from the accessibility tree it reports and from its end render, without a model.
 
   clipped text    a text element whose frame leaves its parent, a scroll area aside
@@ -867,11 +903,13 @@ var desktopDesignCmd = &cobra.Command{
   spacing step    a gap between neighbouring siblings off the --step, gaps over 16 steps aside
   alignment       neighbouring siblings in a row or a column whose nearest edges or centres are 1 to 3 pt apart
   contrast        the text and background colours sampled in each text frame, under 4.5:1
+  motion          with reduce motion on in System Settings, more than 0.1% of the pixels differing by more than 8 of 255
+                  on a channel between two captures --interval apart; skipped, and listed as skipped, with the setting off
 
 --tokens is a json of colors (name: #rrggbb), radii, sizes and spacing (name: pt). With it a gap is held to the spacing
 tokens instead of the step, and every sampled colour more than 8 of 255 from a colour token on a channel is a finding.
 
-The tree, the png and the findings are written under <store>/<app>/design. Exits 1 when there is a finding.`,
+The tree, the png, the second capture as <window>.motion.png and the findings are written under <store>/<app>/design. Exits 1 when there is a finding.`,
 	Example:     "  nimon desktop design Slyed --tokens tokens.json",
 	Annotations: map[string]string{"mcp": "read"},
 	Args:        cobra.ExactArgs(1),
@@ -889,6 +927,9 @@ The tree, the png and the findings are written under <store>/<app>/design. Exits
 		if desktopStep <= 0 {
 			return cli.Rejected("--step is a positive number of points, got "+ftoa(desktopStep), "")
 		}
+		if desktopInterval <= 0 {
+			return cli.Rejected("--interval is a positive duration, got "+desktopInterval.String(), "")
+		}
 		window, err := desktopWindowFor(args[0])
 		if err != nil {
 			return err
@@ -897,26 +938,46 @@ The tree, the png and the findings are written under <store>/<app>/design. Exits
 		if err != nil {
 			return err
 		}
+		var motion desktopMotion
+		if err := desktopCall(&motion, "motion"); err != nil {
+			return err
+		}
 		dir, err := desktopStore(args[0], "design")
 		if err != nil {
 			return err
 		}
 		name := slugify(orDefault(window.Title, "window"))
-		report := desktopReport{App: args[0], Window: window, Tree: filepath.Join(dir, name+".tree.json"), Image: filepath.Join(dir, name+".png"), File: filepath.Join(dir, name+".findings.json")}
-		if err := desktopCapture(window, report.Image); err != nil {
-			return err
+		report := desktopReport{App: args[0], Window: window, Tree: filepath.Join(dir, name+".tree.json"), Image: filepath.Join(dir, name+".png"), File: filepath.Join(dir, name+".findings.json"), Skipped: []desktopSkip{}}
+		files := []string{report.Image}
+		if motion.Reduce {
+			files = append(files, filepath.Join(dir, name+".motion.png"))
 		}
-		raw, err := os.ReadFile(report.Image)
+		var renders []image.Image
+		for index, file := range files {
+			if index > 0 {
+				time.Sleep(desktopInterval)
+			}
+			if err := desktopCapture(window, file); err != nil {
+				return err
+			}
+			raw, err := os.ReadFile(file)
+			if err != nil {
+				return err
+			}
+			img, err := png.Decode(bytes.NewReader(raw))
+			if err != nil {
+				return err
+			}
+			renders = append(renders, img)
+		}
+		report.Findings, err = desktopChecks(root, renders[0], desktopStep, tokens)
 		if err != nil {
 			return err
 		}
-		img, err := png.Decode(bytes.NewReader(raw))
-		if err != nil {
-			return err
-		}
-		report.Findings, err = desktopChecks(root, img, desktopStep, tokens)
-		if err != nil {
-			return err
+		if motion.Reduce {
+			report.Findings = append(report.Findings, desktopMoved(root, renders[0], renders[1], desktopInterval)...)
+		} else {
+			report.Skipped = append(report.Skipped, desktopSkip{Check: "motion", Detail: "reduce motion is off in System Settings > Accessibility > Motion"})
 		}
 		if err := writeJSON(report.Tree, root); err != nil {
 			return err
@@ -931,6 +992,9 @@ The tree, the png and the findings are written under <store>/<app>/design. Exits
 		} else {
 			for _, finding := range report.Findings {
 				cmd.Println(pad(finding.Check, 14) + " " + finding.Element + " at " + ftoa(finding.Frame.X) + "," + ftoa(finding.Frame.Y) + " " + ftoa(finding.Frame.W) + "x" + ftoa(finding.Frame.H) + ": " + finding.Detail)
+			}
+			for _, skip := range report.Skipped {
+				cmd.Println(pad(skip.Check, 14) + " skipped: " + skip.Detail)
 			}
 			cmd.Println(report.File)
 		}
@@ -992,6 +1056,7 @@ func init() {
 	desktopTreeCmd.Flags().IntVar(&desktopDepth, "depth", 0, "how many levels of the tree to read, the whole tree by default")
 	desktopDesignCmd.Flags().StringVar(&desktopTokensFile, "tokens", "", "a json of colors, radii, sizes and spacing; every sampled colour and measured gap off a token is a finding")
 	desktopDesignCmd.Flags().Float64Var(&desktopStep, "step", desktopStepDefault, "the base step in points a gap between siblings is held to")
+	desktopDesignCmd.Flags().DurationVar(&desktopInterval, "interval", desktopMotionInterval, "how long apart the two captures of the motion check are taken")
 	desktopExpectCmd.Flags().StringVar(&desktopExpectText, "text", "", "the title or value of the element contains this, or matches /pattern/")
 	desktopExpectCmd.Flags().BoolVar(&desktopVisible, "visible", false, "the element has a size and its frame is inside the window")
 	desktopExpectCmd.Flags().BoolVar(&desktopEnabled, "enabled", false, "the element is enabled")

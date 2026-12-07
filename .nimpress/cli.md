@@ -70,7 +70,7 @@ nimon
   desktop click <app> <target> [--window]                         click a role:name or a text of the tree, by its press action or a mouse event at its centre
   desktop type <app> <text> [--window]                            type into the focused element as key events sent to the app process
   desktop menu <app> <menu> <item> [--window]                     pick an item of the menu bar by the menu title and the item title
-  desktop design <app> [--window --tokens <file> --step 4]        clipped text, overlap, controls under 24 pt, spacing off the step, edges 1 to 3 pt off, text contrast under 4.5 and with --tokens colour and spacing off a token; no model, exit 1 on a finding
+  desktop design <app> [--window --tokens <file> --step 4 --interval 500ms]   clipped text, overlap, controls under 24 pt, spacing off the step, edges 1 to 3 pt off, text contrast under 4.5, motion between two captures --interval apart with reduce motion on in the system, skipped with it off, and with --tokens colour and spacing off a token; no model, exit 1 on a finding
   desktop expect <app> <target> [--window --text --visible --enabled]   assert the element is in the tree, holds the text, is visible or enabled; exit 1 when it does not hold
   report [url]                                                    one document of features, data, prep, security and bugs, recurring findings rolled up, changes since last run
   resize <WxH|mobile|tablet|desktop|wide>                         set the viewport so the page relayouts
@@ -81,7 +81,7 @@ nimon
   story start <name> [--codegen --video --gif] | stop [--file --gif] | new | list | resolve | run | check   repeatable flows per host, recorded by doing them; --codegen writes what a person does
   pace [fast|human] [--instant on|off --speed --typing --settle --hold]   still [--for]   fast by default; human while recording; tune the cursor and typing, wait for the page to go still
   site show|learn|diff|selectors [url] [--global; learn: --depth 0 --max 500]   the host model: fingerprints, shared regions, class census, selectors, versions, cached diff
-  prep page|site [route|url] [--viewport mobile,tablet,desktop,wide|WxH --a11y --previews=false --global --out; site: --depth 2 --max 30]   search, share preview, embed, AI, app, accessibility and content readiness, scored, with a preview image per platform and version detection
+  prep page|site [route|url] [--viewport mobile,tablet,desktop,wide|WxH --a11y --previews=false --global --out; site: --depth 2 --max 30]   search, share preview, embed, AI, app, accessibility and content readiness, scored, accessibility with text contrast under 4.5 (3 for large text) on the composited background and controls under 24 by 24 css px, --a11y listing each finding with selector, box and number, with a preview image per platform and version detection
   mode [read|post|write]                                         read refuses everything that changes state; post fills and submits forms, refuses deletes, payments and sign outs, and writes each submit with what was sent and received
   pr prepare <n|sha|from..to>                                    context.md, surface.md, diff.patch and proposed stories under .nimon/pr/<key>/
   config get | list | set [--to <name>|--local] key=value... | use <name> | init [name] | local on|off | path
