@@ -1,0 +1,1000 @@
+package nimonstrate
+
+import (
+	"bytes"
+	"crypto/sha256"
+	_ "embed"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"image"
+	"image/png"
+	"math"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/nimling/nimbody/cli"
+	"github.com/spf13/cobra"
+)
+
+//go:embed desktop/helper.swift
+var desktopSource []byte
+
+const (
+	desktopStepDefault     = 4.0
+	desktopSpacingCeiling  = 16
+	desktopControlFloor    = 24.0
+	desktopContrastFloor   = 4.5
+	desktopEdgeTolerance   = 0.5
+	desktopColourTolerance = 8.0
+	desktopSampleCeiling   = 40000
+	desktopColourProfile   = "/System/Library/ColorSync/Profiles/sRGB Profile.icc"
+)
+
+type desktopWindow struct {
+	ID    int    `json:"id"`
+	PID   int    `json:"pid"`
+	App   string `json:"app"`
+	Title string `json:"title"`
+	Layer int    `json:"layer"`
+	Frame box    `json:"frame"`
+}
+
+type desktopElement struct {
+	Role     string           `json:"role"`
+	Subrole  string           `json:"subrole,omitempty"`
+	Title    string           `json:"title,omitempty"`
+	Value    string           `json:"value,omitempty"`
+	Frame    box              `json:"frame"`
+	Enabled  bool             `json:"enabled"`
+	Focused  bool             `json:"focused"`
+	Actions  []string         `json:"actions,omitempty"`
+	Children []desktopElement `json:"children,omitempty"`
+}
+
+type desktopAccess struct {
+	Accessibility bool `json:"accessibility"`
+	Screen        bool `json:"screen"`
+}
+
+type desktopActed struct {
+	Via string  `json:"via"`
+	X   float64 `json:"x"`
+	Y   float64 `json:"y"`
+}
+
+type desktopFailure struct {
+	Error      string `json:"error"`
+	Permission string `json:"permission"`
+}
+
+type desktopTokens struct {
+	Colors  map[string]string  `json:"colors"`
+	Radii   map[string]float64 `json:"radii"`
+	Sizes   map[string]float64 `json:"sizes"`
+	Spacing map[string]float64 `json:"spacing"`
+}
+
+type desktopFinding struct {
+	Check   string  `json:"check"`
+	Element string  `json:"element"`
+	Frame   box     `json:"frame"`
+	Number  float64 `json:"number"`
+	Detail  string  `json:"detail"`
+}
+
+type desktopReport struct {
+	App      string           `json:"app"`
+	Window   desktopWindow    `json:"window"`
+	Tree     string           `json:"tree"`
+	Image    string           `json:"image"`
+	File     string           `json:"file"`
+	Findings []desktopFinding `json:"findings"`
+}
+
+type desktopColour struct {
+	R float64
+	G float64
+	B float64
+}
+
+func desktopHelper() (string, error) {
+	if runtime.GOOS != "darwin" {
+		return "", cli.Refused("nimon desktop runs on macOS only, this is "+runtime.GOOS, "")
+	}
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(desktopSource)
+	dir := filepath.Join(cache, "nimon")
+	binary := filepath.Join(dir, "desktop-"+hex.EncodeToString(sum[:8]))
+	if fileExists(binary) {
+		return binary, nil
+	}
+	swiftc, err := exec.LookPath("swiftc")
+	if err != nil {
+		return "", cli.Refused("swiftc is not on PATH, the desktop helper cannot be compiled", "xcode-select --install")
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	source := binary + ".swift"
+	if err := os.WriteFile(source, desktopSource, 0o644); err != nil {
+		return "", err
+	}
+	building := binary + "." + strconv.Itoa(os.Getpid())
+	trace("swiftc %s", source)
+	if out, err := exec.Command(swiftc, "-O", "-o", building, source).CombinedOutput(); err != nil {
+		return "", &cli.Error{Code: cli.ExitFailure, Message: "the desktop helper did not compile: " + strings.TrimSpace(string(out)), Cause: err}
+	}
+	if err := os.Rename(building, binary); err != nil {
+		return "", err
+	}
+	return binary, nil
+}
+
+func desktopHost() string {
+	pid := os.Getppid()
+	for pid > 1 {
+		out, err := exec.Command("ps", "-o", "ppid=,comm=", "-p", strconv.Itoa(pid)).Output()
+		if err != nil {
+			break
+		}
+		parent, command, _ := strings.Cut(strings.TrimSpace(string(out)), " ")
+		if bundle, _, found := strings.Cut(command, ".app/"); found {
+			return strings.TrimSpace(bundle) + ".app"
+		}
+		pid, err = strconv.Atoi(parent)
+		if err != nil {
+			break
+		}
+	}
+	self, _ := os.Executable()
+	return self
+}
+
+func desktopDenied(permission string) error {
+	host := desktopHost()
+	if permission == "screen" {
+		return cli.Refused("Screen Recording permission is missing for "+host, "System Settings > Privacy & Security > Screen & System Audio Recording, switch "+filepath.Base(host)+" on, then run the command again")
+	}
+	return cli.Refused("Accessibility permission is missing for "+host, "System Settings > Privacy & Security > Accessibility, switch "+filepath.Base(host)+" on, then run the command again")
+}
+
+func desktopCall(result any, args ...string) error {
+	helper, err := desktopHelper()
+	if err != nil {
+		return err
+	}
+	trace("%s %s", filepath.Base(helper), strings.Join(args, " "))
+	var stderr bytes.Buffer
+	command := exec.Command(helper, args...)
+	command.Stderr = &stderr
+	out, err := command.Output()
+	if err != nil {
+		var failure desktopFailure
+		if json.Unmarshal(out, &failure) != nil || failure.Error == "" {
+			return &cli.Error{Code: cli.ExitFailure, Message: "the desktop helper failed: " + strings.TrimSpace(stderr.String()), Cause: err}
+		}
+		if failure.Permission != "" {
+			return desktopDenied(failure.Permission)
+		}
+		return cli.Refused(failure.Error, "")
+	}
+	return json.Unmarshal(out, result)
+}
+
+func desktopWindows(app string) ([]desktopWindow, error) {
+	var all []desktopWindow
+	if err := desktopCall(&all, "windows"); err != nil {
+		return nil, err
+	}
+	if app == "" {
+		return all, nil
+	}
+	listed := []desktopWindow{}
+	for _, window := range all {
+		if strings.EqualFold(window.App, app) {
+			listed = append(listed, window)
+		}
+	}
+	return listed, nil
+}
+
+func desktopWindowFor(app string) (desktopWindow, error) {
+	listed, err := desktopWindows(app)
+	if err != nil {
+		return desktopWindow{}, err
+	}
+	for _, window := range listed {
+		if window.Layer == 0 && strings.Contains(strings.ToLower(window.Title), strings.ToLower(desktopWindowTitle)) {
+			return window, nil
+		}
+	}
+	wanted := "no on-screen window of " + app
+	if desktopWindowTitle != "" {
+		wanted += " titled " + strconv.Quote(desktopWindowTitle)
+	}
+	return desktopWindow{}, cli.Refused(wanted, "nimon desktop windows lists the windows on screen")
+}
+
+func desktopTree(window desktopWindow, depth int) (desktopElement, error) {
+	var root desktopElement
+	err := desktopCall(&root, "tree", strconv.Itoa(window.ID), strconv.Itoa(depth))
+	return root, err
+}
+
+func desktopCapture(window desktopWindow, file string) error {
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		return err
+	}
+	out, err := exec.Command("screencapture", "-x", "-o", "-l", strconv.Itoa(window.ID), file).CombinedOutput()
+	if err != nil || !fileExists(file) {
+		var access desktopAccess
+		if err := desktopCall(&access, "access"); err != nil {
+			return err
+		}
+		if !access.Screen {
+			return desktopDenied("screen")
+		}
+		return &cli.Error{Code: cli.ExitFailure, Message: "screencapture did not write window " + strconv.Itoa(window.ID) + ": " + strings.TrimSpace(string(out)), Cause: err}
+	}
+	if out, err := exec.Command("sips", "-m", desktopColourProfile, file).CombinedOutput(); err != nil {
+		return &cli.Error{Code: cli.ExitFailure, Message: "sips did not convert the capture to sRGB: " + strings.TrimSpace(string(out)), Cause: err}
+	}
+	return nil
+}
+
+func desktopStore(app string, kind string) (string, error) {
+	return storePath(false, "desktop://"+slugify(app), kind)
+}
+
+func (e desktopElement) name() string {
+	if e.Title != "" {
+		return e.Title
+	}
+	return e.Value
+}
+
+func (e desktopElement) label() string {
+	if name := e.name(); name != "" {
+		return e.Role + " " + strconv.Quote(clip(name))
+	}
+	return e.Role
+}
+
+func (e desktopElement) walk(path string, parent *desktopElement, visit func(element *desktopElement, parent *desktopElement, path string)) {
+	visit(&e, parent, path)
+	for index := range e.Children {
+		below := strconv.Itoa(index)
+		if path != "" {
+			below = path + "." + below
+		}
+		e.Children[index].walk(below, &e, visit)
+	}
+}
+
+func desktopFind(root desktopElement, target string) (desktopElement, string, bool) {
+	role, name, typed := strings.Cut(target, ":")
+	matchers := []func(element *desktopElement) bool{}
+	if typed {
+		role = strings.TrimPrefix(strings.ToLower(role), "ax")
+		named := func(element *desktopElement) bool {
+			return strings.TrimPrefix(strings.ToLower(element.Role), "ax") == role
+		}
+		matchers = append(matchers,
+			func(element *desktopElement) bool { return named(element) && strings.EqualFold(element.name(), name) },
+			func(element *desktopElement) bool {
+				return named(element) && strings.Contains(strings.ToLower(element.name()), strings.ToLower(name))
+			})
+	}
+	matchers = append(matchers,
+		func(element *desktopElement) bool {
+			return strings.EqualFold(element.Title, target) || strings.EqualFold(element.Value, target)
+		},
+		func(element *desktopElement) bool {
+			wanted := strings.ToLower(target)
+			return strings.Contains(strings.ToLower(element.Title), wanted) || strings.Contains(strings.ToLower(element.Value), wanted)
+		})
+	for _, matches := range matchers {
+		var found *desktopElement
+		var at string
+		root.walk("", nil, func(element *desktopElement, _ *desktopElement, path string) {
+			if found == nil && matches(element) {
+				hit := *element
+				found, at = &hit, path
+			}
+		})
+		if found != nil {
+			return *found, at, true
+		}
+	}
+	return desktopElement{}, "", false
+}
+
+func desktopResolve(app string, target string) (desktopWindow, desktopElement, string, error) {
+	window, err := desktopWindowFor(app)
+	if err != nil {
+		return window, desktopElement{}, "", err
+	}
+	root, err := desktopTree(window, 0)
+	if err != nil {
+		return window, desktopElement{}, "", err
+	}
+	element, path, found := desktopFind(root, target)
+	if !found {
+		return window, desktopElement{}, "", cli.Refused("nothing in the tree of "+app+" matches "+target, "nimon desktop tree "+app+" prints the roles and names")
+	}
+	return window, element, path, nil
+}
+
+func (b box) intersect(other box) box {
+	left, top := math.Max(b.X, other.X), math.Max(b.Y, other.Y)
+	right, bottom := math.Min(b.X+b.W, other.X+other.W), math.Min(b.Y+b.H, other.Y+other.H)
+	if right <= left || bottom <= top {
+		return box{}
+	}
+	return box{X: left, Y: top, W: right - left, H: bottom - top}
+}
+
+func (b box) holds(other box) bool {
+	return other.X >= b.X-desktopEdgeTolerance && other.Y >= b.Y-desktopEdgeTolerance &&
+		other.X+other.W <= b.X+b.W+desktopEdgeTolerance && other.Y+other.H <= b.Y+b.H+desktopEdgeTolerance
+}
+
+func desktopText(element *desktopElement) bool {
+	switch element.Role {
+	case "AXStaticText", "AXTextField", "AXTextArea", "AXHeading":
+		return element.name() != ""
+	}
+	return false
+}
+
+func desktopControl(element *desktopElement) bool {
+	switch element.Subrole {
+	case "AXCloseButton", "AXMinimizeButton", "AXZoomButton", "AXFullScreenButton":
+		return false
+	}
+	switch element.Role {
+	case "AXButton", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXMenuButton", "AXSlider", "AXTextField", "AXComboBox", "AXDisclosureTriangle", "AXIncrementor", "AXColorWell", "AXLink", "AXSwitch":
+		return true
+	}
+	return false
+}
+
+func desktopShown(root desktopElement, visit func(element *desktopElement, parent *desktopElement, siblings []*desktopElement)) {
+	root.walk("", nil, func(element *desktopElement, parent *desktopElement, _ string) {
+		if element.Frame.W <= 0 || element.Frame.H <= 0 || root.Frame.intersect(element.Frame).W == 0 {
+			return
+		}
+		var siblings []*desktopElement
+		for index := range element.Children {
+			child := &element.Children[index]
+			if child.Frame.W > 0 && child.Frame.H > 0 && root.Frame.intersect(child.Frame).W > 0 {
+				siblings = append(siblings, child)
+			}
+		}
+		visit(element, parent, siblings)
+	})
+}
+
+func desktopClipped(root desktopElement) []desktopFinding {
+	var findings []desktopFinding
+	desktopShown(root, func(element *desktopElement, parent *desktopElement, _ []*desktopElement) {
+		if parent == nil || !desktopText(element) || parent.Role == "AXScrollArea" || parent.Frame.W <= 0 || parent.Frame.H <= 0 {
+			return
+		}
+		inside, outer := element.Frame, parent.Frame
+		over := math.Max(math.Max(outer.X-inside.X, outer.Y-inside.Y), math.Max(inside.X+inside.W-outer.X-outer.W, inside.Y+inside.H-outer.Y-outer.H))
+		if over > desktopEdgeTolerance {
+			findings = append(findings, desktopFinding{Check: "clipped text", Element: element.label(), Frame: inside, Number: round2(over), Detail: ftoa(round2(over)) + " pt outside its parent " + parent.label()})
+		}
+	})
+	return findings
+}
+
+func desktopOverlaps(root desktopElement) []desktopFinding {
+	var findings []desktopFinding
+	desktopShown(root, func(_ *desktopElement, _ *desktopElement, siblings []*desktopElement) {
+		for first := range siblings {
+			for second := first + 1; second < len(siblings); second++ {
+				a, b := siblings[first], siblings[second]
+				shared := a.Frame.intersect(b.Frame)
+				if shared.W < 1 || shared.H < 1 || a.Frame.holds(b.Frame) || b.Frame.holds(a.Frame) {
+					continue
+				}
+				findings = append(findings, desktopFinding{Check: "overlap", Element: b.label(), Frame: b.Frame, Number: round2(shared.W * shared.H), Detail: ftoa(round2(shared.W)) + " x " + ftoa(round2(shared.H)) + " pt over its sibling " + a.label()})
+			}
+		}
+	})
+	return findings
+}
+
+func desktopSmall(root desktopElement) []desktopFinding {
+	var findings []desktopFinding
+	desktopShown(root, func(element *desktopElement, _ *desktopElement, _ []*desktopElement) {
+		side := math.Min(element.Frame.W, element.Frame.H)
+		if desktopControl(element) && side < desktopControlFloor {
+			findings = append(findings, desktopFinding{Check: "control size", Element: element.label(), Frame: element.Frame, Number: round2(side), Detail: ftoa(round2(element.Frame.W)) + " x " + ftoa(round2(element.Frame.H)) + " pt, under " + ftoa(desktopControlFloor) + " pt on a side"})
+		}
+	})
+	return findings
+}
+
+func desktopNeighbours(siblings []*desktopElement, visit func(a *desktopElement, b *desktopElement, row bool, gap float64)) {
+	for _, a := range siblings {
+		var right, below *desktopElement
+		for _, b := range siblings {
+			if a == b {
+				continue
+			}
+			shared := box{X: math.Max(a.Frame.X, b.Frame.X), Y: math.Max(a.Frame.Y, b.Frame.Y)}
+			shared.W = math.Min(a.Frame.X+a.Frame.W, b.Frame.X+b.Frame.W) - shared.X
+			shared.H = math.Min(a.Frame.Y+a.Frame.H, b.Frame.Y+b.Frame.H) - shared.Y
+			if shared.H > 0 && b.Frame.X >= a.Frame.X+a.Frame.W-desktopEdgeTolerance && (right == nil || b.Frame.X < right.Frame.X) {
+				right = b
+			}
+			if shared.W > 0 && b.Frame.Y >= a.Frame.Y+a.Frame.H-desktopEdgeTolerance && (below == nil || b.Frame.Y < below.Frame.Y) {
+				below = b
+			}
+		}
+		if right != nil {
+			visit(a, right, true, right.Frame.X-a.Frame.X-a.Frame.W)
+		}
+		if below != nil {
+			visit(a, below, false, below.Frame.Y-a.Frame.Y-a.Frame.H)
+		}
+	}
+}
+
+func desktopSpacing(root desktopElement, step float64, tokens desktopTokens) []desktopFinding {
+	var findings []desktopFinding
+	desktopShown(root, func(_ *desktopElement, _ *desktopElement, siblings []*desktopElement) {
+		desktopNeighbours(siblings, func(a *desktopElement, b *desktopElement, row bool, gap float64) {
+			if gap <= desktopEdgeTolerance || gap > desktopSpacingCeiling*step {
+				return
+			}
+			axis := "below"
+			if row {
+				axis = "right of"
+			}
+			if len(tokens.Spacing) > 0 {
+				name, off := nearestToken(tokens.Spacing, gap)
+				if off > desktopEdgeTolerance {
+					findings = append(findings, desktopFinding{Check: "spacing token", Element: b.label(), Frame: b.Frame, Number: round2(gap), Detail: ftoa(round2(gap)) + " pt " + axis + " " + a.label() + ", nearest token " + name + " is " + ftoa(round2(off)) + " pt away"})
+				}
+				return
+			}
+			if off := math.Abs(gap - math.Round(gap/step)*step); off > desktopEdgeTolerance {
+				findings = append(findings, desktopFinding{Check: "spacing step", Element: b.label(), Frame: b.Frame, Number: round2(gap), Detail: ftoa(round2(gap)) + " pt " + axis + " " + a.label() + ", off the " + ftoa(step) + " pt step"})
+			}
+		})
+	})
+	return findings
+}
+
+func desktopMisaligned(root desktopElement) []desktopFinding {
+	var findings []desktopFinding
+	desktopShown(root, func(_ *desktopElement, _ *desktopElement, siblings []*desktopElement) {
+		desktopNeighbours(siblings, func(a *desktopElement, b *desktopElement, row bool, _ float64) {
+			edges := []string{"left", "centre", "right"}
+			offsets := []float64{math.Abs(a.Frame.X - b.Frame.X), math.Abs(a.Frame.X + a.Frame.W/2 - b.Frame.X - b.Frame.W/2), math.Abs(a.Frame.X + a.Frame.W - b.Frame.X - b.Frame.W)}
+			if row {
+				edges = []string{"top", "centre", "bottom"}
+				offsets = []float64{math.Abs(a.Frame.Y - b.Frame.Y), math.Abs(a.Frame.Y + a.Frame.H/2 - b.Frame.Y - b.Frame.H/2), math.Abs(a.Frame.Y + a.Frame.H - b.Frame.Y - b.Frame.H)}
+			}
+			least := 0
+			for index, offset := range offsets {
+				if offset < offsets[least] {
+					least = index
+				}
+			}
+			if offsets[least] >= 1 && offsets[least] <= 3 {
+				findings = append(findings, desktopFinding{Check: "alignment", Element: b.label(), Frame: b.Frame, Number: round2(offsets[least]), Detail: edges[least] + " " + ftoa(round2(offsets[least])) + " pt off its sibling " + a.label()})
+			}
+		})
+	})
+	return findings
+}
+
+func nearestToken(tokens map[string]float64, value float64) (string, float64) {
+	names := make([]string, 0, len(tokens))
+	for name := range tokens {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	nearest, off := "", math.Inf(1)
+	for _, name := range names {
+		if distance := math.Abs(tokens[name] - value); distance < off {
+			nearest, off = name, distance
+		}
+	}
+	return nearest, off
+}
+
+func round2(value float64) float64 {
+	return math.Round(value*100) / 100
+}
+
+func (c desktopColour) hex() string {
+	return fmt.Sprintf("#%02x%02x%02x", int(math.Round(c.R)), int(math.Round(c.G)), int(math.Round(c.B)))
+}
+
+func (c desktopColour) luminance() float64 {
+	linear := func(channel float64) float64 {
+		channel /= 255
+		if channel <= 0.03928 {
+			return channel / 12.92
+		}
+		return math.Pow((channel+0.055)/1.055, 2.4)
+	}
+	return 0.2126*linear(c.R) + 0.7152*linear(c.G) + 0.0722*linear(c.B)
+}
+
+func (c desktopColour) contrast(other desktopColour) float64 {
+	light, dark := c.luminance(), other.luminance()
+	if dark > light {
+		light, dark = dark, light
+	}
+	return (light + 0.05) / (dark + 0.05)
+}
+
+func (c desktopColour) distance(other desktopColour) float64 {
+	return math.Max(math.Abs(c.R-other.R), math.Max(math.Abs(c.G-other.G), math.Abs(c.B-other.B)))
+}
+
+func parseColour(text string) (desktopColour, error) {
+	raw, err := hex.DecodeString(strings.TrimPrefix(text, "#"))
+	if err != nil || len(raw) != 3 {
+		return desktopColour{}, cli.Rejected("a colour token is #rrggbb, got "+text, "")
+	}
+	return desktopColour{R: float64(raw[0]), G: float64(raw[1]), B: float64(raw[2])}, nil
+}
+
+func desktopSample(img image.Image, window box, frame box) (desktopColour, desktopColour, bool) {
+	bounds := img.Bounds()
+	scale := float64(bounds.Dx()) / window.W
+	shown := window.intersect(frame)
+	area := image.Rect(
+		bounds.Min.X+int(math.Ceil((shown.X-window.X)*scale)), bounds.Min.Y+int(math.Ceil((shown.Y-window.Y)*scale)),
+		bounds.Min.X+int(math.Floor((shown.X+shown.W-window.X)*scale)), bounds.Min.Y+int(math.Floor((shown.Y+shown.H-window.Y)*scale))).Intersect(bounds)
+	if area.Dx() < 2 || area.Dy() < 2 {
+		return desktopColour{}, desktopColour{}, false
+	}
+	stride := int(math.Ceil(math.Sqrt(float64(area.Dx()*area.Dy()) / desktopSampleCeiling)))
+	type bucket struct {
+		count int
+		sum   desktopColour
+	}
+	buckets := map[int]*bucket{}
+	total := 0
+	for y := area.Min.Y; y < area.Max.Y; y += stride {
+		for x := area.Min.X; x < area.Max.X; x += stride {
+			r, g, b, _ := img.At(x, y).RGBA()
+			key := int(r>>12)<<8 | int(g>>12)<<4 | int(b>>12)
+			found := buckets[key]
+			if found == nil {
+				found = &bucket{}
+				buckets[key] = found
+			}
+			found.count++
+			found.sum.R += float64(r >> 8)
+			found.sum.G += float64(g >> 8)
+			found.sum.B += float64(b >> 8)
+			total++
+		}
+	}
+	keys := make([]int, 0, len(buckets))
+	for key := range buckets {
+		keys = append(keys, key)
+	}
+	sort.Ints(keys)
+	mean := func(key int) desktopColour {
+		found := buckets[key]
+		count := float64(found.count)
+		return desktopColour{R: found.sum.R / count, G: found.sum.G / count, B: found.sum.B / count}
+	}
+	ground := keys[0]
+	for _, key := range keys {
+		if buckets[key].count > buckets[ground].count {
+			ground = key
+		}
+	}
+	background := mean(ground)
+	floor := int(math.Max(2, float64(total)/200))
+	text, ratio := background, 1.0
+	for _, key := range keys {
+		if key == ground || buckets[key].count < floor {
+			continue
+		}
+		if candidate := mean(key); candidate.contrast(background) > ratio {
+			text, ratio = candidate, candidate.contrast(background)
+		}
+	}
+	return text, background, ratio > 1
+}
+
+func desktopColours(root desktopElement, img image.Image, tokens desktopTokens) ([]desktopFinding, error) {
+	names := make([]string, 0, len(tokens.Colors))
+	for name := range tokens.Colors {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	palette := make([]desktopColour, 0, len(names))
+	for _, name := range names {
+		colour, err := parseColour(tokens.Colors[name])
+		if err != nil {
+			return nil, err
+		}
+		palette = append(palette, colour)
+	}
+	var findings []desktopFinding
+	seen := map[string]bool{}
+	offToken := func(element *desktopElement, colour desktopColour, part string) {
+		if len(palette) == 0 || seen[colour.hex()] {
+			return
+		}
+		seen[colour.hex()] = true
+		nearest, off := 0, math.Inf(1)
+		for index, token := range palette {
+			if distance := colour.distance(token); distance < off {
+				nearest, off = index, distance
+			}
+		}
+		if off > desktopColourTolerance {
+			findings = append(findings, desktopFinding{Check: "colour token", Element: element.label(), Frame: element.Frame, Number: round2(off), Detail: part + " " + colour.hex() + ", nearest token " + names[nearest] + " " + palette[nearest].hex() + " is " + ftoa(round2(off)) + " of 255 away on a channel"})
+		}
+	}
+	desktopShown(root, func(element *desktopElement, _ *desktopElement, _ []*desktopElement) {
+		if !desktopText(element) {
+			return
+		}
+		text, background, found := desktopSample(img, root.Frame, element.Frame)
+		if !found {
+			return
+		}
+		if ratio := text.contrast(background); ratio < desktopContrastFloor {
+			findings = append(findings, desktopFinding{Check: "contrast", Element: element.label(), Frame: element.Frame, Number: round2(ratio), Detail: text.hex() + " on " + background.hex() + " is " + ftoa(round2(ratio)) + ":1, under " + ftoa(desktopContrastFloor) + ":1"})
+		}
+		offToken(element, text, "text")
+		offToken(element, background, "background")
+	})
+	return findings, nil
+}
+
+func desktopChecks(root desktopElement, img image.Image, step float64, tokens desktopTokens) ([]desktopFinding, error) {
+	findings := []desktopFinding{}
+	findings = append(findings, desktopClipped(root)...)
+	findings = append(findings, desktopOverlaps(root)...)
+	findings = append(findings, desktopSmall(root)...)
+	findings = append(findings, desktopSpacing(root, step, tokens)...)
+	findings = append(findings, desktopMisaligned(root)...)
+	colours, err := desktopColours(root, img, tokens)
+	if err != nil {
+		return nil, err
+	}
+	return append(findings, colours...), nil
+}
+
+func desktopOutline(out *strings.Builder, element desktopElement, depth int) {
+	line := strings.Repeat("  ", depth) + element.Role
+	if element.Subrole != "" {
+		line += " " + element.Subrole
+	}
+	if element.Title != "" {
+		line += " " + strconv.Quote(clip(element.Title))
+	}
+	if element.Value != "" {
+		line += " = " + strconv.Quote(clip(element.Value))
+	}
+	line += " " + ftoa(element.Frame.X) + "," + ftoa(element.Frame.Y) + " " + ftoa(element.Frame.W) + "x" + ftoa(element.Frame.H)
+	line += boolText(element.Enabled, "", " disabled") + boolText(element.Focused, " focused", "")
+	out.WriteString(line + "\n")
+	for _, child := range element.Children {
+		desktopOutline(out, child, depth+1)
+	}
+}
+
+func writeJSON(file string, value any) error {
+	raw, err := json.MarshalIndent(value, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(file, raw, 0o644)
+}
+
+var (
+	desktopWindowTitle string
+	desktopOut         string
+	desktopDepth       int
+	desktopTokensFile  string
+	desktopStep        float64
+	desktopExpectText  string
+	desktopVisible     bool
+	desktopEnabled     bool
+)
+
+var desktopCmd = &cobra.Command{
+	Use:     "desktop",
+	Short:   "Verify and test a native macOS app: its windows, the end render, the accessibility tree it reports, actions on it and deterministic design checks",
+	GroupID: groupProject,
+}
+
+var desktopWindowsCmd = &cobra.Command{
+	Use:         "windows [app]",
+	Short:       "List the windows on screen with id, app, title, layer and frame, of one app when it is named",
+	Example:     "  nimon desktop windows Slyed",
+	Annotations: map[string]string{"mcp": "read"},
+	Args:        cobra.MaximumNArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		app := ""
+		if len(args) == 1 {
+			app = args[0]
+		}
+		listed, err := desktopWindows(app)
+		if err != nil {
+			return err
+		}
+		return printValue(cmd.OutOrStdout(), listed)
+	},
+}
+
+var desktopShotCmd = &cobra.Command{
+	Use:         "shot <app> [--window title] [--out file]",
+	Short:       "A png of one window of a native app as it is rendered, captured by window id without bringing the app forward",
+	Example:     "  nimon desktop shot Slyed --out slyed.png",
+	Annotations: map[string]string{"mcp": "read", cli.AnnotationMCPImage: "path"},
+	Args:        cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		window, err := desktopWindowFor(args[0])
+		if err != nil {
+			return err
+		}
+		file := desktopOut
+		if file == "" {
+			dir, err := desktopStore(args[0], "shots")
+			if err != nil {
+				return err
+			}
+			file = filepath.Join(dir, slugify(orDefault(window.Title, "window"))+"-"+time.Now().Format("150405")+".png")
+		} else if !filepath.IsAbs(file) {
+			file = filepath.Join(workDir(), file)
+		}
+		if err := desktopCapture(window, file); err != nil {
+			return err
+		}
+		reply := map[string]string{"path": file, "box": ftoa(window.Frame.W) + "x" + ftoa(window.Frame.H)}
+		if machine(cmd.OutOrStdout()) {
+			return printValue(cmd.OutOrStdout(), reply)
+		}
+		cmd.Println(file)
+		return nil
+	},
+}
+
+var desktopTreeCmd = &cobra.Command{
+	Use:         "tree <app> [--window title] [--depth n]",
+	Short:       "The accessibility tree a native app reports for one window: role, subrole, title or value, frame, enabled and focused per element",
+	Example:     "  nimon desktop tree Slyed --depth 4",
+	Annotations: map[string]string{"mcp": "read"},
+	Args:        cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		window, err := desktopWindowFor(args[0])
+		if err != nil {
+			return err
+		}
+		root, err := desktopTree(window, desktopDepth)
+		if err != nil {
+			return err
+		}
+		if machine(cmd.OutOrStdout()) {
+			return printValue(cmd.OutOrStdout(), root)
+		}
+		var out strings.Builder
+		desktopOutline(&out, root, 0)
+		cmd.Print(out.String())
+		return nil
+	},
+}
+
+var desktopClickCmd = &cobra.Command{
+	Use:     "click <app> <target>",
+	Short:   "Click an element of a native app, a role:name or a text from its tree, by its accessibility press action or a mouse event at its centre",
+	Example: "  nimon desktop click Slyed button:Save",
+	Args:    cobra.ExactArgs(2),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		window, element, path, err := desktopResolve(args[0], args[1])
+		if err != nil {
+			return err
+		}
+		var acted desktopActed
+		if err := desktopCall(&acted, "click", strconv.Itoa(window.ID), path); err != nil {
+			return err
+		}
+		if machine(cmd.OutOrStdout()) {
+			return printValue(cmd.OutOrStdout(), map[string]any{"element": element.label(), "via": acted.Via, "x": acted.X, "y": acted.Y})
+		}
+		cmd.Println(element.label() + " clicked by " + acted.Via)
+		return nil
+	},
+}
+
+var desktopTypeCmd = &cobra.Command{
+	Use:     "type <app> <text>",
+	Short:   "Type text into the focused element of a native app as key events sent to its process",
+	Example: "  nimon desktop type Slyed \"hello\"",
+	Args:    cobra.ExactArgs(2),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		window, err := desktopWindowFor(args[0])
+		if err != nil {
+			return err
+		}
+		var acted desktopActed
+		return desktopCall(&acted, "type", strconv.Itoa(window.PID), args[1])
+	},
+}
+
+var desktopMenuCmd = &cobra.Command{
+	Use:     "menu <app> <menu> <item>",
+	Short:   "Pick an item of a native app's menu bar by the menu title and the item title",
+	Example: "  nimon desktop menu Slyed File \"Open…\"",
+	Args:    cobra.ExactArgs(3),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		window, err := desktopWindowFor(args[0])
+		if err != nil {
+			return err
+		}
+		var acted desktopActed
+		return desktopCall(&acted, "menu", strconv.Itoa(window.PID), args[1], args[2])
+	},
+}
+
+var desktopDesignCmd = &cobra.Command{
+	Use:   "design <app> [--window title] [--tokens file] [--step pt]",
+	Short: "Check the design of a native app window without a model: clipped text, overlapping siblings, controls under 24 pt, spacing off the step, edges 1 to 3 pt misaligned and text contrast under 4.5 from the render, and with --tokens every colour and spacing off a token; exits 1 on a finding",
+	Long: `Check the design of one window of a native app from the accessibility tree it reports and from its end render, without a model.
+
+  clipped text    a text element whose frame leaves its parent, a scroll area aside
+  overlap         two siblings whose frames cross without one holding the other
+  control size    a control under 24 pt on a side, the window buttons aside
+  spacing step    a gap between neighbouring siblings off the --step, gaps over 16 steps aside
+  alignment       neighbouring siblings in a row or a column whose nearest edges or centres are 1 to 3 pt apart
+  contrast        the text and background colours sampled in each text frame, under 4.5:1
+
+--tokens is a json of colors (name: #rrggbb), radii, sizes and spacing (name: pt). With it a gap is held to the spacing
+tokens instead of the step, and every sampled colour more than 8 of 255 from a colour token on a channel is a finding.
+
+The tree, the png and the findings are written under <store>/<app>/design. Exits 1 when there is a finding.`,
+	Example:     "  nimon desktop design Slyed --tokens tokens.json",
+	Annotations: map[string]string{"mcp": "read"},
+	Args:        cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		var tokens desktopTokens
+		if desktopTokensFile != "" {
+			raw, err := os.ReadFile(desktopTokensFile)
+			if err != nil {
+				return cli.Rejected("--tokens "+desktopTokensFile+" is not readable: "+err.Error(), "")
+			}
+			if err := json.Unmarshal(raw, &tokens); err != nil {
+				return cli.Rejected("--tokens "+desktopTokensFile+" is not the json of colors, radii, sizes and spacing: "+err.Error(), "")
+			}
+		}
+		if desktopStep <= 0 {
+			return cli.Rejected("--step is a positive number of points, got "+ftoa(desktopStep), "")
+		}
+		window, err := desktopWindowFor(args[0])
+		if err != nil {
+			return err
+		}
+		root, err := desktopTree(window, 0)
+		if err != nil {
+			return err
+		}
+		dir, err := desktopStore(args[0], "design")
+		if err != nil {
+			return err
+		}
+		name := slugify(orDefault(window.Title, "window"))
+		report := desktopReport{App: args[0], Window: window, Tree: filepath.Join(dir, name+".tree.json"), Image: filepath.Join(dir, name+".png"), File: filepath.Join(dir, name+".findings.json")}
+		if err := desktopCapture(window, report.Image); err != nil {
+			return err
+		}
+		raw, err := os.ReadFile(report.Image)
+		if err != nil {
+			return err
+		}
+		img, err := png.Decode(bytes.NewReader(raw))
+		if err != nil {
+			return err
+		}
+		report.Findings, err = desktopChecks(root, img, desktopStep, tokens)
+		if err != nil {
+			return err
+		}
+		if err := writeJSON(report.Tree, root); err != nil {
+			return err
+		}
+		if err := writeJSON(report.File, report); err != nil {
+			return err
+		}
+		if machine(cmd.OutOrStdout()) {
+			if err := printValue(cmd.OutOrStdout(), report); err != nil {
+				return err
+			}
+		} else {
+			for _, finding := range report.Findings {
+				cmd.Println(pad(finding.Check, 14) + " " + finding.Element + " at " + ftoa(finding.Frame.X) + "," + ftoa(finding.Frame.Y) + " " + ftoa(finding.Frame.W) + "x" + ftoa(finding.Frame.H) + ": " + finding.Detail)
+			}
+			cmd.Println(report.File)
+		}
+		if len(report.Findings) > 0 {
+			return &cli.Error{Code: cli.ExitFailure, Message: strconv.Itoa(len(report.Findings)) + " design findings in " + args[0]}
+		}
+		return nil
+	},
+}
+
+var desktopExpectCmd = &cobra.Command{
+	Use:         "expect <app> <target> [--text s] [--visible] [--enabled]",
+	Short:       "Assert that an element is in the tree of a native app, and with the flags that it holds a text, is visible or is enabled; exits 1 when it does not hold",
+	Example:     "  nimon desktop expect Slyed button:Save --enabled",
+	Annotations: map[string]string{"mcp": "read"},
+	Args:        cobra.ExactArgs(2),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		window, err := desktopWindowFor(args[0])
+		if err != nil {
+			return err
+		}
+		root, err := desktopTree(window, 0)
+		if err != nil {
+			return err
+		}
+		failed := func(actual string) error {
+			return &cli.Error{Code: cli.ExitFailure, Message: "expect " + args[1] + " in " + args[0] + " does not hold: " + actual}
+		}
+		element, _, found := desktopFind(root, args[1])
+		if !found {
+			return failed("not in the tree")
+		}
+		if desktopExpectText != "" {
+			holds, err := matchText(element.Title+"\n"+element.Value, desktopExpectText, false)
+			if err != nil {
+				return err
+			}
+			if !holds {
+				return failed("the text is " + strconv.Quote(element.name()))
+			}
+		}
+		if shown := root.Frame.intersect(element.Frame); desktopVisible && (shown.W <= 0 || shown.H <= 0) {
+			return failed("its frame " + ftoa(element.Frame.W) + "x" + ftoa(element.Frame.H) + " at " + ftoa(element.Frame.X) + "," + ftoa(element.Frame.Y) + " is not inside the window")
+		}
+		if desktopEnabled && !element.Enabled {
+			return failed("it is disabled")
+		}
+		if machine(cmd.OutOrStdout()) {
+			return printValue(cmd.OutOrStdout(), map[string]any{"element": element.label(), "frame": element.Frame, "enabled": element.Enabled, "focused": element.Focused})
+		}
+		cmd.Println(element.label() + " holds")
+		return nil
+	},
+}
+
+func init() {
+	desktopCmd.PersistentFlags().StringVar(&desktopWindowTitle, "window", "", "the window whose title holds this, the frontmost window of the app by default")
+	desktopShotCmd.Flags().StringVar(&desktopOut, "out", "", "write the png to this path instead of <store>/<app>/shots")
+	desktopTreeCmd.Flags().IntVar(&desktopDepth, "depth", 0, "how many levels of the tree to read, the whole tree by default")
+	desktopDesignCmd.Flags().StringVar(&desktopTokensFile, "tokens", "", "a json of colors, radii, sizes and spacing; every sampled colour and measured gap off a token is a finding")
+	desktopDesignCmd.Flags().Float64Var(&desktopStep, "step", desktopStepDefault, "the base step in points a gap between siblings is held to")
+	desktopExpectCmd.Flags().StringVar(&desktopExpectText, "text", "", "the title or value of the element contains this, or matches /pattern/")
+	desktopExpectCmd.Flags().BoolVar(&desktopVisible, "visible", false, "the element has a size and its frame is inside the window")
+	desktopExpectCmd.Flags().BoolVar(&desktopEnabled, "enabled", false, "the element is enabled")
+	desktopCmd.AddCommand(desktopWindowsCmd, desktopShotCmd, desktopTreeCmd, desktopClickCmd, desktopTypeCmd, desktopMenuCmd, desktopDesignCmd, desktopExpectCmd)
+	rootCmd.AddCommand(desktopCmd)
+}

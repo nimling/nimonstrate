@@ -64,6 +64,14 @@ nimon
   network page [route|url] [--global --out]                             every request a page makes, to <store>/<host>/network/<route>/page.md
   network list|show|export [route|url]                            the page traffic and post records on record
   design system|element [url|target]                              DESIGN.md from live styles, or one element as image plus tokens
+  desktop windows [app]                                           the windows on screen with id, app, title, layer and frame, of one app when it is named; macOS only, no session
+  desktop shot <app> [--window --out]                             a png of one window as it is rendered, captured by window id without bringing the app forward
+  desktop tree <app> [--window --depth]                           the accessibility tree the app reports for the window: role, subrole, title or value, frame, enabled, focused
+  desktop click <app> <target> [--window]                         click a role:name or a text of the tree, by its press action or a mouse event at its centre
+  desktop type <app> <text> [--window]                            type into the focused element as key events sent to the app process
+  desktop menu <app> <menu> <item> [--window]                     pick an item of the menu bar by the menu title and the item title
+  desktop design <app> [--window --tokens <file> --step 4]        clipped text, overlap, controls under 24 pt, spacing off the step, edges 1 to 3 pt off, text contrast under 4.5 and with --tokens colour and spacing off a token; no model, exit 1 on a finding
+  desktop expect <app> <target> [--window --text --visible --enabled]   assert the element is in the tree, holds the text, is visible or enabled; exit 1 when it does not hold
   report [url]                                                    one document of features, data, prep, security and bugs, recurring findings rolled up, changes since last run
   resize <WxH|mobile|tablet|desktop|wide>                         set the viewport so the page relayouts
   download <target>   downloads                                  save a triggered download under <store>/<host>/downloads, and list them
