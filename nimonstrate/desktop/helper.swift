@@ -129,6 +129,7 @@ func frame(of element: AXUIElement) -> Frame {
     if let extent = attribute(element, kAXSizeAttribute), CFGetTypeID(extent) == AXValueGetTypeID() {
         AXValueGetValue(extent as! AXValue, .cgSize, &size)
     }
+    guard point.x.isFinite, point.y.isFinite, size.width.isFinite, size.height.isFinite else { return Frame(x: 0, y: 0, w: 0, h: 0) }
     return Frame(x: Double(point.x), y: Double(point.y), w: Double(size.width), h: Double(size.height))
 }
 
