@@ -30,7 +30,7 @@ ref=12                        a ref from the last look, recounted after a reload
 @640,312                      viewport coordinates, the last resort
 ```
 
-Chain with `>>`, each part searching inside the one before: `css=nav >> role=link[name="Pages"]`. Filter with a part `nth=1`, `first`, `last`, `visible`, `has-text=Alerts`, `has-not-text=`, `has=<target>`: `css=li.row >> has-text=Alerts >> role=button`. `role=heading[level=2]` picks a level, `[exact]` an exact name. Every action waits up to `--timeout` (`NIMON_TIMEOUT`, 5s) for its target to be attached, visible, still, enabled and the element a click would hit, and says which of those failed.
+Chain with `>>`, each part searching inside the one before: `css=nav >> role=link[name="Pages"]`. Filter with a part `nth=1`, `first`, `last`, `visible`, `has-text=Alerts`, `has-not-text=`, `has=<target>`: `css=li.row >> has-text=Alerts >> role=button`. `role=heading[level=2]` picks a level, `[exact]` an exact name. Every action waits up to `--timeout` (`NIMON_TIMEOUT`, 5s) for its target to be attached, visible, still, enabled and the element a click would hit, and says which of those failed. When nothing matches, the error of every action, `shot`, `expect` and `eval --on` lists after its first line the closest controls on the page by role and name, up to five, each a target to use as written.
 
 4. Assert, do not assume. End a step with `expect`, retried until it holds, and read `inspect console` when something looks off. A failed `run` stops at the failing line and exits with its code.
 

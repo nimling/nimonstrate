@@ -53,7 +53,7 @@ func (s *Session) elementObject(target string, timeout string) (handle, error) {
 			return found, nil
 		}
 		if time.Now().After(deadline) {
-			return handle{}, &cli.Error{Code: cli.ExitRefused, Message: "nothing on the page matches " + target + " after " + limit.String(), Hint: "Run nimon look to see what the page holds."}
+			return handle{}, &cli.Error{Code: cli.ExitRefused, Message: "nothing on the page matches " + target + " after " + limit.String() + s.closest(target), Hint: "Run nimon look to see what the page holds."}
 		}
 		time.Sleep(100 * time.Millisecond)
 	}

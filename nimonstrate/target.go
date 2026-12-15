@@ -1,9 +1,11 @@
 package nimonstrate
 
 import (
+	"sort"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/nimling/nimbody/cli"
 )
@@ -59,9 +61,120 @@ func (s *Session) resolve(target string) (hit, error) {
 		return hit{}, err
 	}
 	if found == nil {
-		return hit{}, &cli.Error{Code: cli.ExitRefused, Message: "nothing on the page matches " + target + ", run nimon snapshot --a11y to see what is there"}
+		return hit{}, &cli.Error{Code: cli.ExitRefused, Message: "nothing on the page matches " + target + ", run nimon snapshot --a11y to see what is there" + s.closest(target)}
 	}
 	return *found, nil
+}
+
+func (s *Session) closest(target string) string {
+	var rows []a11yRow
+	if err := s.overlayInto(&rows, "a11y"); err != nil {
+		return ""
+	}
+	return closestTargets(rows, target)
+}
+
+func closestTargets(rows []a11yRow, target string) string {
+	part := strings.TrimSpace(target)
+	if i := strings.LastIndex(part, ">>"); i >= 0 {
+		part = strings.TrimSpace(part[i+2:])
+	}
+	kind, value, found := strings.Cut(part, "=")
+	if !found {
+		kind, value = "text", part
+	}
+	role := ""
+	if strings.TrimSpace(kind) == "role" {
+		var attrs string
+		role, attrs, _ = strings.Cut(value, "[")
+		role = strings.TrimSpace(role)
+		value = ""
+		if _, after, ok := strings.Cut(attrs, "name="); ok {
+			if quoted, err := strconv.QuotedPrefix(after); err == nil {
+				value, _ = strconv.Unquote(quoted)
+			} else {
+				value, _, _ = strings.Cut(after, "]")
+			}
+		}
+	}
+	want := nameWords(strings.Trim(strings.TrimSpace(value), `"'/`))
+	type scored struct {
+		target string
+		score  float64
+	}
+	ranked := []scored{}
+	seen := map[string]bool{}
+	for _, row := range rows {
+		if !row.Named {
+			continue
+		}
+		line := "role=" + row.Role + "[name=" + quoteName(strings.Join(strings.Fields(row.Name), " ")) + "]"
+		if seen[line] {
+			continue
+		}
+		seen[line] = true
+		score := closeness(want, nameWords(row.Name))
+		if role != "" && row.Role == role {
+			score++
+		}
+		ranked = append(ranked, scored{line, score})
+	}
+	sort.SliceStable(ranked, func(i, j int) bool { return ranked[i].score > ranked[j].score })
+	if len(ranked) > 5 {
+		ranked = ranked[:5]
+	}
+	if len(ranked) == 0 {
+		return ""
+	}
+	out := "\nclosest on the page:"
+	for _, one := range ranked {
+		out += "\n  " + one.target
+	}
+	return out
+}
+
+func nameWords(text string) []string {
+	return strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+}
+
+func closeness(want []string, name []string) float64 {
+	if len(want) == 0 || len(name) == 0 {
+		return 0
+	}
+	wanted, named := strings.Join(want, " "), strings.Join(name, " ")
+	switch {
+	case wanted == named:
+		return 4
+	case strings.Contains(named, wanted) || strings.Contains(wanted, named):
+		return 3
+	}
+	shared := 0
+	for _, w := range want {
+		for _, n := range name {
+			if strings.HasPrefix(n, w) || strings.HasPrefix(w, n) {
+				shared++
+				break
+			}
+		}
+	}
+	a, b := []rune(wanted), []rune(named)
+	row := make([]int, len(b)+1)
+	for j := range row {
+		row[j] = j
+	}
+	for i := 1; i <= len(a); i++ {
+		diagonal := row[0]
+		row[0] = i
+		for j := 1; j <= len(b); j++ {
+			cost := 1
+			if a[i-1] == b[j-1] {
+				cost = 0
+			}
+			next := min(row[j]+1, row[j-1]+1, diagonal+cost)
+			diagonal, row[j] = row[j], next
+		}
+	}
+	return 2*float64(shared)/float64(len(want)) + 1 - float64(row[len(b)])/float64(max(len(a), len(b)))
 }
 
 func (s *Session) resolveWithin(target string, timeout time.Duration) (hit, error) {
@@ -154,7 +267,11 @@ func (s *Session) actionable(target string, wanted need, timeout string) (hit, e
 			}
 		}
 		if time.Now().After(deadline) {
-			return hit{}, &cli.Error{Code: cli.ExitRefused, Message: target + " is not ready after " + limit.String() + ": " + why, Hint: "Run nimon look to see what the page holds, or raise --timeout."}
+			message := target + " is not ready after " + limit.String() + ": " + why
+			if state == nil {
+				message += s.closest(target)
+			}
+			return hit{}, &cli.Error{Code: cli.ExitRefused, Message: message, Hint: "Run nimon look to see what the page holds, or raise --timeout."}
 		}
 		time.Sleep(30 * time.Millisecond)
 	}

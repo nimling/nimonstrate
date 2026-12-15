@@ -19,7 +19,7 @@ nimon
   go --back | --forward | --reload                               move through the tab's history and settle
   tabs [--use <n|id|url>] [--close <n|id|url>]                   the session's tabs and the ones they opened; drive or close one
   emulate [--color-scheme --motion --forced-colors | --clear]    emulate prefers-color-scheme, prefers-reduced-motion, forced-colors
-  click <target> [--double --right --button left|right|middle]   every action waits for its target to be attached, visible, still, enabled and hit, up to --timeout
+  click <target> [--double --right --button left|right|middle]   every action waits for its target to be attached, visible, still, enabled and hit, up to --timeout; a target that matches nothing lists the closest controls on the page by role and name
   fill <target> <value>   check <target>   uncheck <target>     clear and fill a field; check or uncheck only when it is not already
   move <target|@x,y>   drag <from> <to>   scroll [target] --by <dy>
   type [target] <text> [--delay]   press <keys>                  without a target type goes into whatever has focus; keys e.g. "Meta+K", "Enter"

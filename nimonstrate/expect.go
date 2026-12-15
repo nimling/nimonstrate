@@ -271,7 +271,11 @@ func (s *Session) expect(request expectRequest) (any, error) {
 			if onPage(subject) {
 				subject = "the page"
 			}
-			return nil, &cli.Error{Code: cli.ExitFailure, Message: "expected " + subject + " " + wanted + ", got " + actual + " after " + limit.String()}
+			message := "expected " + subject + " " + wanted + ", got " + actual + " after " + limit.String()
+			if actual == "not on the page" {
+				message += s.closest(request.Target)
+			}
+			return nil, &cli.Error{Code: cli.ExitFailure, Message: message}
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
