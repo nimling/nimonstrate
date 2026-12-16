@@ -62,7 +62,12 @@ type recorder struct {
 	writes   sync.WaitGroup
 	count    int
 	last     []box
+	mapping  sync.Mutex
+	mapAt    time.Time
+	mapFile  string
 }
+
+const frameMapEvery = 250 * time.Millisecond
 
 var slugPattern = regexp.MustCompile(`[^a-z0-9]+`)
 
@@ -153,10 +158,14 @@ func (s *Session) onFrame(data string, at time.Time, ack func()) {
 	go func() {
 		defer rec.writes.Done()
 		raw, err := base64.StdEncoding.DecodeString(data)
+		frame := filepath.Join(rec.dir, "frames", file)
 		if err == nil {
-			_ = os.WriteFile(filepath.Join(rec.dir, "frames", file), raw, 0o644)
+			err = os.WriteFile(frame, raw, 0o644)
 		}
 		ack()
+		if err == nil {
+			rec.frameMap(s, frame, at)
+		}
 	}()
 }
 
@@ -288,4 +297,17 @@ func ensureIgnored(root string, entries ...string) {
 	}
 	content += strings.Join(missing, "\n") + "\n"
 	_ = os.WriteFile(path, []byte(content), 0o644)
+}
+
+func (r *recorder) frameMap(s *Session, frame string, at time.Time) {
+	r.mapping.Lock()
+	defer r.mapping.Unlock()
+	target := mapFile(frame)
+	if r.mapFile != "" && (!r.mapAt.Before(at) || time.Since(r.mapAt) < frameMapEvery) && os.Link(r.mapFile, target) == nil {
+		return
+	}
+	s.writeMap(frame, nil)
+	if fileExists(target) {
+		r.mapFile, r.mapAt = target, time.Now()
+	}
 }

@@ -53,6 +53,9 @@ export class DesktopWindow {
   async menu(menu: string, item: string): Promise<void> {
     await call('desktop.menu', { app: this.app, window: this.title, menu, item })
   }
+  comment(target: string, text: string): Promise<Record<string, unknown>> {
+    return call('comment', { app: this.app, window: this.title, target, text })
+  }
 }
 
 export class Desktop {

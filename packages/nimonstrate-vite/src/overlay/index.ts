@@ -46,6 +46,7 @@ import { collect } from './collect'
 import { audit } from './audit'
 import { style, styleAt } from './design'
 import { codegen as listen, codegenWanted } from './codegen'
+import { describe, sourceOf, targets } from './source'
 
 export interface Options {
   cursorSize: number
@@ -831,7 +832,9 @@ function count(target: string): number {
 
 function element(target: string): Element | null {
   attach()
-  return find(target)
+  const point = /^@\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*$/.exec(target.trim())
+  if (!point) return find(target)
+  return document.elementsFromPoint(Number(point[1]), Number(point[2])).find((e) => !e.closest(`[${HOST_ATTR}]`)) ?? null
 }
 
 function enabled(e: Element): boolean {
@@ -1140,6 +1143,9 @@ const api = {
   audit,
   style,
   styleAt,
+  describe: (target: string) => describe(element(target), options.tagPrefix),
+  sourceOf: (target: string) => sourceOf(element(target), options.tagPrefix),
+  targets: () => targets(options.tagPrefix),
 }
 
 export type Api = typeof api

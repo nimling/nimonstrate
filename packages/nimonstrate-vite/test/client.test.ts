@@ -198,6 +198,13 @@ describe('desktop', () => {
     await window.menu('File', 'New')
     check(last().method).toBe('desktop.menu')
   })
+
+  it('sends a comment on the window and on the page through the one comment op', async () => {
+    await new Desktop().window('Calculator', 'Calc').comment('button:5', 'the key is too small')
+    check(last()).toEqual({ guid: 'page', method: 'comment', params: { app: 'Calculator', window: 'Calc', target: 'button:5', text: 'the key is too small' } })
+    await new Page(() => 'http://app.test').comment('@120,40', 'misaligned')
+    check(last()).toEqual({ guid: 'page', method: 'comment', params: { target: '@120,40', text: 'misaligned' } })
+  })
 })
 
 describe('the runner', () => {

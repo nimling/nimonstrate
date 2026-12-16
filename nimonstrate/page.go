@@ -181,6 +181,7 @@ func (s *Session) screenshot(file string, hideOverlay bool) (string, error) {
 	if err := os.WriteFile(file, raw, 0o644); err != nil {
 		return "", err
 	}
+	s.writeMap(file, nil)
 	return file, nil
 }
 
@@ -319,19 +320,9 @@ func (s *Session) zoom(request zoomRequest) (any, error) {
 	}
 	var target box
 	if request.Rect != "" {
-		parts := strings.Split(request.Rect, ",")
-		if len(parts) != 4 {
-			return nil, cli.Rejected("a rect looks like x,y,w,h, got "+request.Rect, "")
+		if target, err = parseRect(request.Rect); err != nil {
+			return nil, err
 		}
-		values := make([]float64, 4)
-		for index, part := range parts {
-			value, err := strconv.ParseFloat(strings.TrimSpace(part), 64)
-			if err != nil {
-				return nil, cli.Rejected("a rect looks like x,y,w,h, got "+request.Rect, "")
-			}
-			values[index] = value
-		}
-		target = box{X: values[0], Y: values[1], W: values[2], H: values[3]}
 	} else {
 		found, err := s.resolve(request.Target)
 		if err != nil {
@@ -439,4 +430,20 @@ func (s *Session) step(kind string, target string, detail string) {
 		s.recorder.step(kind, target, detail)
 	}
 	s.notePost(kind, target, detail)
+}
+
+func parseRect(text string) (box, error) {
+	parts := strings.Split(text, ",")
+	if len(parts) != 4 {
+		return box{}, cli.Rejected("a rect looks like x,y,w,h, got "+text, "")
+	}
+	values := make([]float64, 4)
+	for index, part := range parts {
+		value, err := strconv.ParseFloat(strings.TrimSpace(part), 64)
+		if err != nil {
+			return box{}, cli.Rejected("a rect looks like x,y,w,h, got "+text, "")
+		}
+		values[index] = value
+	}
+	return box{X: values[0], Y: values[1], W: values[2], H: values[3]}, nil
 }

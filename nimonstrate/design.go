@@ -61,7 +61,11 @@ func (s *Session) shotClip(b box, file string) error {
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(file, raw, 0o644)
+	if err := os.WriteFile(file, raw, 0o644); err != nil {
+		return err
+	}
+	s.writeMap(file, &b)
+	return nil
 }
 
 type elementDesign struct {

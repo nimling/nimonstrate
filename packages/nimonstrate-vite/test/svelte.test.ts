@@ -24,3 +24,21 @@ describe('sveltePreprocess', () => {
     expect(code.match(/data-nim-click/g)).toHaveLength(2)
   })
 })
+
+describe('sveltePreprocess source', () => {
+  it('adds the source of every element relative to the root, and the strip drops it', async () => {
+    const { setSvelteMode } = await import('../src/svelte')
+    setSvelteMode('tag', '/repo')
+    const { code } = sveltePreprocess('data-nim', 'tag').markup({ content: markup, filename: '/repo/src/Menu.svelte' })
+    expect(code).toContain('<input data-nim-src="src/Menu.svelte:2:1"')
+    expect(code).toContain('<button data-nim-src="src/Menu.svelte:3:1" data-nim-click on:click')
+    expect(code).toContain('<a data-nim-src="src/Menu.svelte:4:1" data-nim-click href="/x"')
+    expect(code).toContain('<script>let open')
+    expect(sveltePreprocess('data-nim', 'strip').markup({ content: code, filename: '/repo/src/Menu.svelte' }).code).not.toContain('data-nim')
+  })
+
+  it('leaves components, svelte elements and slots without a source', () => {
+    const { code } = sveltePreprocess('data-nim', 'tag').markup({ content: '<Child /><svelte:head><title>x</title></svelte:head><slot /><p>y</p>', filename: '/repo/A.svelte' })
+    expect(code.match(/data-nim-src/g)).toHaveLength(2)
+  })
+})

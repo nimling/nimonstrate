@@ -35,8 +35,8 @@ nimon
   focus <target> [--dim --pad --radius --for] | focus off | --off   spotlight dimming
   zoom <target|x,y,w,h> [--scale --duration] | zoom reset | --reset   a camera move on the recording timeline, applied when the video is composed
   caption <text> [--for]   overlay keys|cursor|all on|off | overlay burst confetti|emoji|off [--when click,keys --emoji]
-  look | look marks [--clean --find <words>]                     the clickables as text, marks adds a numbered screenshot, --find keeps the matches
-  shot [target] [--file --pad --clean]                            a png: the page, or clipped to one element when a target is given
+  look | look marks [--clean --find <words>]                     the clickables as text, marks adds a numbered screenshot, --find keeps the matches, with its map beside it
+  shot [target] [--file --pad --clean]                            a png: the page, or clipped to one element when a target is given; a json map beside it holds one target per visible element, so a point on it still resolves
   inspect console|network|a11y|clear
   run <command>... | - [--keep-going]                            several commands in one call, stops at the first failure unless --keep-going
   auto "<goal>" [--max-steps --model --record --post]            the claude cli drives the session with the nimon skill; --post in post mode
@@ -46,7 +46,7 @@ nimon
   history list [--session --project] | show <id> | export <id> --as nimon.md|test|playwright [--file --name]   every step of every session, recorded on its own; export writes a recorded check as a test
   story new <name> [step]... [--start <route> --services a,b] | list [--unresolved] | resolve <name>
            | run <name>... [--strict --mp4 --gif --no-record --every 30m --speed --typing] | check [name...]     story.md
-  record start [--name] | stop [--mp4 --gif --no-zoom] | status | list | export <id> --format mp4|gif [--no-zoom]
+  record start [--name] | stop [--mp4 --gif --no-zoom] | status | list | export <id> --format mp4|gif [--no-zoom]   every frame keeps a json map beside it
   video edit <file> [--audio --follow-cursor --sample 5 --view 5cm|180px --zoom-out auto|<s>|none --cursor --out]   any video: replace the sound, the camera follows the OS cursor and zooms out at the first scene change
   chart page|site|describe [route|url] [site: --depth 2 --max 30 --out]   the page as text; site walks the links; describe adds prose by the claude cli
   explore page|site|list|scan [route|url] [--out --global --design --force --no-data --security; site: --depth 2 --max 30; scan: --depth 0 --max 500]   one markdown file per feature with frontmatter, a how to, described by the claude cli in read mode
@@ -56,6 +56,7 @@ nimon
   review site [--parallel 3 --repo <dir> --stored --depth 2 --max 30]   discovery first, then N pages at once in tabs of the session's browser; never leaves the start host, exit 4 when a page lands on a login; a lost browser is reopened and the page retried; non zero when a page fails
   review read [route|url] [--prompt --depth 0 --max 10 --out --global]   reader mode: clicks, scrolls and opens sub pages in read mode, judges from its own shots, writes reviews/<route>.md and with --depth reviews/index.md
   bugs list|show|export [route|url]                              the bug files on record, severity first
+  comment create [@x,y|x,y,w,h|target] <text> [--image <file> | --app <app> --window <title>] [--type fix|task --runner <url>] | get <id> | list [route|url] | delete <id>   a note on the live page, a native window or a stored picture, in the lcp-inspect shape, under <store>/<host>/comments, posted to the lcp runner when it answers
   collect page|site [route|url] [--global --out; site: --depth 0 --max 200]   tables, definition lists and repeated components as markdown with where each came from
   data list|show|export [route|url]                              the collections on record
   security page|site [route|url] [--global --out; site: --depth 0 --max 200]   audit your own frontend: readable secrets, access-control risks, missing headers
@@ -67,8 +68,8 @@ nimon
   network list|show|export [route|url]                            the page traffic and post records on record
   design system|element [url|target]                              DESIGN.md from live styles, or one element as image plus tokens
   desktop windows [app]                                           the windows on screen with id, app, title, layer and frame, of one app when it is named; macOS only, no session
-  desktop shot <app> [--window --out]                             a png of one window as it is rendered, captured by window id without bringing the app forward
-  desktop tree <app> [--window --depth]                           the accessibility tree the app reports for the window: role, subrole, title or value, frame, enabled, focused
+  desktop shot <app> [--window --out]                             a png of one window as it is rendered, captured by window id without bringing the app forward, with the tree as a json map beside it
+  desktop tree <app> [--window --depth]                           the accessibility tree the app reports for the window: role, subrole, identifier, title or value, frame, enabled, focused
   desktop click <app> <target> [--window]                         click a role:name or a text of the tree, by its press action or a mouse event at its centre
   desktop type <app> <text> [--window]                            type into the focused element as key events sent to the app process
   desktop menu <app> <menu> <item> [--window]                     pick an item of the menu bar by the menu title and the item title
@@ -103,6 +104,19 @@ Every command runs at the fast pace unless asked: the drawn cursor jumps, text l
 
 Every command a session runs, through the cli or the mcp, by an agent or a person, is appended to `<store>/history/<date>/<session>.jsonl`: when, the session, the project, the command with its arguments, whether it passed, its exit code and how long it took. A value typed into a password field, or a field named like password, secret, token or pin, is stored as `<secret>`. Tooling, `history` itself and the batch `run` are left out, since `run` records each of its lines. `history list` shows the sessions newest first, `history show <id>` their steps, and `history export <id>` writes the passing steps that act or assert as a test: `--as nimon.md`, `--as test` for a Playwright style `.nimon.ts`, or `--as playwright` for a `.spec.ts`; skipped and unmapped steps are listed. `NIMON_HISTORY_DAYS`, 30 by default, is how long a project keeps it, and how long a daemon log in `~/.nimon/run/` is kept.
 
+## Comments
+
+A comment finds its way back to the code from a picture, the live page or a native window, and is written as a note in the shape lcp-inspect posts, so an agent at the other end reads it the same way.
+
+1. Where: `@x,y` a point, `x,y,w,h` a region, any target of the grammar below, or nothing for the whole page. On the live page the point and the target resolve through the overlay; on a native window (`--app`, `--window`) through the accessibility tree, a target being `role:name` or a text as `desktop click` takes it; on a picture (`--image`) through the json map beside it, in css pixels of the page, or window points for a `desktop shot`.
+2. Maps: `shot`, `look marks`, every recording frame and `desktop shot` write `<picture>.json` beside the image, one target per visible element, so a point on an old picture still resolves.
+3. The note: `kind` (`element`, `region` or `page`), `type` (`fix` or `task`), `text`, `url`, `route`, `title`, `viewport` `{w, h, dpr}`, `target`, `rect`, `shot`, `images`, `picks`, `logs`; a target is `{selector, label, rect, text, source{file, line, column}, styles, attrs, ancestors}`. `id` and `at` name it in the store, `matches` holds the reverse lookup, `posted` the id the runner gave it and `unposted` why it was not posted.
+4. Source: `data-nim-src` on the element or an ancestor ([vite-plugin.md](./vite-plugin.md)), then Svelte's `__svelte_meta.loc`, Vue's `__vueParentComponent.type.__file`, then `data-source` or `data-v-file`.
+5. Reverse lookup, when the target has no source: the project's source files are searched for its `id`, `data-nim-name`, `aria-label`, `aria-labelledby`, `title` and explicit `role`, and its text; on a native window for its identifier, title and role, which finds SwiftUI `.accessibilityIdentifier` and `.accessibilityLabel`, AppKit `NSAccessibility` identifiers, Kotlin `contentDescription` and `testTag`, Flutter `Key`, Qt `objectName` and GTK ids and names. A line scores one per value it holds as a whole word, a role alone never counts, a line naming an accessibility api ranks first among equals, and the best 20 are `matches` as `{file, line, score, agrees, code}`. `node_modules`, build output and dot folders are skipped.
+6. Store: `<store>/<host>/comments/<route>/<id>.md`, frontmatter `comment`, `kind`, `type`, `page`, `route`, `url`, `target`, `source`, `shot`, `posted`, then the text and the note as json; the shot `<id>.png` and a window capture `<id>.window.png` sit beside it with their maps. `get` and `list` print the notes as json, `delete` removes the note, its shot and their maps.
+7. Posting: the runner, `--runner`, `http://localhost:4600` by default, is asked for its projects at `/__lcp/repos`; the one whose root is this project, or whose urls hold the page origin, takes the note at `POST /r/<name>/__lcp/notes`, with the shot and the images as data urls. A runner that does not answer, has no such project or answers 401 leaves the note stored locally with `unposted` saying why.
+8. In a test: `comment create ...` is a `.nimon.md` line, and `page.comment(target, text)` and `desktop.window(app).comment(target, text)` in a `.spec.ts` send the same `comment` op.
+
 ## Target grammar
 
 One resolver in the overlay, picked by the prefix before `=`; a bare target or an unknown prefix is text:
@@ -134,7 +148,7 @@ An action waits for its target to be attached, visible, still, enabled and the e
 3. Precedence: flag, then `NIMON_*` env, then `--env <file>` layers (repeatable, every key loaded), then local, then the named config picked by `--config`, `NIMON_CONFIG`, `use:`, `default:`, then the built in default.
 4. `config get` prints the active config and every value with its layer; `config list`, `config set [--to <name>|--local] key=value`, `config use <name>`, `config init [name]`, `config local on|off`, `config path`. A key is the `NIMON_` name lowercased without the prefix.
 5. A `protected: "true"` config guards every write: the plan is printed and `yes` asked for, `--yes` confirms in a pipe, `--plan` prints and stops.
-6. `.nimon/run/`, `.nimon/pr/`, `.nimon/test-results/`, `.nimon/history/`, `.nimon/*/recordings/` and `.nimon/*/shots/` are added to `.gitignore` on first write; `config.yaml`, `snapshots/`, `<host>/stories/`, `<host>/chart/` and `<host>/features/` stay tracked.
+6. `.nimon/run/`, `.nimon/pr/`, `.nimon/test-results/`, `.nimon/history/`, `.nimon/*/recordings/` and `.nimon/*/shots/` are added to `.gitignore` on first write; `config.yaml`, `snapshots/`, `<host>/stories/`, `<host>/chart/`, `<host>/features/` and `<host>/comments/` stay tracked.
 
 Keys:
 

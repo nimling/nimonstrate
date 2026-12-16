@@ -53,15 +53,16 @@ type desktopWindow struct {
 }
 
 type desktopElement struct {
-	Role     string           `json:"role"`
-	Subrole  string           `json:"subrole,omitempty"`
-	Title    string           `json:"title,omitempty"`
-	Value    string           `json:"value,omitempty"`
-	Frame    box              `json:"frame"`
-	Enabled  bool             `json:"enabled"`
-	Focused  bool             `json:"focused"`
-	Actions  []string         `json:"actions,omitempty"`
-	Children []desktopElement `json:"children,omitempty"`
+	Role       string           `json:"role"`
+	Subrole    string           `json:"subrole,omitempty"`
+	Identifier string           `json:"identifier,omitempty"`
+	Title      string           `json:"title,omitempty"`
+	Value      string           `json:"value,omitempty"`
+	Frame      box              `json:"frame"`
+	Enabled    bool             `json:"enabled"`
+	Focused    bool             `json:"focused"`
+	Actions    []string         `json:"actions,omitempty"`
+	Children   []desktopElement `json:"children,omitempty"`
 }
 
 type desktopAccess struct {
@@ -727,6 +728,9 @@ func desktopOutline(out *strings.Builder, element desktopElement, depth int) {
 	if element.Subrole != "" {
 		line += " " + element.Subrole
 	}
+	if element.Identifier != "" {
+		line += " #" + element.Identifier
+	}
 	if element.Title != "" {
 		line += " " + strconv.Quote(clip(element.Title))
 	}
@@ -810,6 +814,10 @@ var desktopShotCmd = &cobra.Command{
 		if err := desktopCapture(window, file); err != nil {
 			return err
 		}
+		if root, err := desktopTree(window, 0); err == nil {
+			list, _ := desktopTargets(root, window.Frame)
+			_ = writeJSON(mapFile(file), list)
+		}
 		reply := map[string]string{"path": file, "box": ftoa(window.Frame.W) + "x" + ftoa(window.Frame.H)}
 		if machine(cmd.OutOrStdout()) {
 			return printValue(cmd.OutOrStdout(), reply)
@@ -821,7 +829,7 @@ var desktopShotCmd = &cobra.Command{
 
 var desktopTreeCmd = &cobra.Command{
 	Use:         "tree <app> [--window title] [--depth n]",
-	Short:       "The accessibility tree a native app reports for one window: role, subrole, title or value, frame, enabled and focused per element",
+	Short:       "The accessibility tree a native app reports for one window: role, subrole, identifier, title or value, frame, enabled and focused per element",
 	Example:     "  nimon desktop tree Slyed --depth 4",
 	Annotations: map[string]string{"mcp": "read"},
 	Args:        cobra.ExactArgs(1),

@@ -1,3 +1,5 @@
+import { relative, sep } from 'node:path'
+
 export interface Attribute {
   name: string
   start: number
@@ -123,4 +125,8 @@ export function attributeValue(markup: string, attr: Attribute): string | null {
   const m = /^[^=]*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))$/.exec(text)
   if (!m) return null
   return m[1] ?? m[2] ?? m[3] ?? null
+}
+
+export function sourceAt(root: string, filename: string, line: number, column: number): string {
+  return `${relative(root, filename.split('?')[0]).split(sep).join('/')}:${line}:${column}`
 }

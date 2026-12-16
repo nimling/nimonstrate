@@ -154,6 +154,7 @@ export interface Page extends Pick<Locator, 'locator' | 'getByRole' | 'getByText
   evaluate<R, Arg = undefined>(pageFunction: string | ((arg: Arg) => R | Promise<R>), arg?: Arg): Promise<R>
   setViewportSize(viewportSize: ViewportSize): Promise<void>
   screenshot(options: { path: string }): Promise<void>
+  comment(target: string, text: string): Promise<Record<string, unknown>>
   waitForLoadState(): Promise<void>
   waitForTimeout(timeout: number): Promise<void>
   waitForURL(url: Pattern | ((url: URL) => boolean), options?: { timeout?: number }): Promise<void>
@@ -186,6 +187,7 @@ export interface DesktopWindow {
   type(text: string): Promise<void>
   press(key: string): Promise<void>
   menu(menu: string, item: string): Promise<void>
+  comment(target: string, text: string): Promise<Record<string, unknown>>
 }
 
 export interface Desktop {

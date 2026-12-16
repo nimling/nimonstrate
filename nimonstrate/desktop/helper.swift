@@ -22,6 +22,7 @@ struct Window: Codable {
 struct Element: Codable {
     var role: String
     var subrole: String
+    var identifier: String
     var title: String
     var value: String
     var frame: Frame
@@ -154,6 +155,7 @@ func read(_ element: AXUIElement, depth: Int) -> Element {
     return Element(
         role: text(attribute(element, kAXRoleAttribute)),
         subrole: text(attribute(element, kAXSubroleAttribute)),
+        identifier: text(attribute(element, "AXIdentifier")),
         title: title,
         value: text(attribute(element, kAXValueAttribute)),
         frame: frame(of: element),

@@ -16,8 +16,9 @@ nimonstrate({ prefix: 'data-nim', overlay: true, autoTag: true,
 1. `transformIndexHtml` injects the virtual module `/@nimonstrate/runtime`, the full overlay IIFE (`dist/overlay.iife.js`) started hidden: `globalThis.__nimonstrate` with the api in [overlay.md](./overlay.md), and its MutationObserver keeping the clickable index.
 2. The overlay cursor stays hidden unless the CLI sets the session flag, so a person on the dev server sees nothing.
 3. Compile time hints catch a `div` with a click handler the runtime cannot see. Vue: the plugin adds a `compilerOptions.nodeTransforms` entry to `vite:vue` that adds `data-nim-click` to elements with `@click`. Svelte: add `nimonstrate.sveltePreprocess()` to `preprocess` in `svelte.config`, which does the same for `onclick` and `on:click`.
-4. Manifest: a static scan maps source file to test ids and handles, served at `/@nimonstrate/manifest.json` and written to `.nimon/manifest.json`. The PR skill goes from changed files to tests to run with it.
-5. a11y: `report` (default) adds nothing; `nimon inspect a11y` lists the interactive elements with no accessible name whatever the setting. `augment` (opt in, dev only) sets `aria-label` from `data-nim-label`; off by default because dev and prod would differ.
+4. Source: the same Vue transform and Svelte preprocessor add `data-nim-src="<file relative to the root>:<line>:<column>"` to every native element, never to a component, a slot or a `svelte:` element, so the overlay's `sourceOf` and a `nimon comment` find the line that wrote the element, see [cli.md](./cli.md) Comments. Dev only: the build pass below drops it with every other `data-nim` attribute and the leak check fails a build that still holds one.
+5. Manifest: a static scan maps source file to test ids and handles, served at `/@nimonstrate/manifest.json` and written to `.nimon/manifest.json`. The PR skill goes from changed files to tests to run with it.
+6. a11y: `report` (default) adds nothing; `nimon inspect a11y` lists the interactive elements with no accessible name whatever the setting. `augment` (opt in, dev only) sets `aria-label` from `data-nim-label`; off by default because dev and prod would differ.
 
 ## On build
 
@@ -29,7 +30,7 @@ nimonstrate({ prefix: 'data-nim', overlay: true, autoTag: true,
 
 ## Tag grammar
 
-One attribute plus four helpers.
+One attribute plus four helpers, and the source the plugin adds.
 
 ```
 data-nim        = clause *( ";" clause )
@@ -44,6 +45,7 @@ data-nim-label  = caption narrated at that step
 data-nim-start  = route a test starts at, on any element of the test
 data-nim-redact = pixelated in recordings
 data-nim-ignore = never treated as clickable or marked
+data-nim-src    = file:line:column that wrote the element, added in dev by the plugin
 ```
 
 Example:

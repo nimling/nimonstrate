@@ -154,6 +154,15 @@ page files [route|url]                                 the stored files of the p
 
 Every stored file opens with frontmatter naming `host`, `page` (its title), `route` and `url`, plus what the file is: `feature` with `kind`, `region` and `where`; `bug` with `severity` and `evidence`; `kind: review` with `prompt` and `shots`; `kind: prep` with `score` and `version`; `kind: chart`; `kind: shared` with `pages`; `story` with `start`, `pace`, `last_run`, `last_result` and `video`. `page show` is the way in from a page: before working on a page, read it; it costs one call.
 
+## Comments
+
+```
+comment create [@x,y|x,y,w,h|target] <text> [--image <file> | --app <app> --window <title>] [--type fix|task --runner <url>]
+comment get <id> | list [route|url] | delete <id>
+```
+
+`comment create` writes a note in the lcp-inspect shape that leads back to the code: on the open page, on a native window with `--app`, or on a stored picture with `--image`, at a point `@x,y`, a region `x,y,w,h`, a target, or the whole page when none is given. The element comes with `source` `{file, line, column}`, read from `data-nim-src`, which the Vite plugin puts on every element in dev, then from Svelte and Vue runtime fields; without one, `matches` lists the `file:line` whose `id`, `data-nim-name`, aria names, role and text agree, or for a native window whose Swift accessibility identifier or label, Kotlin `contentDescription` or `testTag`, Flutter `Key`, Qt `objectName` or GTK name agree, most agreeing first. `shot`, `look marks`, every recording frame and `desktop shot` keep a json map beside the image, so a point on an old picture resolves with `--image`; points are css pixels of the page, or points of the window. The note is stored as `<store>/<host>/comments/<route>/<id>.md` with a clipped shot beside it and posted to the lcp runner (`--runner`, `http://localhost:4600`) when it answers; `posted` holds the runner's id and `unposted` why it was not posted. `get` and `list` print the notes as json, so read them back with `comment list` before acting on feedback. In a test, `comment create` is a `.nimon.md` line, and `page.comment(target, text)` and `desktop.window(app).comment(target, text)` in a `.spec.ts` send the same op.
+
 ## Stories
 
 ```
@@ -195,7 +204,7 @@ The reverse of building a design system: nimon reads the rendered page and write
 ```
 desktop windows [app]                       the windows on screen with id, app, title, layer and frame, of one app when it is named
 desktop shot <app> [--window --out]         a png of one window as it is rendered
-desktop tree <app> [--window --depth]       the accessibility tree the app reports: role, subrole, title or value, frame, enabled, focused
+desktop tree <app> [--window --depth]       the accessibility tree the app reports: role, subrole, identifier, title or value, frame, enabled, focused
 desktop click <app> <target>                a role:name or a text of the tree, by its press action or a mouse event at its centre
 desktop type <app> <text>                   key events sent to the app process, into the focused element
 desktop menu <app> <menu> <item>            an item of the menu bar by the menu title and the item title

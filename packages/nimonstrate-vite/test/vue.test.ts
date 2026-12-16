@@ -19,3 +19,22 @@ describe('vueNodeTransform', () => {
     expect(code).toContain('data-nim-label')
   })
 })
+
+describe('vueNodeTransform source', () => {
+  it('adds the source of every element relative to the root, and the strip drops it', async () => {
+    const { setVueMode } = await import('../src/vue')
+    setVueMode('tag', '/repo')
+    const tagged = compile(template, { filename: '/repo/src/Coupon.vue', nodeTransforms: [vueNodeTransform('data-nim', 'tag')] }).code
+    expect(tagged).toContain('"data-nim-src": "src/Coupon.vue:1:1"')
+    expect(tagged).toContain('"data-nim-src": "src/Coupon.vue:2:1"')
+    const stripped = compile(template, { filename: '/repo/src/Coupon.vue', nodeTransforms: [vueNodeTransform('data-nim', 'strip')] }).code
+    expect(stripped).not.toContain('data-nim')
+  })
+
+  it('leaves components without a source', async () => {
+    const { setVueMode } = await import('../src/vue')
+    setVueMode('tag', '/repo')
+    const { code } = compile('<div><Child /><span>x</span></div>', { filename: '/repo/src/A.vue', nodeTransforms: [vueNodeTransform('data-nim', 'tag')] })
+    expect(code.match(/data-nim-src/g)).toHaveLength(2)
+  })
+})

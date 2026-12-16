@@ -245,6 +245,9 @@ export class Page {
     if (!options.path) unsupported('page.screenshot without a path')
     await call('shot', { file: options.path })
   }
+  comment(target: string, text: string): Promise<Record<string, unknown>> {
+    return call('comment', { target, text })
+  }
   async waitForLoadState(): Promise<void> {
     await call('wait', { idle: true, timeout: ms() })
   }

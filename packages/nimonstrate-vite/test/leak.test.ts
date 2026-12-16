@@ -14,3 +14,9 @@ describe('leakCheck', () => {
     expect(() => leakCheck({ 'a.js': { type: 'chunk', code: 'const a = 1' }, 'b.png': { type: 'asset', source: new Uint8Array([1]) } }, 'data-nim')).not.toThrow()
   })
 })
+
+describe('leakCheck source', () => {
+  it('catches a data-nim-src left in a chunk', () => {
+    expect(() => leakCheck({ 'assets/app.js': { type: 'chunk', code: 'h("div", { "data-nim-src": "src/App.vue:3:5" })' } }, 'data-nim')).toThrow('assets/app.js:1')
+  })
+})

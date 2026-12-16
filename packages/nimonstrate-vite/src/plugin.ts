@@ -71,12 +71,12 @@ function nimonstrate(options: NimonstrateOptions = {}): Plugin {
     enforce: 'pre',
     config(_, env) {
       command = env.command
-      const mode = command === 'build' ? (strip ? 'strip' : 'off') : autoTag ? 'tag' : 'off'
-      setVueMode(mode)
-      setSvelteMode(mode)
     },
     configResolved(config: ResolvedConfig) {
       root = config.root
+      const mode = command === 'build' ? (strip ? 'strip' : 'off') : autoTag ? 'tag' : 'off'
+      setVueMode(mode, root)
+      setSvelteMode(mode, root)
       const vue = config.plugins.find((p) => p.name === 'vite:vue') as { api?: { options?: { template?: { compilerOptions?: { nodeTransforms?: unknown[] } } } } } | undefined
       const opts = vue?.api?.options
       if (!opts) return
