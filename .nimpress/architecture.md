@@ -14,7 +14,7 @@ nimonstrate/
   root.go config.go output.go style.go banner.go
   browser.go browsercache.go defaultbrowser.go attach.go session.go driver.go bidi.go gecko.go registry.go daemon.go ipc.go detach_unix.go detach_windows.go
   overlay.go input.go target.go page.go commands.go run.go evaluate.go expect.go settle.go resize.go storage.go download.go login.go mode.go
-  record.go recordcmd.go compose.go video.go service.go story.go journal.go tests.go runner.go stage.go pr.go auto.go
+  record.go recordcmd.go compose.go video.go service.go story.go journal.go tests.go runner.go channel.go stage.go pr.go auto.go
   chart.go explore.go features.go review.go security.go noauth.go prep.go site.go routes.go data.go design.go network.go report.go pagestore.go store.go
   plugin.go skill.go mcp.go doctor.go tools.go completion.go version.go
   skill/nimon/SKILL.md
@@ -28,7 +28,7 @@ packages/
 
 1. Playwright means Node beside the binary and breaks the one binary plugin install.
 2. Playwright's built in video is fixed size VP8 at low quality.
-3. What Playwright adds is its locator engine, auto waiting and test runner; the overlay resolver chains and filters locators the same way, every action waits for its target, and `tests run` runs markdown test files on parallel headless workers (see the target grammar in [cli.md](./cli.md) and [story.md](./story.md)).
+3. What Playwright adds is its locator engine, auto waiting and test runner; the overlay resolver chains and filters locators the same way, every action waits for its target, and `tests run` runs markdown test files and Playwright style `.ts` scripts on parallel headless workers (see the target grammar in [cli.md](./cli.md) and [story.md](./story.md)).
 4. `go-rod` is acceptable; chromedp wins on low level cdproto control.
 
 ## Browser
@@ -91,3 +91,11 @@ Live in the overlay: an SVG mask with a rounded hole around the target, with pad
 1. `.nimon/services.json` lists services: name, command, cwd, env, ready (an http url probe or `log:<regex>`), timeout.
 2. `service up` reuses a healthy service, otherwise starts it; pids and logs in `.nimon/run/`.
 3. A typical app is three services: its database, its api and its web watch build.
+4. `tests run` of a `.ts` script brings the services up when no dev server answers the plugin's `/@nimonstrate/test`, the way Playwright's webServer does.
+
+## Channel
+
+1. A daemon opens a loopback WebSocket `ws://127.0.0.1:<port>/channel` and a token the first time a spec runs, and serves `/@nimonstrate/test` and `/@nimonstrate/spec/<path>` over http on the same port.
+2. Messages follow Playwright's protocol shape: a request `{id, guid, method, params}`, an answer `{id, result}` or `{id, error}`; the guid `page` runs `method` as the daemon op of that name, the guid `runner` says the runner is `ready`, reports a `step`, the end of a test with `done` and `closed` after `afterAll`. The daemon pushes `run` and `close` to a runner as events, `{guid, method, params}` with no id, as Playwright's server sends events to its client.
+3. A spec runs in one runner tab per file, opened beside the tab under test in the worker's own context and kept until a test fails or the worker ends; the daemon records each call as a step of the test's trace.
+4. The esbuild bundle is the one new Go dependency, used only when no frontend engine serves the project.

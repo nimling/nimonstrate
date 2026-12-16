@@ -238,6 +238,22 @@ func type(pid: Int, text: String) -> Acted {
     return Acted(via: "event", x: 0, y: 0)
 }
 
+func press(pid: Int, code: Int, flags: UInt64, text: String) -> Acted {
+    trusted()
+    let units = Array(text.utf16)
+    for down in [true, false] {
+        guard let event = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(code), keyDown: down) else {
+            fail("could not create the key event")
+        }
+        event.flags = CGEventFlags(rawValue: flags)
+        if !units.isEmpty {
+            event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+        }
+        event.postToPid(pid_t(pid))
+    }
+    return Acted(via: "event", x: 0, y: 0)
+}
+
 func menu(pid: Int, menu: String, item: String) -> Acted {
     trusted()
     let app = application(pid)
@@ -273,8 +289,10 @@ case "click" where arguments.count == 3:
     emit(click(id: Int(arguments[1]) ?? 0, path: arguments[2]))
 case "type" where arguments.count == 3:
     emit(type(pid: Int(arguments[1]) ?? 0, text: arguments[2]))
+case "press" where arguments.count == 5:
+    emit(press(pid: Int(arguments[1]) ?? 0, code: Int(arguments[2]) ?? 0, flags: UInt64(arguments[3]) ?? 0, text: arguments[4]))
 case "menu" where arguments.count == 4:
     emit(menu(pid: Int(arguments[1]) ?? 0, menu: arguments[2], item: arguments[3]))
 default:
-    fail("usage: access | motion | windows | tree <window> <depth> | click <window> <path> | type <pid> <text> | menu <pid> <menu> <item>")
+    fail("usage: access | motion | windows | tree <window> <depth> | click <window> <path> | type <pid> <text> | press <pid> <keycode> <flags> <text> | menu <pid> <menu> <item>")
 }

@@ -8,14 +8,14 @@ The test writing surface, what a spec file is to Playwright. A story is a proces
 
 ## Why markdown first
 
-1. nimon is one Go binary with no Node runtime, so it never runs a `.ts` spec as code. The Playwright style `*.nimon.ts` below is read by nimon, not executed, and covers a small surface; markdown is the full one.
+1. nimon is one Go binary with no JavaScript engine of its own. A `.ts` spec runs as code in a runner tab of the browser, compiled by the project's own frontend engine or, with none, bundled by esbuild inside the binary; markdown stays the form that is also the documentation of the process.
 2. The fenced lines are the cli grammar, the lines `run` takes, an agent writes and `story start` journals. A test file adds nothing to learn and every line in it can be tried alone in a terminal.
 3. Markdown keeps the prose: the test is also the documentation of the process, which a yaml spec loses and which is the point of a story.
 4. Stories already parse this shape. A test file is a story with `##` sections, so `story run` replays one as a demo and `tests run` runs the same file as tests; there is one format and one parser.
 
 ## File
 
-A test file is `<name>.nimon.md`, or `<name>.nimon.ts` in the Playwright style, anywhere in the project. A story is `<store>/<host>/stories/<name>.md`. All are found by `tests list` and `tests run`.
+A test file is `<name>.nimon.md`, or a Playwright style script, `<name>.spec.ts`, `<name>.test.ts` or `<name>.nimon.ts`, anywhere in the project. A story is `<store>/<host>/stories/<name>.md`. All are found by `tests list` and `tests run`.
 
 ````
 ---
@@ -65,32 +65,35 @@ expect page js:"document.documentElement.scrollWidth <= innerWidth"
 
 ## The Playwright style
 
+A script is Playwright code and it runs as code.
+
 ```ts
-import { test, expect } from '@playwright/test'
+import { test as base, expect } from '@playwright/test'
+import { itemsURL } from './helpers'
 
-test.use({ baseURL: 'http://localhost:5173' })
-
-test.describe('Shop home', () => {
-  test.beforeEach(async ({ page }) => {
+const test = base.extend<{ shop: string }>({
+  shop: async ({ page }, use) => {
     await page.goto('/')
-  })
+    await use('Shop')
+  },
+})
 
-  test('the breadcrumb opens the pages list', async ({ page }) => {
-    const crumb = page.locator('nav[aria-label=breadcrumb]').getByRole('link', { name: 'Pages' })
-    await crumb.click()
-    await expect(page).toHaveURL(/\/pages$/)
-    await expect(page.getByRole('row').filter({ hasText: 'Shop' })).toBeVisible()
-  })
+test('loads the items', async ({ page, request, shop }) => {
+  await expect(page.getByRole('heading', { name: shop })).toBeVisible()
+  const loaded = page.waitForResponse((response) => response.url().endsWith(itemsURL) && response.status() === 200)
+  await page.getByRole('button', { name: 'Load items' }).click()
+  expect(await (await loaded).json()).toHaveLength(2)
+  expect((await request.post(itemsURL, { data: { name: 'Milk' } })).status()).toBe(201)
 })
 ```
 
-A `<name>.nimon.ts` file is read line by line into the same tests a `.nimon.md` holds, so it runs on the same runner, auto waiting and expect engine; nimon never needs Playwright. What it reads:
-
-1. `test(name, async ({ page }) => {...})`, `test.describe`, `test.skip`, `test.beforeEach`, `test.afterEach`, `test.beforeAll`, `test.afterAll` and `test.use({ baseURL })`; imports are ignored.
-2. Locators: `page.getByRole(role, { name, exact, level })`, `getByText`, `getByLabel`, `getByPlaceholder`, `getByTestId`, `getByAltText`, `getByTitle`, `locator(css or xpath)`, chained, with `first()`, `last()`, `nth(i)` and `filter({ hasText, hasNotText, has, hasNot, visible })`, and `const name = <locator>`.
-3. Actions: `click()`, `click({ button: 'right' })`, `dblclick`, `hover`, `fill`, `clear`, `type`, `pressSequentially`, `press`, `check`, `uncheck`, `selectOption`, `setInputFiles`, `waitFor`; `page.goto`, `page.keyboard.press|type`, `page.setViewportSize`, `page.waitForURL`, `page.waitForLoadState`, `page.waitForTimeout`.
-4. Assertions, retried: `expect(locator)` with `.not` and `toBeVisible`, `toBeHidden`, `toBeEnabled`, `toBeDisabled`, `toBeEditable`, `toBeChecked`, `toBeFocused`, `toBeAttached`, `toHaveText`, `toContainText`, `toHaveValue`, `toHaveCount`, `toHaveAttribute`, `toHaveClass`, `toHaveCSS`, `toHaveScreenshot`, with `{ timeout }`; `expect(page)` with `toHaveURL` and `toHaveTitle`; `expect(await page.evaluate(() => ...)).toBeTruthy()`.
-5. Anything else, a helper function, a loop, a value read into a variable, a mouse move, a template string with `${}`, is not guessed: the run refuses the file naming every such line, and `tests import` keeps them as a list in the imported file.
+1. `tests list` and `tests run` find `*.spec.ts`, `*.test.ts` and `*.nimon.ts` beside `*.nimon.md`; a `.spec.ts` or `.test.ts` counts only when it imports `@playwright/test`, so a unit test of another runner is left alone.
+2. nimon compiles nothing in Go. With the Vite plugin the dev server serves the spec at `/@nimonstrate/spec/<path>`, with its imports, aliases and TypeScript, and resolves `@playwright/test` to `/@nimonstrate/test`. With no Vite, when `NIMON_BASE_URL` answers nothing at `/@nimonstrate/test`, the daemon serves the same two paths itself over http on the port of its channel and bundles the spec with esbuild. When no dev server runs, `tests run` brings up `.nimon/services.json` as `service up` does.
+3. Each worker opens one runner tab per file beside the tab under test, in its own context, and loads `/@nimonstrate/spec/<path>?channel=<port>&token=<t>&worker=<n>`. The client collects the tests and says `ready`, then runs each test the daemon pushes to it as a `run` event, in sequence, and sends every call over `ws://127.0.0.1:<port>/channel` as `{id, guid, method, params}`, answered `{id, result}` or `{id, error}`, the split Playwright makes between its client and its server. The daemon runs a method as the op of the same name the commands use, `click`, `fill`, `expect`, `network.wait`, `request`, `eval` and the rest, so a script and a `.nimon.md` step end in one implementation of an action, a wait and an expect. A method with no op fails with its name.
+4. Results, steps and failures come back over the same channel into the runner's results, retries, traces, `--grep`, reporters and exit code. As in Playwright, the tests of a file run in order on one worker, those under `test.describe.parallel` or `configure({ mode: 'parallel' })` on any worker, and after a failure in `test.describe.serial` the rest of the group is skipped. `beforeAll` runs once per file per worker, before the first test that needs it, and `afterAll` when the worker is done with the file; worker fixtures are shared across those tests, and every test gets a fresh `page` and context, cleared as a `.nimon.md` test is. A failed test closes its runner tab, running `afterAll`, and the next test or the retry opens a fresh one that runs `beforeAll` again. Test fixtures used in a `beforeAll` or `afterAll` live for that hook alone; `page` and `context` there fail with Playwright's message. `test.skip`, `test.fixme` and a runtime `test.skip()` report `skipped`.
+5. What the client implements: `test`, `describe` (`serial`, `parallel`, `configure`), `beforeAll`, `beforeEach`, `afterEach`, `afterAll`, `skip`, `fixme`, `fail`, `slow`, `only`, `step`, `use` (`baseURL`, `viewport`), `extend` with test and worker fixtures, and the fixtures `page`, `context`, `request`, `baseURL` and `desktop`; `expect` with every matcher of the expect op, `.not`, `.soft`, `expect.poll` and `toPass`; `Page` with `goto`, `locator`, the `getBy*` methods, `waitForResponse` and `waitForRequest` by url or predicate, `waitForURL`, `evaluate`, `keyboard`, `mouse`, `on('console')` and `on('pageerror')`; `Locator` with chaining, `filter`, `nth`, `first`, `last`, its actions and reads; `Response`, `Request` and `APIRequestContext` over the request op; `fileURLToPath` from `node:url`. `locator.and`, `locator.or` and an option the engine has no op for fail with their name.
+6. A project type checks its specs by mapping `@playwright/test` to `@nimling/nimonstrate-vite/test` in `tsconfig` `paths`; the declarations are trimmed from Playwright's own and carry what the client implements.
+7. The `desktop` fixture drives a native macOS app through the `desktop` ops: `desktop.window('Calculator').getByRole('button', { name: '7' }).click()`, `getByText`, `getByLabel`, `fill`, `type`, `press` with any key or chord `press` takes, such as `Meta+Shift+K`, `menu`, and `expect(...).toBeVisible()`, `toBeEnabled()`, `toHaveText()`, the whole title or value with whitespace folded, and `toContainText()`, a substring, both taking a RegExp, retried. A test that uses only `desktop` needs no page. In a `.nimon.md`, `desktop ...` lines run as steps.
 
 `tests import <spec|dir>... [--out <dir> --base-url <url>]` converts Playwright specs into `.nimon.md` files, the cleaner form to keep, and prints per file the tests it wrote and every line that did not map. `history export <id> --as test` writes the same style from a recorded session, `--as playwright` a `.spec.ts` Playwright runs too, and `--as nimon.md` markdown, so a check an agent did is exported rather than written by hand.
 

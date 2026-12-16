@@ -1,0 +1,366 @@
+import { beforeEach, describe, expect as check, it } from 'vitest'
+import { Desktop } from '../src/client/desktop'
+import { expect } from '../src/client/expect'
+import { Locator } from '../src/client/locator'
+import { APIRequestContext, Page } from '../src/client/page'
+import { connect, use } from '../src/client/rpc'
+import { close, fixtureNames, list, run, test } from '../src/client/test'
+
+interface Sent {
+  guid: string
+  method: string
+  params: any
+}
+
+let sent: Sent[] = []
+let answers: Record<string, (params: any) => unknown> = {}
+
+beforeEach(() => {
+  sent = []
+  answers = {}
+  use(async (guid, method, params) => {
+    sent.push({ guid, method, params })
+    const answer = answers[method]
+    if (answer) return answer(params)
+    return {}
+  })
+})
+
+const last = () => sent[sent.length - 1]
+
+describe('locators', () => {
+  const page = new Page(() => 'http://app.test')
+
+  it('build the target grammar the engine reads', () => {
+    check(page.getByRole('button', { name: 'Save', exact: true, disabled: false }).target).toBe('role=button[name="Save"][exact][disabled=false]')
+    check(page.getByRole('heading', { name: 'It\'s "x"', level: 2 }).target).toBe(`role=heading[name='It's "x"'][level=2]`)
+    check(page.getByText('Apply').target).toBe('text="Apply"i')
+    check(page.getByText('Apply', { exact: true }).target).toBe('text="Apply"')
+    check(page.getByText(/^Ap/i).target).toBe('text=/^Ap/i')
+    check(page.getByLabel('Email').target).toBe('label="Email"i')
+    check(page.getByTestId('search').target).toBe('testid="search"')
+    check(page.locator('nav').getByRole('link', { name: 'Pages' }).first().target).toBe('css=nav >> role=link[name="Pages"] >> first')
+    check(page.locator('li.row').filter({ hasText: 'Alerts', visible: true }).nth(2).target).toBe('css=li.row >> has-text=Alerts >> visible=true >> nth=2')
+    check(page.locator('//main//h2').target).toBe('xpath=//main//h2')
+    check(page.locator('li', { has: page.getByText('x', { exact: true }) }).target).toBe('css=li >> has=text="x"')
+  })
+
+  it('fail with the name of what the engine cannot do', () => {
+    check(() => page.locator('a').and(page.locator('b'))).toThrow('locator.and is not supported by nimon')
+    check(() => page.getByRole('button', { name: /sa.e/ })).toThrow('getByRole name as a RegExp is not supported by nimon')
+    check(() => page.getByRole('button', { colour: 'red' } as never)).toThrow('getByRole option colour is not supported by nimon')
+  })
+
+  it('send an action as one op with the target and the timeout', async () => {
+    await page.getByRole('button', { name: 'Go' }).click({ button: 'right', timeout: 1500 })
+    check(last()).toEqual({ guid: 'page', method: 'click', params: { target: 'role=button[name="Go"]', button: 'right', count: undefined, timeout: '1500ms' } })
+    await page.getByLabel('Email').fill('a@b.c')
+    check(last().method).toBe('fill')
+    check(last().params.value).toBe('a@b.c')
+    await check(page.locator('a').click({ force: true } as never)).rejects.toThrow('click option force is not supported by nimon')
+  })
+
+  it('read through eval on the element and count through expect', async () => {
+    answers.eval = () => 'Tea'
+    answers.expect = () => ({ actual: '3 matches' })
+    check(await page.locator('li').first().textContent()).toBe('Tea')
+    check(last().params.target).toBe('css=li >> first')
+    check(await page.locator('li').count()).toBe(3)
+    check((await page.locator('li').all()).map((one) => one.target)).toEqual(['css=li >> nth=0', 'css=li >> nth=1', 'css=li >> nth=2'])
+  })
+})
+
+describe('expect', () => {
+  const page = new Page(() => 'http://app.test')
+  const row = page.locator('li')
+
+  it('runs locator matchers on the retried expect op', async () => {
+    await expect(row).toBeVisible()
+    check(last().params).toMatchObject({ target: 'css=li', kind: 'visible', not: false })
+    await expect(row).not.toBeEnabled({ timeout: 900 })
+    check(last().params).toMatchObject({ kind: 'enabled', not: true, timeout: '900ms' })
+    await expect(row).toBeEnabled({ enabled: false })
+    check(last().params.kind).toBe('disabled')
+    await expect(row).toHaveText('Tea')
+    check(last().params).toMatchObject({ kind: 'exact', arg: 'Tea' })
+    await expect(row).toHaveText(/te/i)
+    check(last().params).toMatchObject({ kind: 'text', arg: '/te/i' })
+    await expect(row).toHaveCount(2)
+    check(last().params).toMatchObject({ kind: 'count', arg: '=2' })
+    await expect(row).toHaveAttribute('href', '/x')
+    check(last().params).toMatchObject({ kind: 'attr', arg: 'href=/x' })
+    await expect(row).toBeAttached({ attached: false })
+    check(last().params).toMatchObject({ kind: 'count', arg: '=0' })
+  })
+
+  it('anchors the page matchers and resolves them against the base', async () => {
+    await expect(page).toHaveURL('/pages')
+    check(last().params).toMatchObject({ target: 'page', kind: 'url', arg: '/^http://app\\.test/pages$/' })
+    await expect(page).toHaveTitle('Shop')
+    check(last().params.arg).toBe('/^Shop$/')
+  })
+
+  it('carries a failure of the engine and names what it cannot match', async () => {
+    answers.expect = () => {
+      throw new Error('expect css=li does not hold: not on the page')
+    }
+    await check(expect(row).toBeVisible()).rejects.toThrow('not on the page')
+    answers.expect = () => ({})
+    await check(expect(row).toBeInViewport()).rejects.toThrow('expect(locator).toBeInViewport is not supported by nimon')
+    await check(expect(row).toHaveText(['a', 'b'] as never)).rejects.toThrow('toHaveText with an array is not supported by nimon')
+  })
+
+  it('compares values, softly, by polling and with toPass', async () => {
+    await expect({ a: [1, 2] }).toEqual({ a: [1, 2] })
+    await expect(1).not.toBe(2)
+    await expect('hello').toMatch(/ell/)
+    await check(expect(1, 'the count').toBe(2)).rejects.toThrow('the count\nexpected 1 toBe 2')
+    await expect.soft(1).toBe(2)
+    let tries = 0
+    await expect.poll(() => ++tries, { timeout: 2000, intervals: [5] }).toBeGreaterThan(3)
+    check(tries).toBeGreaterThan(3)
+    let calls = 0
+    await expect(async () => {
+      if (++calls < 3) throw new Error('not yet')
+    }).toPass({ timeout: 2000, intervals: [5] })
+    check(calls).toBe(3)
+  })
+})
+
+describe('page', () => {
+  it('goes to a url against its base and keeps the url the daemon last reported', async () => {
+    const page = new Page(() => 'http://app.test')
+    await page.goto('/cart')
+    check(last().params).toEqual({ target: 'http://app.test/cart' })
+    await page.reload()
+    check(last().params).toEqual({ target: '', history: 'reload' })
+  })
+
+  it('waits for a response by pattern on the server and by predicate on the log', async () => {
+    const page = new Page(() => '')
+    answers['network.wait'] = () => ({ method: 'GET', url: 'http://app.test/api/items', status: '200 OK', response_body: [{ name: 'Tea' }] })
+    const waited = await page.waitForResponse(/api\/items/, { timeout: 800 })
+    check(last().params).toMatchObject({ url: '/api\\/items/', request: false, timeout: '800ms' })
+    check(waited.ok()).toBe(true)
+    check(await waited.json()).toEqual([{ name: 'Tea' }])
+
+    const now = new Date().toISOString()
+    answers.network = () => [
+      { at: new Date(Date.now() - 60000).toISOString(), method: 'GET', url: 'http://app.test/old', status: 200, response_body: '{}' },
+      { at: now, method: 'POST', url: 'http://app.test/api/items', status: 201, response_body: '{"id":3}', request_body: '{"name":"Milk"}' },
+    ]
+    const posted = await page.waitForResponse((response) => response.request().method() === 'POST', { timeout: 1000 })
+    check(posted.status()).toBe(201)
+    check(await posted.json()).toEqual({ id: 3 })
+    check(posted.request().postDataJSON()).toEqual({ name: 'Milk' })
+    await check(page.waitForResponse(() => false, { timeout: 120 })).rejects.toThrow('waitForResponse timed out after 120ms')
+  })
+
+  it('runs a function in the page with its argument and refuses an event it cannot see', async () => {
+    const page = new Page(() => '')
+    await page.evaluate((n: number) => n + 1, 2)
+    check(last().params.expression).toContain('(2)')
+    check(() => page.on('response' as never, () => undefined)).toThrow("page.on('response') is not supported by nimon")
+  })
+})
+
+describe('request', () => {
+  it('sends over the request op against the base with json bodies', async () => {
+    answers.request = () => ({ method: 'POST', url: 'http://app.test/api/items', status: 201, status_text: 'Created', response_body: { id: 3 } })
+    const request = new APIRequestContext(() => 'http://app.test')
+    const created = await request.post('/api/items', { data: { name: 'Milk' }, params: { a: 1 }, headers: { 'x-tenant': 'acme' } })
+    check(last().params).toMatchObject({ method: 'POST', url: 'http://app.test/api/items?a=1', data: '{"name":"Milk"}', headers: { 'x-tenant': 'acme' } })
+    check(created.status()).toBe(201)
+    check(created.statusText()).toBe('Created')
+    check(await created.json()).toEqual({ id: 3 })
+    await check(request.post('/x', { data: 'not json' })).rejects.toThrow('a request body that is not json is not supported by nimon')
+    answers.request = () => ({ method: 'GET', url: 'http://app.test/x', status: 500, response_body: null })
+    await check(request.get('/x', { failOnStatusCode: true })).rejects.toThrow('answered 500')
+  })
+})
+
+describe('desktop', () => {
+  it('maps a window locator onto the desktop ops and its matchers onto the retried expect', async () => {
+    const window = new Desktop().window('Calculator', 'Calc')
+    await window.getByRole('button', { name: '5' }).click()
+    check(last()).toEqual({ guid: 'page', method: 'desktop.click', params: { app: 'Calculator', window: 'Calc', target: 'button:5' } })
+    await window.getByText('Hello').fill('typed')
+    check(last().method).toBe('desktop.type')
+    await window.press('Meta+Shift+K')
+    check(last()).toEqual({ guid: 'page', method: 'desktop.press', params: { app: 'Calculator', window: 'Calc', keys: 'Meta+Shift+K' } })
+    await expect(window.getByLabel('Display')).toHaveText('25')
+    check(last()).toMatchObject({ method: 'desktop.expect', params: { target: 'Display', text: '25', exact: true, not: false } })
+    await expect(window.getByLabel('Display')).toContainText(/2\d/)
+    check(last().params).toMatchObject({ text: '/2\\d/', not: false })
+    check(last().params.exact).toBeUndefined()
+    await expect(window.getByRole('button', { name: 'AC' })).toBeDisabled()
+    check(last().params).toMatchObject({ enabled: true, not: true })
+    await window.menu('File', 'New')
+    check(last().method).toBe('desktop.menu')
+  })
+})
+
+describe('the runner', () => {
+  const base = test.extend({
+    order: async ({}, use: (value: string[]) => Promise<void>) => {
+      const log: string[] = []
+      await use(log)
+      log.push('order down')
+      ran.push(...log)
+    },
+    account: async ({ order }: { order: string[] }, use: (value: { name: string }) => Promise<void>) => {
+      order.push('account up')
+      await use({ name: 'ada' })
+      order.push('account down')
+    },
+    seat: [
+      async ({}, use: (value: number) => Promise<void>) => {
+        lifecycle.push('seat up')
+        await use(lifecycle.length)
+        lifecycle.push('seat down')
+      },
+      { scope: 'worker' },
+    ],
+  })
+  const ran: string[] = []
+  const lifecycle: string[] = []
+
+  base.describe('cart', () => {
+    base.use({ baseURL: 'http://app.test' })
+    base.beforeAll(async ({ seat }: { seat: number }) => {
+      lifecycle.push(`before all ${seat}`)
+    })
+    base.afterAll(async () => {
+      lifecycle.push('after all')
+    })
+    base.beforeEach(async ({ order }: { order: string[] }) => {
+      order.push('before each')
+    })
+    base('adds a thing', async ({ account, order, baseURL }: { account: { name: string }; order: string[]; baseURL: string }) => {
+      order.push(`test ${account.name} ${baseURL}`)
+    })
+    base('fails', async () => {
+      throw new Error('broke')
+    })
+    base.skip('is parked', async () => undefined)
+    base('skips itself', async () => {
+      base.skip(true, 'not here')
+    })
+    base('times out', async () => {
+      base.setTimeout(30)
+      await new Promise(() => undefined)
+    })
+    base('is expected to fail', async () => {
+      base.fail()
+      throw new Error('known')
+    })
+    base.describe.serial('steps', () => {
+      base.beforeAll(async ({ page }: { page: unknown }) => void page)
+      base('first', async () => undefined)
+      base('second', async () => undefined)
+    })
+    base('uses the seat', async ({ seat }: { seat: number }) => {
+      lifecycle.push(`seat ${seat}`)
+    })
+  })
+
+  it('reads the fixtures a function asks for from its destructuring', () => {
+    check(fixtureNames(async ({ page, request: api, other = 1 }: any, use: any) => use(page))).toEqual(['page', 'request', 'other'])
+    check(fixtureNames(async () => undefined)).toEqual([])
+  })
+
+  it('lists every test with its path, skip flag and serial group', () => {
+    const listed = list().tests
+    check(listed.map((one) => one.titlePath.join(' > '))).toEqual(['cart > adds a thing', 'cart > fails', 'cart > is parked', 'cart > skips itself', 'cart > times out', 'cart > is expected to fail', 'cart > steps > first', 'cart > steps > second', 'cart > uses the seat'])
+    check(listed.map((one) => one.skip)).toEqual([false, false, true, false, false, false, false, false, false])
+    check(listed.map((one) => one.group)).toEqual([...Array(6).fill('file'), 'serial cart › steps', 'serial cart › steps', 'file'])
+    check(listed.map((one) => one.serial)).toEqual([false, false, false, false, false, false, true, true, false])
+  })
+
+  it('runs hooks, resolves fixtures in order and tears them down after the test', async () => {
+    const result = await run(0)
+    check(result.status).toBe('passed')
+    check(ran).toEqual(['before each', 'account up', 'test ada http://app.test', 'account down', 'order down'])
+    check(lifecycle).toEqual(['seat up', 'before all 1'])
+  })
+
+  it('reports a failure, a skip, a timeout and an expected failure', async () => {
+    check(await run(1)).toMatchObject({ status: 'failed', error: 'broke' })
+    check(await run(2)).toMatchObject({ status: 'skipped' })
+    check(await run(3)).toMatchObject({ status: 'skipped' })
+    check(await run(4)).toMatchObject({ status: 'failed', error: 'Test timeout of 30ms exceeded.' })
+    check(await run(5)).toMatchObject({ status: 'passed' })
+  })
+
+  it('runs before all once per file, shares worker fixtures and runs after all when the runner closes', async () => {
+    check(await run(8)).toMatchObject({ status: 'passed' })
+    check(lifecycle).toEqual(['seat up', 'before all 1', 'seat 1'])
+    check(await run(6)).toMatchObject({ status: 'failed', error: '"context" and "page" fixtures are not supported in "beforeAll" since they are created on a per-test basis.' })
+    check(await close()).toEqual({})
+    check(lifecycle.slice(-2)).toEqual(['after all', 'seat down'])
+    lifecycle.length = 0
+    check(await run(8)).toMatchObject({ status: 'passed' })
+    check(lifecycle).toEqual(['seat up', 'before all 1', 'seat 1'])
+    await close()
+  })
+
+  it('refuses an option it does not know', () => {
+    check(() => test.use({ locale: 'nb' } as never)).toThrow('test.use option locale is not supported by nimon')
+  })
+})
+
+describe('the channel', () => {
+  it('sends requests as id, guid, method and params and settles on id', async () => {
+    const written: any[] = []
+    class Socket {
+      onopen?: () => void
+      onmessage?: (event: { data: string }) => void
+      onclose?: () => void
+      onerror?: () => void
+      constructor(readonly url: string) {
+        queueMicrotask(() => this.onopen?.())
+      }
+      send(data: string) {
+        const message = JSON.parse(data)
+        written.push(message)
+        queueMicrotask(() =>
+          this.onmessage?.({ data: JSON.stringify(message.method === 'bad' ? { id: message.id, error: 'no way' } : { id: message.id, result: { ok: true }, url: 'http://app.test/x' }) }),
+        )
+      }
+    }
+    await connect('ws://127.0.0.1:1/channel?token=t', Socket as never)
+    const { call, send } = await import('../src/client/rpc')
+    check(await call('click', { target: 'css=a' })).toEqual({ ok: true })
+    check(written[0]).toEqual({ id: 1, guid: 'page', method: 'click', params: { target: 'css=a' } })
+    await check(send('page', 'bad')).rejects.toThrow('no way')
+    await send('runner', 'done', { status: 'passed' })
+    check(written[2]).toEqual({ id: 3, guid: 'runner', method: 'done', params: { status: 'passed' } })
+    const { state } = await import('../src/client/rpc')
+    check(state.url).toBe('http://app.test/x')
+  })
+})
+
+describe('locator as a value', () => {
+  it('is an instance the matchers recognise', () => {
+    check(new Locator('css=a')).toBeInstanceOf(Locator)
+  })
+})
+
+describe('server events', () => {
+  it('reach the listener when a message carries a method and no id', async () => {
+    const heard: unknown[] = []
+    let socket!: { onmessage?: (event: { data: string }) => void }
+    class Socket {
+      onopen?: () => void
+      onmessage?: (event: { data: string }) => void
+      constructor() {
+        socket = this
+        queueMicrotask(() => this.onopen?.())
+      }
+      send() {}
+    }
+    await connect('ws://127.0.0.1:1/channel?token=t', Socket as never, (method, params) => heard.push([method, params]))
+    socket.onmessage?.({ data: JSON.stringify({ guid: 'runner', method: 'run', params: { test: 2 } }) })
+    check(heard).toEqual([['run', { test: 2 }]])
+  })
+})

@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Shop</title>
+  </head>
+  <body>
+    <main>
+      <h1>Shop</h1>
+      <button type="button" id="load">Load items</button>
+      <ul id="items" aria-label="items"></ul>
+    </main>
+    <script type="module">
+      document.getElementById('load').addEventListener('click', async () => {
+        const items = await (await fetch('/api/items')).json()
+        document.getElementById('items').innerHTML = items.map((item) => `<li>${item.name}</li>`).join('')
+      })
+    </script>
+  </body>
+</html>

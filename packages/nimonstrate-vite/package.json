@@ -17,13 +17,18 @@
       "types": "./dist/plugin.d.ts",
       "import": "./dist/plugin.js"
     },
-    "./overlay": "./dist/overlay.iife.js"
+    "./overlay": "./dist/overlay.iife.js",
+    "./test": {
+      "types": "./types/test.d.ts",
+      "import": "./dist/client.js"
+    }
   },
   "files": [
-    "dist"
+    "dist",
+    "types"
   ],
   "scripts": {
-    "build": "vite build --mode overlay && vite build --mode plugin && tsc -p tsconfig.build.json",
+    "build": "vite build --mode overlay && vite build --mode client && vite build --mode plugin && tsc -p tsconfig.build.json",
     "test": "vitest run",
     "lint": "tsc --noEmit"
   },

@@ -19,6 +19,13 @@ export interface NimonstrateOptions {
 
 export const RUNTIME_PATH = '/@nimonstrate/runtime'
 export const MANIFEST_PATH = '/@nimonstrate/manifest.json'
+export const TEST_PATH = '/@nimonstrate/test'
+export const SPEC_PATH = '/@nimonstrate/spec/'
+const TEST_SOURCES = new Set(['@playwright/test', 'node:url'])
+
+export function specWrapper(): string {
+  return `<!doctype html><meta charset="utf-8"><script type="module">import { boot } from '${TEST_PATH}'; boot(location.pathname + location.search)</script>`
+}
 
 export function leakCheck(bundle: Record<string, { type: string; code?: string; source?: string | Uint8Array }>, prefix: string): void {
   for (const [file, item] of Object.entries(bundle)) {
@@ -47,6 +54,7 @@ function nimonstrate(options: NimonstrateOptions = {}): Plugin {
   let manifest: Manifest = { files: {}, tests: {} }
 
   const runtime = () => readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'overlay.iife.js'), 'utf8')
+  const client = () => readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'client.js'), 'utf8')
   const rescan = () => {
     manifest = scanManifest(root, prefix)
     writeManifest(root, manifest)
@@ -54,6 +62,7 @@ function nimonstrate(options: NimonstrateOptions = {}): Plugin {
 
   return {
     name: 'nimonstrate',
+    enforce: 'pre',
     config(_, env) {
       command = env.command
       const mode = command === 'build' ? (strip ? 'strip' : 'off') : autoTag ? 'tag' : 'off'
@@ -72,6 +81,16 @@ function nimonstrate(options: NimonstrateOptions = {}): Plugin {
         const transform = Object.assign(vueNodeTransform(prefix), { nimonstrate: true })
         transforms.push(transform)
       }
+    },
+    resolveId(source) {
+      if (command !== 'serve') return null
+      const path = source.split('?')[0]
+      if (TEST_SOURCES.has(path) || path === TEST_PATH) return TEST_PATH
+      return path.startsWith(SPEC_PATH) ? path : null
+    },
+    load(id) {
+      if (id === TEST_PATH) return client()
+      return id.startsWith(SPEC_PATH) ? `import ${JSON.stringify('/' + id.slice(SPEC_PATH.length))}\n` : null
     },
     transformIndexHtml: {
       order: 'pre',
@@ -97,6 +116,12 @@ function nimonstrate(options: NimonstrateOptions = {}): Plugin {
           res.setHeader('Content-Type', 'application/javascript')
           res.setHeader('Cache-Control', 'no-store')
           res.end(runtime())
+          return
+        }
+        if (url.startsWith(SPEC_PATH) && (req.headers.accept ?? '').includes('text/html')) {
+          res.setHeader('Content-Type', 'text/html')
+          res.setHeader('Cache-Control', 'no-store')
+          res.end(specWrapper())
           return
         }
         if (url === MANIFEST_PATH) {

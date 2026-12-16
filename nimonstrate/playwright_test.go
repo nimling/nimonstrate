@@ -85,9 +85,6 @@ func TestParsePlaywright(t *testing.T) {
 	if len(missed) != 2 || missed[0].Line != 33 || !strings.Contains(missed[0].Code, "page.mouse.click") || missed[1].Line != 34 {
 		t.Fatalf("the unmapped lines are wrong: %+v", missed)
 	}
-	if _, err := parseSpec(path); cli.ExitCode(err) != cli.ExitRejected || !strings.Contains(err.Error(), "line 33") {
-		t.Fatalf("a file with unmapped lines runs: %v", err)
-	}
 }
 
 const playwrightRolesBody = "import { test, expect } from '@playwright/test'\n\ntest('roles and text', async ({ page }) => {\n  await page.getByRole('checkbox', { name: 'Terms', checked: true }).uncheck()\n  await page.getByRole('button', { pressed: true, expanded: false, disabled: false }).click()\n  await page.getByRole('tab', { selected: true, includeHidden: true }).click()\n  await page.getByText('Save', { exact: true }).click()\n  await page.getByLabel('Email').fill('a')\n  await page.getByText(/Draft/i).click()\n})\n"

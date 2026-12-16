@@ -58,6 +58,15 @@ Example:
 
 One parser in `packages/nimonstrate-vite/src/overlay/tags.ts`, shared by the CLI injected world and the Vite runtime; Go receives JSON from it.
 
+## Specs as code
+
+The plugin serves the runner of a `*.spec.ts`, `*.test.ts` or `*.nimon.ts` file in dev, the way Playwright's webServer and test runner pair, and nothing in a build.
+
+1. `/@nimonstrate/spec/<path relative to the project root>` is a virtual runner entry that imports the spec through Vite, so Vite does the TypeScript, the project's aliases and its imports, on demand. A navigation to it (Accept text/html) answers the runner page that boots the client.
+2. `/@nimonstrate/test` is the virtual client module, and the imports `@playwright/test` and `node:url` resolve to it; it holds `test`, `expect`, `Page`, `Locator`, `APIRequestContext` and `fileURLToPath`, and sends every call to the daemon over the channel.
+3. `@nimling/nimonstrate-vite/test` exports Playwright compatible type declarations, trimmed from Playwright 1.62.1 to what the client implements. Map `@playwright/test` to it in `tsconfig` `paths` and `tsc` checks a spec. The runtime of the same import is the client module.
+4. A project with no Vite gets the same two paths from the daemon, bundled with esbuild; see [story.md](./story.md).
+
 ## AI fallback
 
 Order: tags, role and name, text and label, css, set of marks ref, raw coordinates.

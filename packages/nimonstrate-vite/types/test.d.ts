@@ -1,0 +1,360 @@
+/**
+ * Copyright (c) Microsoft Corporation.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+ * Trimmed to the surface the nimon client implements, from playwright@1.62.1 types/test.d.ts and playwright-core types/types.d.ts.
+ */
+
+export type Pattern = string | RegExp
+
+export interface ViewportSize {
+  width: number
+  height: number
+}
+
+export interface Response {
+  url(): string
+  status(): number
+  statusText(): string
+  ok(): boolean
+  request(): Request
+  text(): Promise<string>
+  json(): Promise<any>
+}
+
+export interface Request {
+  url(): string
+  method(): string
+  postData(): string | null
+  postDataJSON(): any
+}
+
+export interface APIResponse {
+  url(): string
+  status(): number
+  statusText(): string
+  ok(): boolean
+  text(): Promise<string>
+  json(): Promise<any>
+}
+
+export interface APIRequestOptions {
+  data?: string | object
+  headers?: { [key: string]: string }
+  params?: { [key: string]: string | number | boolean }
+  failOnStatusCode?: boolean
+  timeout?: number
+}
+
+export interface APIRequestContext {
+  fetch(url: string, options?: APIRequestOptions & { method?: string }): Promise<APIResponse>
+  get(url: string, options?: APIRequestOptions): Promise<APIResponse>
+  post(url: string, options?: APIRequestOptions): Promise<APIResponse>
+  put(url: string, options?: APIRequestOptions): Promise<APIResponse>
+  patch(url: string, options?: APIRequestOptions): Promise<APIResponse>
+  delete(url: string, options?: APIRequestOptions): Promise<APIResponse>
+}
+
+export interface Locator {
+  locator(selectorOrLocator: string | Locator, options?: { has?: Locator; hasNot?: Locator; hasText?: Pattern; hasNotText?: Pattern }): Locator
+  getByRole(
+    role: string,
+    options?: { checked?: boolean; disabled?: boolean; exact?: boolean; expanded?: boolean; includeHidden?: boolean; level?: number; name?: string | RegExp; pressed?: boolean; selected?: boolean },
+  ): Locator
+  getByText(text: Pattern, options?: { exact?: boolean }): Locator
+  getByLabel(text: Pattern, options?: { exact?: boolean }): Locator
+  getByPlaceholder(text: string): Locator
+  getByTestId(testId: string): Locator
+  getByAltText(text: string): Locator
+  getByTitle(text: string): Locator
+  filter(options?: { has?: Locator; hasNot?: Locator; hasText?: Pattern; hasNotText?: Pattern; visible?: boolean }): Locator
+  first(): Locator
+  last(): Locator
+  nth(index: number): Locator
+  click(options?: { button?: 'left' | 'right' | 'middle'; clickCount?: number; timeout?: number }): Promise<void>
+  dblclick(options?: { button?: 'left' | 'right' | 'middle'; timeout?: number }): Promise<void>
+  hover(options?: { timeout?: number }): Promise<void>
+  fill(value: string, options?: { timeout?: number }): Promise<void>
+  clear(options?: { timeout?: number }): Promise<void>
+  pressSequentially(text: string, options?: { delay?: number; timeout?: number }): Promise<void>
+  type(text: string, options?: { delay?: number; timeout?: number }): Promise<void>
+  press(key: string, options?: { timeout?: number }): Promise<void>
+  check(options?: { timeout?: number }): Promise<void>
+  uncheck(options?: { timeout?: number }): Promise<void>
+  setChecked(checked: boolean, options?: { timeout?: number }): Promise<void>
+  selectOption(values: string | { value?: string; label?: string }, options?: { timeout?: number }): Promise<void>
+  setInputFiles(files: string | string[], options?: { timeout?: number }): Promise<void>
+  dragTo(target: Locator, options?: { timeout?: number }): Promise<void>
+  focus(options?: { timeout?: number }): Promise<void>
+  blur(options?: { timeout?: number }): Promise<void>
+  scrollIntoViewIfNeeded(options?: { timeout?: number }): Promise<void>
+  waitFor(options?: { state?: 'attached' | 'detached' | 'visible' | 'hidden'; timeout?: number }): Promise<void>
+  screenshot(options: { path: string }): Promise<void>
+  evaluate<R, Arg = undefined>(pageFunction: (element: any, arg: Arg) => R | Promise<R>, arg?: Arg, options?: { timeout?: number }): Promise<R>
+  count(): Promise<number>
+  all(): Promise<Locator[]>
+  textContent(options?: { timeout?: number }): Promise<null | string>
+  innerText(options?: { timeout?: number }): Promise<string>
+  innerHTML(options?: { timeout?: number }): Promise<string>
+  inputValue(options?: { timeout?: number }): Promise<string>
+  getAttribute(name: string, options?: { timeout?: number }): Promise<null | string>
+  boundingBox(options?: { timeout?: number }): Promise<{ x: number; y: number; width: number; height: number }>
+  allTextContents(): Promise<string[]>
+  isVisible(): Promise<boolean>
+  isHidden(): Promise<boolean>
+  isEnabled(): Promise<boolean>
+  isDisabled(): Promise<boolean>
+  isChecked(): Promise<boolean>
+  isEditable(): Promise<boolean>
+}
+
+export interface Keyboard {
+  press(key: string): Promise<void>
+  type(text: string, options?: { delay?: number }): Promise<void>
+}
+
+export interface Mouse {
+  click(x: number, y: number, options?: { button?: 'left' | 'right' | 'middle'; clickCount?: number }): Promise<void>
+  dblclick(x: number, y: number): Promise<void>
+  move(x: number, y: number): Promise<void>
+  wheel(deltaX: number, deltaY: number): Promise<void>
+}
+
+export interface ConsoleMessage {
+  type(): string
+  text(): string
+}
+
+export interface Page extends Pick<Locator, 'locator' | 'getByRole' | 'getByText' | 'getByLabel' | 'getByPlaceholder' | 'getByTestId' | 'getByAltText' | 'getByTitle'> {
+  keyboard: Keyboard
+  mouse: Mouse
+  goto(url: string, options?: { timeout?: number; waitUntil?: 'load' | 'domcontentloaded' | 'networkidle' | 'commit' }): Promise<null>
+  reload(): Promise<null>
+  goBack(): Promise<null>
+  goForward(): Promise<null>
+  url(): string
+  title(): Promise<string>
+  content(): Promise<string>
+  evaluate<R, Arg = undefined>(pageFunction: string | ((arg: Arg) => R | Promise<R>), arg?: Arg): Promise<R>
+  setViewportSize(viewportSize: ViewportSize): Promise<void>
+  screenshot(options: { path: string }): Promise<void>
+  waitForLoadState(): Promise<void>
+  waitForTimeout(timeout: number): Promise<void>
+  waitForURL(url: Pattern | ((url: URL) => boolean), options?: { timeout?: number }): Promise<void>
+  waitForResponse(urlOrPredicate: Pattern | ((response: Response) => boolean | Promise<boolean>), options?: { timeout?: number }): Promise<Response>
+  waitForRequest(urlOrPredicate: Pattern | ((request: Request) => boolean | Promise<boolean>), options?: { timeout?: number }): Promise<Request>
+  on(event: 'console', listener: (message: ConsoleMessage) => void): this
+  on(event: 'pageerror', listener: (error: Error) => void): this
+  off(event: 'console' | 'pageerror', listener: (value: any) => void): this
+}
+
+export interface BrowserContext {
+  request: APIRequestContext
+  pages(): Page[]
+}
+
+export interface DesktopLocator {
+  click(options?: { timeout?: number }): Promise<void>
+  type(text: string): Promise<void>
+  fill(text: string): Promise<void>
+  press(key: string): Promise<void>
+}
+
+export interface DesktopWindow {
+  getByRole(role: string, options?: { name?: string }): DesktopLocator
+  getByText(text: string): DesktopLocator
+  getByLabel(text: string): DesktopLocator
+  type(text: string): Promise<void>
+  press(key: string): Promise<void>
+  menu(menu: string, item: string): Promise<void>
+}
+
+export interface Desktop {
+  window(app: string, title?: string): DesktopWindow
+}
+
+export interface TestInfo {
+  title: string
+  titlePath: string[]
+  project: { name: string }
+  workerIndex: number
+  parallelIndex: number
+  retry: number
+  timeout: number
+  annotations: { type: string; description?: string }[]
+  skip(condition?: boolean, description?: string): void
+  fixme(condition?: boolean, description?: string): void
+  fail(condition?: boolean, description?: string): void
+  slow(condition?: boolean, description?: string): void
+  setTimeout(timeout: number): void
+}
+
+export interface PlaywrightTestArgs {
+  page: Page
+  context: BrowserContext
+  request: APIRequestContext
+  desktop: Desktop
+}
+
+export interface PlaywrightTestOptions {
+  baseURL: string | undefined
+}
+
+export interface UseOptions {
+  baseURL?: string
+  viewport?: ViewportSize
+}
+
+export type TestDetails = { tag?: string | string[]; annotation?: { type: string; description?: string } | { type: string; description?: string }[] }
+
+type Fixtures<T extends object, W extends object, PT extends object, PW extends object> = {
+  [K in keyof PW]?: [PW[K], { scope: 'worker'; auto?: boolean; option?: boolean; timeout?: number }] | PW[K]
+} & {
+  [K in keyof PT]?: [PT[K], { scope?: 'test'; auto?: boolean; option?: boolean; timeout?: number }] | PT[K]
+} & {
+  [K in keyof W]?:
+    | [(args: Record<string, never>, use: (r: W[K]) => Promise<void>, workerInfo: TestInfo) => any, { scope: 'worker'; auto?: boolean; option?: boolean; timeout?: number }]
+    | ((args: Record<string, never>, use: (r: W[K]) => Promise<void>, workerInfo: TestInfo) => any)
+} & {
+  [K in keyof T]?:
+    | [(args: T & W & PT & PW, use: (r: T[K]) => Promise<void>, testInfo: TestInfo) => any, { scope?: 'test'; auto?: boolean; option?: boolean; timeout?: number }]
+    | ((args: T & W & PT & PW, use: (r: T[K]) => Promise<void>, testInfo: TestInfo) => any)
+}
+
+export interface TestType<TestArgs extends object, WorkerArgs extends object> {
+  (title: string, body: (args: TestArgs & WorkerArgs, testInfo: TestInfo) => Promise<void> | void): void
+  (title: string, details: TestDetails, body: (args: TestArgs & WorkerArgs, testInfo: TestInfo) => Promise<void> | void): void
+  only: TestType<TestArgs, WorkerArgs>
+  describe: {
+    (title: string, callback: () => void): void
+    (callback: () => void): void
+    only(title: string, callback: () => void): void
+    skip(title: string, callback: () => void): void
+    fixme(title: string, callback: () => void): void
+    serial: { (title: string, callback: () => void): void }
+    parallel: { (title: string, callback: () => void): void }
+    configure(options: { mode?: 'default' | 'parallel' | 'serial'; timeout?: number }): void
+  }
+  skip(title: string, body: (args: TestArgs & WorkerArgs, testInfo: TestInfo) => Promise<void> | void): void
+  skip(condition?: boolean, description?: string): void
+  fixme(title: string, body: (args: TestArgs & WorkerArgs, testInfo: TestInfo) => Promise<void> | void): void
+  fixme(condition?: boolean, description?: string): void
+  fail(title: string, body: (args: TestArgs & WorkerArgs, testInfo: TestInfo) => Promise<void> | void): void
+  fail(condition?: boolean, description?: string): void
+  slow(condition?: boolean, description?: string): void
+  setTimeout(timeout: number): void
+  beforeEach(inner: (args: TestArgs & WorkerArgs, testInfo: TestInfo) => Promise<any> | any): void
+  afterEach(inner: (args: TestArgs & WorkerArgs, testInfo: TestInfo) => Promise<any> | any): void
+  beforeAll(inner: (args: WorkerArgs, testInfo: TestInfo) => Promise<any> | any): void
+  afterAll(inner: (args: WorkerArgs, testInfo: TestInfo) => Promise<any> | any): void
+  use(fixtures: UseOptions & { [key: string]: unknown }): void
+  step<T>(title: string, body: () => T | Promise<T>): Promise<T>
+  info(): TestInfo
+  extend<T extends object, W extends object = object>(fixtures: Fixtures<T, W, TestArgs, WorkerArgs>): TestType<TestArgs & T, WorkerArgs & W>
+}
+
+export const test: TestType<PlaywrightTestArgs & PlaywrightTestOptions, object>
+
+interface LocatorAssertions {
+  toBeAttached(options?: { attached?: boolean; timeout?: number }): Promise<void>
+  toBeChecked(options?: { checked?: boolean; timeout?: number }): Promise<void>
+  toBeDisabled(options?: { timeout?: number }): Promise<void>
+  toBeEditable(options?: { timeout?: number }): Promise<void>
+  toBeEnabled(options?: { enabled?: boolean; timeout?: number }): Promise<void>
+  toBeFocused(options?: { timeout?: number }): Promise<void>
+  toBeHidden(options?: { timeout?: number }): Promise<void>
+  toBeVisible(options?: { visible?: boolean; timeout?: number }): Promise<void>
+  toContainText(expected: Pattern, options?: { timeout?: number }): Promise<void>
+  toHaveAttribute(name: string, value: Pattern, options?: { timeout?: number }): Promise<void>
+  toHaveAttribute(name: string, options?: { timeout?: number }): Promise<void>
+  toHaveClass(expected: Pattern, options?: { timeout?: number }): Promise<void>
+  toHaveCount(count: number, options?: { timeout?: number }): Promise<void>
+  toHaveCSS(name: string, value: Pattern, options?: { timeout?: number }): Promise<void>
+  toHaveId(id: Pattern, options?: { timeout?: number }): Promise<void>
+  toHaveScreenshot(name: string, options?: { timeout?: number }): Promise<void>
+  toHaveText(expected: Pattern, options?: { timeout?: number }): Promise<void>
+  toHaveValue(value: Pattern, options?: { timeout?: number }): Promise<void>
+}
+
+interface PageAssertions {
+  toHaveTitle(titleOrRegExp: Pattern, options?: { timeout?: number }): Promise<void>
+  toHaveURL(urlOrRegExp: Pattern, options?: { timeout?: number }): Promise<void>
+}
+
+interface DesktopAssertions {
+  toBeAttached(options?: { timeout?: number }): Promise<void>
+  toBeDisabled(options?: { timeout?: number }): Promise<void>
+  toBeEnabled(options?: { timeout?: number }): Promise<void>
+  toBeHidden(options?: { timeout?: number }): Promise<void>
+  toBeVisible(options?: { timeout?: number }): Promise<void>
+  toContainText(expected: Pattern, options?: { timeout?: number }): Promise<void>
+  toHaveText(expected: Pattern, options?: { timeout?: number }): Promise<void>
+}
+
+interface ResponseAssertions {
+  toBeOK(): Promise<void>
+}
+
+interface GenericAssertions<R> {
+  toBe(expected: unknown): R
+  toEqual(expected: unknown): R
+  toStrictEqual(expected: unknown): R
+  toBeTruthy(): R
+  toBeFalsy(): R
+  toBeNull(): R
+  toBeUndefined(): R
+  toBeDefined(): R
+  toBeNaN(): R
+  toBeGreaterThan(expected: number): R
+  toBeGreaterThanOrEqual(expected: number): R
+  toBeLessThan(expected: number): R
+  toBeLessThanOrEqual(expected: number): R
+  toBeCloseTo(expected: number, digits?: number): R
+  toBeInstanceOf(expected: Function): R
+  toContain(expected: unknown): R
+  toContainEqual(expected: unknown): R
+  toHaveLength(expected: number): R
+  toMatch(expected: string | RegExp): R
+  toMatchObject(expected: object): R
+  toHaveProperty(path: string | string[], value?: unknown): R
+}
+
+type Negatable<M> = M & { not: M }
+
+type Assertions<T, R = void> = 0 extends 1 & T
+  ? Negatable<GenericAssertions<R>>
+  : T extends Locator
+    ? Negatable<LocatorAssertions>
+    : T extends Page
+      ? Negatable<PageAssertions>
+      : T extends DesktopLocator
+        ? Negatable<DesktopAssertions>
+        : T extends Response | APIResponse
+          ? Negatable<ResponseAssertions>
+          : T extends () => unknown
+            ? { toPass(options?: { timeout?: number; intervals?: number[] }): Promise<void> }
+            : Negatable<GenericAssertions<R>>
+
+export interface Expect {
+  <T>(subject: T, message?: string): Assertions<T>
+  soft: Expect
+  poll<T>(probe: () => T | Promise<T>, options?: { timeout?: number; intervals?: number[]; message?: string }): Negatable<GenericAssertions<Promise<void>>>
+}
+
+export const expect: Expect
+
+export function fileURLToPath(url: string | URL): string
+export function pathToFileURL(path: string): URL
+
+export default test

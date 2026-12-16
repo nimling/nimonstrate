@@ -167,7 +167,11 @@ func (s *ipcServer) close() {
 }
 
 func call(command string, payload any, result any) error {
-	path, err := socketPath(sessionName())
+	return callOn(sessionName(), command, payload, result)
+}
+
+func callOn(session string, command string, payload any, result any) error {
+	path, err := socketPath(session)
 	if err != nil {
 		return err
 	}

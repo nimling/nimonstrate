@@ -9,7 +9,8 @@
     "skipLibCheck": true,
     "isolatedModules": true,
     "noEmit": true,
-    "types": ["node"]
+    "types": ["node"],
+    "paths": { "@playwright/test": ["./types/test.d.ts"] }
   },
-  "include": ["src", "test", "vite.config.ts"]
+  "include": ["src", "test", "types", "vite.config.ts"]
 }

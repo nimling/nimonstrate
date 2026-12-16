@@ -50,6 +50,7 @@ type driver interface {
 	media(features []*emulation.MediaFeature) error
 	tabs() ([]tab, error)
 	useTab(id string) error
+	openTab(url string) (string, error)
 	closeTab(id string) error
 	requestBody(id network.RequestID) (string, error)
 	responseBody(id network.RequestID) (string, error)
@@ -385,6 +386,15 @@ func (c *chromium) useTab(id string) error {
 		return &cli.Error{Code: cli.ExitFailure, Message: "could not bring the tab forward", Cause: err}
 	}
 	return c.prepare(false)
+}
+
+func (c *chromium) openTab(url string) (string, error) {
+	create := target.CreateTarget(url).WithBackground(true)
+	if c.s.context != "" {
+		create = create.WithBrowserContextID(c.s.context)
+	}
+	id, err := create.Do(c.browserExecutor())
+	return string(id), err
 }
 
 func (c *chromium) closeTab(id string) error {

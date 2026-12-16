@@ -1107,6 +1107,14 @@ func (g *gecko) useTab(id string) error {
 	return g.prepare(false)
 }
 
+func (g *gecko) openTab(url string) (string, error) {
+	var created geckoContextParams
+	if err := g.b.send("browsingContext.create", geckoCreate{Type: "tab", Background: true, UserContext: g.user}, &created); err != nil {
+		return "", err
+	}
+	return created.Context, g.b.send("browsingContext.navigate", geckoNavigate{Context: created.Context, URL: url, Wait: "none"}, nil)
+}
+
 func (g *gecko) closeTab(id string) error {
 	return g.b.send("browsingContext.close", geckoContextParams{Context: id}, nil)
 }

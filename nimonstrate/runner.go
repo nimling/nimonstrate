@@ -1,10 +1,14 @@
 package nimonstrate
 
 import (
+	"bytes"
 	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"io/fs"
 	"maps"
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -22,23 +26,31 @@ import (
 )
 
 const (
-	specSuffix  = ".nimon.md"
-	traceOff    = "off"
-	traceOn     = "on"
-	traceFail   = "failure"
-	statusPass  = "passed"
-	statusFail  = "failed"
-	statusFlaky = "flaky"
+	clientImport = "@playwright/test"
+	specSuffix   = ".nimon.md"
+	traceOff     = "off"
+	traceOn      = "on"
+	traceFail    = "failure"
+	statusPass   = "passed"
+	statusFail   = "failed"
+	statusFlaky  = "flaky"
+	statusSkip   = "skipped"
 )
 
 var skippedDirs = map[string]bool{"node_modules": true, ".git": true, "dist": true, "build": true, "vendor": true, "recordings": true, "shots": true, "run": true, "test-results": true}
 
 type specCase struct {
-	ID    string
-	File  string
-	Story *story
-	Test  string
-	Steps []storyStep
+	ID     string
+	File   string
+	Story  *story
+	Test   string
+	Steps  []storyStep
+	Ts     bool
+	Index  int
+	Skip   bool
+	Group  string
+	Serial bool
+	Origin string
 }
 
 type traceStep struct {
@@ -80,6 +92,23 @@ type runOptions struct {
 
 var runFlags runOptions
 
+var tsSuffixes = []string{playSuffix, ".spec.ts", ".test.ts"}
+
+func scripted(name string) bool {
+	return slices.ContainsFunc(tsSuffixes, func(suffix string) bool { return strings.HasSuffix(name, suffix) })
+}
+
+func discovered(path string, name string) bool {
+	if strings.HasSuffix(name, specSuffix) || strings.HasSuffix(name, playSuffix) {
+		return true
+	}
+	if !scripted(name) {
+		return false
+	}
+	raw, err := os.ReadFile(path)
+	return err == nil && bytes.Contains(raw, []byte(clientImport))
+}
+
 func specFiles(dir string) ([]string, error) {
 	var files []string
 	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
@@ -89,7 +118,7 @@ func specFiles(dir string) ([]string, error) {
 		if entry.IsDir() && path != dir && skippedDirs[entry.Name()] {
 			return filepath.SkipDir
 		}
-		if !entry.IsDir() && (strings.HasSuffix(entry.Name(), specSuffix) || strings.HasSuffix(entry.Name(), playSuffix)) {
+		if !entry.IsDir() && discovered(path, entry.Name()) {
 			files = append(files, path)
 		}
 		return nil
@@ -126,7 +155,7 @@ func gatherSpecs(args []string) ([]string, []string, error) {
 			files = append(files, found...)
 			continue
 		}
-		if _, err := os.Stat(path); err == nil && (strings.HasSuffix(path, ".md") || strings.HasSuffix(path, playSuffix)) {
+		if _, err := os.Stat(path); err == nil && (strings.HasSuffix(path, ".md") || scripted(path)) {
 			files = append(files, path)
 			continue
 		}
@@ -150,8 +179,23 @@ func expandSpecs(files []string, grep string) ([]specCase, error) {
 		pattern = compiled
 	}
 	var cases []specCase
+	listed, origin, err := collectSpecs(slices.DeleteFunc(slices.Clone(files), func(file string) bool { return !scripted(file) }))
+	if err != nil {
+		return nil, err
+	}
 	for _, file := range files {
-		parsed, err := parseSpec(file)
+		if scripted(file) {
+			sc := &story{Name: relative(file), Path: file, Title: relative(file)}
+			for _, found := range listed[file] {
+				id := relative(file) + " › " + strings.Join(found.TitlePath, " › ")
+				if pattern != nil && !pattern.MatchString(id) && !pattern.MatchString(file) {
+					continue
+				}
+				cases = append(cases, specCase{ID: id, File: file, Story: sc, Test: found.Title, Ts: true, Index: found.Index, Skip: found.Skip, Group: found.Group, Serial: found.Serial, Origin: origin})
+			}
+			continue
+		}
+		parsed, err := parseStory(file)
 		if err != nil {
 			return nil, err
 		}
@@ -367,7 +411,7 @@ func (w *worker) attempt(test specCase, attempt int, dir string, trace *[]traceS
 			return "", &cli.Error{Code: cli.ExitFailure, Message: strings.Join(args, " ") + ": " + text}
 		}
 	}
-	if _, seen := w.seen[test.File]; !seen {
+	if _, seen := w.seen[test.File]; !seen && !test.Ts {
 		w.seen[test.File] = sc
 		if err := w.run("before all", sc.Hooks["before all"], sc, attempt, dir, trace); err != nil {
 			w.failed[test.File] = err.Error()
@@ -382,21 +426,26 @@ func (w *worker) attempt(test specCase, attempt int, dir string, trace *[]traceS
 			return "", err
 		}
 	}
-	if sc.Start != "" {
-		args, _, err := w.line("go "+quoteArg(sc.Start), sc)
-		if err != nil {
-			return "", err
+	var failure error
+	if test.Ts {
+		failure = w.script(test, attempt, dir, trace)
+	} else {
+		if sc.Start != "" {
+			args, _, err := w.line("go "+quoteArg(sc.Start), sc)
+			if err != nil {
+				return "", err
+			}
+			if text, err := runOwn(args...); err != nil {
+				return "", &cli.Error{Code: cli.ExitFailure, Message: "start " + sc.Start + ": " + text}
+			}
 		}
-		if text, err := runOwn(args...); err != nil {
-			return "", &cli.Error{Code: cli.ExitFailure, Message: "start " + sc.Start + ": " + text}
+		failure = w.run("before each", sc.Hooks["before each"], sc, attempt, dir, trace)
+		if failure == nil {
+			failure = w.run("test", test.Steps, sc, attempt, dir, trace)
 		}
-	}
-	failure := w.run("before each", sc.Hooks["before each"], sc, attempt, dir, trace)
-	if failure == nil {
-		failure = w.run("test", test.Steps, sc, attempt, dir, trace)
-	}
-	if err := w.run("after each", sc.Hooks["after each"], sc, attempt, dir, trace); err != nil && failure == nil {
-		failure = err
+		if err := w.run("after each", sc.Hooks["after each"], sc, attempt, dir, trace); err != nil && failure == nil {
+			failure = err
+		}
 	}
 	if w.options.Video {
 		text, err := runOwn("record", "stop", "--mp4", "--json", "--session", w.session)
@@ -408,6 +457,125 @@ func (w *worker) attempt(test specCase, attempt int, dir string, trace *[]traceS
 	return video, failure
 }
 
+var errSkipped = errors.New("skipped")
+
+type specListed struct {
+	Title     string   `json:"title"`
+	TitlePath []string `json:"titlePath"`
+	Skip      bool     `json:"skip"`
+	Group     string   `json:"group"`
+	Serial    bool     `json:"serial"`
+	Index     int      `json:"index"`
+}
+
+type specReport struct {
+	Tests  []specListed `json:"tests"`
+	Status string       `json:"status"`
+	Error  string       `json:"error"`
+}
+
+func specRequestFor(file string, origin string, worker int, index int, list bool) specRequest {
+	return specRequest{File: file, Origin: origin, Worker: worker, Test: index, List: list, Base: Setting("NIMON_BASE_URL"), Timeout: Setting("NIMON_TIMEOUT")}
+}
+
+func specOrigin() (string, error) {
+	base := Setting("NIMON_BASE_URL")
+	if base == "" {
+		return "", nil
+	}
+	served := func() string {
+		client := http.Client{Timeout: 2 * time.Second}
+		response, err := client.Get(strings.TrimRight(base, "/") + clientPath)
+		if err != nil {
+			return ""
+		}
+		defer response.Body.Close()
+		parsed, err := url.Parse(base)
+		if err != nil || response.StatusCode != http.StatusOK || !strings.Contains(response.Header.Get("Content-Type"), "javascript") {
+			return ""
+		}
+		return parsed.Scheme + "://" + parsed.Host
+	}
+	if origin := served(); origin != "" {
+		return origin, nil
+	}
+	if _, err := os.Stat(servicesPath()); err != nil {
+		return "", nil
+	}
+	services, err := readServices()
+	if err != nil {
+		return "", err
+	}
+	for _, entry := range services {
+		if _, err := serviceUp(entry); err != nil {
+			return "", err
+		}
+	}
+	return served(), nil
+}
+
+func collectSpecs(files []string) (map[string][]specListed, string, error) {
+	if len(files) == 0 {
+		return nil, "", nil
+	}
+	origin, err := specOrigin()
+	if err != nil {
+		return nil, "", err
+	}
+	w := &worker{session: sessionName() + "-list-" + strconv.Itoa(os.Getpid())}
+	if err := w.open(false); err != nil {
+		return nil, "", err
+	}
+	defer w.finish()
+	listed := map[string][]specListed{}
+	for _, file := range files {
+		var reply specReply
+		if err := callOn(w.session, "spec", specRequestFor(file, origin, 0, -1, true), &reply); err != nil {
+			return nil, "", err
+		}
+		var report specReport
+		if err := json.Unmarshal(reply.Report, &report); err != nil {
+			return nil, "", err
+		}
+		if report.Error != "" {
+			return nil, "", cli.Rejected(relative(file)+" does not load: "+report.Error, "")
+		}
+		listed[file] = report.Tests
+	}
+	return listed, origin, nil
+}
+
+func (w *worker) script(test specCase, attempt int, dir string, trace *[]traceStep) error {
+	var reply specReply
+	err := callOn(w.session, "spec", specRequestFor(test.File, test.Origin, w.index, test.Index, false), &reply)
+	for _, step := range reply.Steps {
+		step.Attempt, step.Step = attempt, len(*trace)+1
+		*trace = append(*trace, step)
+	}
+	var report specReport
+	if err == nil {
+		err = json.Unmarshal(reply.Report, &report)
+	}
+	switch {
+	case err == nil && report.Error == "" && report.Status == statusSkip:
+		return errSkipped
+	case err == nil && report.Error == "" && report.Status != statusFail:
+		return nil
+	case err == nil:
+		err = &cli.Error{Code: cli.ExitFailure, Message: report.Error}
+	}
+	if dir != "" && w.options.Trace != traceOff && len(*trace) > 0 {
+		shot := filepath.Join(dir, "a"+strconv.Itoa(attempt)+"-failure.png")
+		if _, shotErr := runOwn("shot", "--file", shot, "--session", w.session); shotErr == nil {
+			(*trace)[len(*trace)-1].Shot = shot
+		}
+	}
+	if closeErr := callOn(w.session, "spec", specRequest{File: test.File, Close: true}, nil); closeErr != nil {
+		err = &cli.Error{Code: cli.ExitFailure, Message: err.Error() + "\n" + closeErr.Error()}
+	}
+	return err
+}
+
 func (w *worker) finish() {
 	for file, sc := range w.seen {
 		if w.failed[file] == "" {
@@ -415,6 +583,7 @@ func (w *worker) finish() {
 			_ = w.run("after all", sc.Hooks["after all"], sc, 1, "", &trace)
 		}
 	}
+	_ = callOn(w.session, "spec", specRequest{Close: true}, nil)
 	_, _ = runOwn("close", "--session", w.session)
 }
 
@@ -470,21 +639,46 @@ func runSpecs(cmd *cobra.Command, cases []specCase, options runOptions) ([]caseR
 		return nil, openErr
 	}
 	results := make([]caseResult, len(cases))
-	jobs := make(chan int)
+	var groups [][]int
+	grouped := map[string]int{}
+	for index, test := range cases {
+		key := test.File + "\x00" + test.Group
+		if test.Group == "" {
+			groups = append(groups, []int{index})
+			continue
+		}
+		at, found := grouped[key]
+		if !found {
+			at = len(groups)
+			grouped[key] = at
+			groups = append(groups, nil)
+		}
+		groups[at] = append(groups[at], index)
+	}
+	jobs := make(chan []int)
 	var wait sync.WaitGroup
 	for _, w := range pool {
 		wait.Add(1)
 		go func() {
 			defer wait.Done()
-			for index := range jobs {
-				results[index] = w.execute(cases[index], options, report)
+			for group := range jobs {
+				for position, index := range group {
+					results[index] = w.execute(cases[index], options, report)
+					if !cases[index].Serial || results[index].Status != statusFail {
+						continue
+					}
+					for _, rest := range group[position+1:] {
+						results[rest] = caseResult{Test: cases[rest].ID, File: cases[rest].File, Worker: w.index, Status: statusSkip, Error: "an earlier test of the serial group failed"}
+					}
+					break
+				}
 			}
 		}()
 	}
 feed:
-	for index := range cases {
+	for _, group := range groups {
 		select {
-		case jobs <- index:
+		case jobs <- group:
 		case <-cmd.Context().Done():
 			break feed
 		}
@@ -495,6 +689,9 @@ feed:
 }
 
 func (w *worker) execute(test specCase, options runOptions, report func(respond.Step)) caseResult {
+	if test.Skip {
+		return caseResult{Test: test.ID, File: test.File, Worker: w.index, Status: statusSkip}
+	}
 	retries := options.Retries
 	if retries < 0 {
 		retries, _ = strconv.Atoi(test.Story.Retries)
@@ -514,6 +711,10 @@ func (w *worker) execute(test specCase, options runOptions, report func(respond.
 		result.Attempts = attempt
 		video, err := w.attempt(test, attempt, dir, &trace)
 		result.Video = video
+		if errors.Is(err, errSkipped) {
+			result.Status, result.Error = statusSkip, ""
+			break
+		}
 		if err == nil {
 			result.Status, result.Error = statusPass, ""
 			if attempt > 1 {
@@ -559,6 +760,7 @@ type junitCase struct {
 	Classname string        `xml:"classname,attr"`
 	Time      string        `xml:"time,attr"`
 	Failure   *junitFailure `xml:"failure,omitempty"`
+	Skipped   *struct{}     `xml:"skipped,omitempty"`
 }
 
 type junitFailure struct {
@@ -582,6 +784,9 @@ func writeJUnit(path string, results []caseResult, total int64) error {
 		}
 		suite := &suites.Suites[index]
 		entry := junitCase{Name: result.Test, Classname: relative(result.File), Time: seconds(result.Ms)}
+		if result.Status == statusSkip {
+			entry.Skipped = &struct{}{}
+		}
 		if result.Status == statusFail {
 			entry.Failure = &junitFailure{Message: clip(result.Error), Text: result.Error}
 			suite.Failures++
@@ -611,6 +816,7 @@ type runSummary struct {
 	Passed  int          `json:"passed"`
 	Failed  int          `json:"failed"`
 	Flaky   int          `json:"flaky"`
+	Skipped int          `json:"skipped"`
 	Ms      int64        `json:"ms"`
 	Workers int          `json:"workers"`
 	Output  string       `json:"output"`
@@ -670,6 +876,8 @@ func runTests(cmd *cobra.Command, files []string, options runOptions) error {
 			summary.Passed++
 		case statusFlaky:
 			summary.Flaky++
+		case statusSkip:
+			summary.Skipped++
 		default:
 			summary.Failed++
 		}
@@ -701,24 +909,9 @@ func runTests(cmd *cobra.Command, files []string, options runOptions) error {
 	if err := printValue(cmd.OutOrStdout(), rows); err != nil {
 		return err
 	}
-	cmd.PrintErrln(strconv.Itoa(summary.Passed) + " passed, " + strconv.Itoa(summary.Flaky) + " flaky, " + strconv.Itoa(summary.Failed) + " failed in " + (time.Duration(summary.Ms) * time.Millisecond).Round(10*time.Millisecond).String() + " on " + strconv.Itoa(summary.Workers) + " workers; results in " + options.Output)
+	cmd.PrintErrln(strconv.Itoa(summary.Passed) + " passed, " + strconv.Itoa(summary.Flaky) + " flaky, " + strconv.Itoa(summary.Skipped) + " skipped, " + strconv.Itoa(summary.Failed) + " failed in " + (time.Duration(summary.Ms) * time.Millisecond).Round(10*time.Millisecond).String() + " on " + strconv.Itoa(summary.Workers) + " workers; results in " + options.Output)
 	if summary.Failed > 0 {
 		return &cli.Error{Code: cli.ExitFailure, Message: strconv.Itoa(summary.Failed) + " of " + strconv.Itoa(len(results)) + " tests failed"}
 	}
 	return nil
-}
-
-func parseSpec(file string) (story, error) {
-	if !strings.HasSuffix(file, playSuffix) {
-		return parseStory(file)
-	}
-	sc, missed, err := parsePlaywright(file)
-	if err != nil || len(missed) == 0 {
-		return sc, err
-	}
-	var lines []string
-	for _, miss := range missed {
-		lines = append(lines, "line "+strconv.Itoa(miss.Line)+" "+miss.Code+": "+miss.Why)
-	}
-	return sc, cli.Rejected(relative(file)+" has lines nimon cannot run: "+strings.Join(lines, "; "), "The Playwright style a "+playSuffix+" file takes is in docs/story.md.")
 }

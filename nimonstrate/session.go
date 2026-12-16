@@ -80,6 +80,7 @@ type Session struct {
 	beganDL     map[string]downloadRecord
 	dialog      string
 	recorder    *recorder
+	channel     *channel
 	refs        int
 	lastSnap    string
 	snapHits    []hit

@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/png"
@@ -19,6 +20,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/chromedp/cdproto/input"
+	"github.com/chromedp/chromedp/kb"
 	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
 )
@@ -220,19 +223,19 @@ func desktopWindows(app string) ([]desktopWindow, error) {
 	return listed, nil
 }
 
-func desktopWindowFor(app string) (desktopWindow, error) {
+func desktopWindowFor(app string, title string) (desktopWindow, error) {
 	listed, err := desktopWindows(app)
 	if err != nil {
 		return desktopWindow{}, err
 	}
 	for _, window := range listed {
-		if window.Layer == 0 && strings.Contains(strings.ToLower(window.Title), strings.ToLower(desktopWindowTitle)) {
+		if window.Layer == 0 && strings.Contains(strings.ToLower(window.Title), strings.ToLower(title)) {
 			return window, nil
 		}
 	}
 	wanted := "no on-screen window of " + app
-	if desktopWindowTitle != "" {
-		wanted += " titled " + strconv.Quote(desktopWindowTitle)
+	if title != "" {
+		wanted += " titled " + strconv.Quote(title)
 	}
 	return desktopWindow{}, cli.Refused(wanted, "nimon desktop windows lists the windows on screen")
 }
@@ -331,8 +334,8 @@ func desktopFind(root desktopElement, target string) (desktopElement, string, bo
 	return desktopElement{}, "", false
 }
 
-func desktopResolve(app string, target string) (desktopWindow, desktopElement, string, error) {
-	window, err := desktopWindowFor(app)
+func desktopResolve(app string, title string, target string) (desktopWindow, desktopElement, string, error) {
+	window, err := desktopWindowFor(app, title)
 	if err != nil {
 		return window, desktopElement{}, "", err
 	}
@@ -789,7 +792,7 @@ var desktopShotCmd = &cobra.Command{
 	Annotations: map[string]string{"mcp": "read", cli.AnnotationMCPImage: "path"},
 	Args:        cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		window, err := desktopWindowFor(args[0])
+		window, err := desktopWindowFor(args[0], desktopWindowTitle)
 		if err != nil {
 			return err
 		}
@@ -822,7 +825,7 @@ var desktopTreeCmd = &cobra.Command{
 	Annotations: map[string]string{"mcp": "read"},
 	Args:        cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		window, err := desktopWindowFor(args[0])
+		window, err := desktopWindowFor(args[0], desktopWindowTitle)
 		if err != nil {
 			return err
 		}
@@ -846,18 +849,14 @@ var desktopClickCmd = &cobra.Command{
 	Example: "  nimon desktop click Slyed button:Save",
 	Args:    cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		window, element, path, err := desktopResolve(args[0], args[1])
+		clicked, err := desktopClick(desktopRequest{App: args[0], Window: desktopWindowTitle, Target: args[1]})
 		if err != nil {
 			return err
 		}
-		var acted desktopActed
-		if err := desktopCall(&acted, "click", strconv.Itoa(window.ID), path); err != nil {
-			return err
-		}
 		if machine(cmd.OutOrStdout()) {
-			return printValue(cmd.OutOrStdout(), map[string]any{"element": element.label(), "via": acted.Via, "x": acted.X, "y": acted.Y})
+			return printValue(cmd.OutOrStdout(), clicked)
 		}
-		cmd.Println(element.label() + " clicked by " + acted.Via)
+		cmd.Println(clicked.Element + " clicked by " + clicked.Via)
 		return nil
 	},
 }
@@ -868,12 +867,7 @@ var desktopTypeCmd = &cobra.Command{
 	Example: "  nimon desktop type Slyed \"hello\"",
 	Args:    cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		window, err := desktopWindowFor(args[0])
-		if err != nil {
-			return err
-		}
-		var acted desktopActed
-		return desktopCall(&acted, "type", strconv.Itoa(window.PID), args[1])
+		return desktopType(desktopRequest{App: args[0], Window: desktopWindowTitle, Text: args[1]})
 	},
 }
 
@@ -883,12 +877,7 @@ var desktopMenuCmd = &cobra.Command{
 	Example: "  nimon desktop menu Slyed File \"Open…\"",
 	Args:    cobra.ExactArgs(3),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		window, err := desktopWindowFor(args[0])
-		if err != nil {
-			return err
-		}
-		var acted desktopActed
-		return desktopCall(&acted, "menu", strconv.Itoa(window.PID), args[1], args[2])
+		return desktopMenu(desktopRequest{App: args[0], Window: desktopWindowTitle, Menu: args[1], Item: args[2]})
 	},
 }
 
@@ -930,7 +919,7 @@ The tree, the png, the second capture as <window>.motion.png and the findings ar
 		if desktopInterval <= 0 {
 			return cli.Rejected("--interval is a positive duration, got "+desktopInterval.String(), "")
 		}
-		window, err := desktopWindowFor(args[0])
+		window, err := desktopWindowFor(args[0], desktopWindowTitle)
 		if err != nil {
 			return err
 		}
@@ -1012,42 +1001,192 @@ var desktopExpectCmd = &cobra.Command{
 	Annotations: map[string]string{"mcp": "read"},
 	Args:        cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		window, err := desktopWindowFor(args[0])
+		held, err := desktopExpect(desktopRequest{App: args[0], Window: desktopWindowTitle, Target: args[1], Text: desktopExpectText, Visible: desktopVisible, Enabled: desktopEnabled})
 		if err != nil {
 			return err
-		}
-		root, err := desktopTree(window, 0)
-		if err != nil {
-			return err
-		}
-		failed := func(actual string) error {
-			return &cli.Error{Code: cli.ExitFailure, Message: "expect " + args[1] + " in " + args[0] + " does not hold: " + actual}
-		}
-		element, _, found := desktopFind(root, args[1])
-		if !found {
-			return failed("not in the tree")
-		}
-		if desktopExpectText != "" {
-			holds, err := matchText(element.Title+"\n"+element.Value, desktopExpectText, false)
-			if err != nil {
-				return err
-			}
-			if !holds {
-				return failed("the text is " + strconv.Quote(element.name()))
-			}
-		}
-		if shown := root.Frame.intersect(element.Frame); desktopVisible && (shown.W <= 0 || shown.H <= 0) {
-			return failed("its frame " + ftoa(element.Frame.W) + "x" + ftoa(element.Frame.H) + " at " + ftoa(element.Frame.X) + "," + ftoa(element.Frame.Y) + " is not inside the window")
-		}
-		if desktopEnabled && !element.Enabled {
-			return failed("it is disabled")
 		}
 		if machine(cmd.OutOrStdout()) {
-			return printValue(cmd.OutOrStdout(), map[string]any{"element": element.label(), "frame": element.Frame, "enabled": element.Enabled, "focused": element.Focused})
+			return printValue(cmd.OutOrStdout(), held)
 		}
-		cmd.Println(element.label() + " holds")
+		cmd.Println(held.Element + " holds")
 		return nil
 	},
+}
+
+type desktopRequest struct {
+	App     string `json:"app"`
+	Window  string `json:"window,omitempty"`
+	Target  string `json:"target,omitempty"`
+	Text    string `json:"text,omitempty"`
+	Menu    string `json:"menu,omitempty"`
+	Item    string `json:"item,omitempty"`
+	Visible bool   `json:"visible,omitempty"`
+	Enabled bool   `json:"enabled,omitempty"`
+	Not     bool   `json:"not,omitempty"`
+	Exact   bool   `json:"exact,omitempty"`
+	Keys    string `json:"keys,omitempty"`
+	Timeout string `json:"timeout,omitempty"`
+}
+
+type desktopClicked struct {
+	Element string  `json:"element"`
+	Via     string  `json:"via"`
+	X       float64 `json:"x"`
+	Y       float64 `json:"y"`
+}
+
+type desktopHeld struct {
+	Element string `json:"element"`
+	Frame   box    `json:"frame"`
+	Enabled bool   `json:"enabled"`
+	Focused bool   `json:"focused"`
+}
+
+func desktopClick(request desktopRequest) (desktopClicked, error) {
+	window, element, path, err := desktopResolve(request.App, request.Window, request.Target)
+	if err != nil {
+		return desktopClicked{}, err
+	}
+	var acted desktopActed
+	if err := desktopCall(&acted, "click", strconv.Itoa(window.ID), path); err != nil {
+		return desktopClicked{}, err
+	}
+	return desktopClicked{Element: element.label(), Via: acted.Via, X: acted.X, Y: acted.Y}, nil
+}
+
+func desktopType(request desktopRequest) error {
+	window, err := desktopWindowFor(request.App, request.Window)
+	if err != nil {
+		return err
+	}
+	var acted desktopActed
+	return desktopCall(&acted, "type", strconv.Itoa(window.PID), request.Text)
+}
+
+var macKeys = map[string]int{
+	"a": 0x00, "s": 0x01, "d": 0x02, "f": 0x03, "h": 0x04, "g": 0x05, "z": 0x06, "x": 0x07, "c": 0x08, "v": 0x09,
+	"b": 0x0B, "q": 0x0C, "w": 0x0D, "e": 0x0E, "r": 0x0F, "y": 0x10, "t": 0x11, "1": 0x12, "2": 0x13, "3": 0x14,
+	"4": 0x15, "6": 0x16, "5": 0x17, "=": 0x18, "9": 0x19, "7": 0x1A, "-": 0x1B, "8": 0x1C, "0": 0x1D, "]": 0x1E,
+	"o": 0x1F, "u": 0x20, "[": 0x21, "i": 0x22, "p": 0x23, "l": 0x25, "j": 0x26, "'": 0x27, "k": 0x28, ";": 0x29,
+	"\\": 0x2A, ",": 0x2B, "/": 0x2C, "n": 0x2D, "m": 0x2E, ".": 0x2F, "`": 0x32, " ": 0x31,
+	kb.Enter: 0x24, kb.Tab: 0x30, kb.Backspace: 0x33, kb.Escape: 0x35, kb.Delete: 0x75,
+	kb.Home: 0x73, kb.End: 0x77, kb.PageUp: 0x74, kb.PageDown: 0x79,
+	kb.ArrowLeft: 0x7B, kb.ArrowRight: 0x7C, kb.ArrowDown: 0x7D, kb.ArrowUp: 0x7E,
+	kb.F1: 0x7A, kb.F2: 0x78, kb.F3: 0x63, kb.F4: 0x76, kb.F5: 0x60, kb.F6: 0x61,
+	kb.F7: 0x62, kb.F8: 0x64, kb.F9: 0x65, kb.F10: 0x6D, kb.F11: 0x67, kb.F12: 0x6F,
+}
+
+var macFlags = map[input.Modifier]uint64{input.ModifierShift: 0x20000, input.ModifierCtrl: 0x40000, input.ModifierAlt: 0x80000, input.ModifierMeta: 0x100000}
+
+var macText = map[string]string{
+	kb.Enter: "\r", kb.Tab: "\t", kb.Backspace: "\x7f", kb.Escape: "\x1b", kb.Delete: "\uF728",
+	kb.Home: "\uF729", kb.End: "\uF72B", kb.PageUp: "\uF72C", kb.PageDown: "\uF72D",
+	kb.ArrowUp: "\uF700", kb.ArrowDown: "\uF701", kb.ArrowLeft: "\uF702", kb.ArrowRight: "\uF703",
+	kb.F1: "\uF704", kb.F2: "\uF705", kb.F3: "\uF706", kb.F4: "\uF707", kb.F5: "\uF708", kb.F6: "\uF709",
+	kb.F7: "\uF70A", kb.F8: "\uF70B", kb.F9: "\uF70C", kb.F10: "\uF70D", kb.F11: "\uF70E", kb.F12: "\uF70F",
+}
+
+var macShifted = map[string]string{
+	"1": "!", "2": "@", "3": "#", "4": "$", "5": "%", "6": "^", "7": "&", "8": "*", "9": "(", "0": ")",
+	"-": "_", "=": "+", "[": "{", "]": "}", "\\": "|", ";": ":", "'": "\"", ",": "<", ".": ">", "/": "?", "`": "~",
+}
+
+func desktopPress(request desktopRequest) error {
+	key, modifiers, _, err := parseKeys(request.Keys)
+	if err != nil {
+		return err
+	}
+	window, err := desktopWindowFor(request.App, request.Window)
+	if err != nil {
+		return err
+	}
+	var flags uint64
+	for _, modifier := range modifiers {
+		flags |= macFlags[modifier]
+	}
+	text, named := macText[key]
+	if !named {
+		text = key
+	}
+	if shifted, found := macShifted[key]; found && flags&macFlags[input.ModifierShift] != 0 {
+		text = shifted
+	} else if !named && flags&macFlags[input.ModifierShift] != 0 {
+		text = strings.ToUpper(key)
+	}
+	var acted desktopActed
+	return desktopCall(&acted, "press", strconv.Itoa(window.PID), strconv.Itoa(macKeys[key]), strconv.FormatUint(flags, 10), text)
+}
+
+func desktopMenu(request desktopRequest) error {
+	window, err := desktopWindowFor(request.App, request.Window)
+	if err != nil {
+		return err
+	}
+	var acted desktopActed
+	return desktopCall(&acted, "menu", strconv.Itoa(window.PID), request.Menu, request.Item)
+}
+
+func desktopExpect(request desktopRequest) (desktopHeld, error) {
+	window, err := desktopWindowFor(request.App, request.Window)
+	if err != nil {
+		return desktopHeld{}, err
+	}
+	root, err := desktopTree(window, 0)
+	if err != nil {
+		return desktopHeld{}, err
+	}
+	failed := func(actual string) error {
+		return &cli.Error{Code: cli.ExitFailure, Message: "expect " + request.Target + " in " + request.App + " does not hold: " + actual}
+	}
+	element, _, found := desktopFind(root, request.Target)
+	if !found {
+		return desktopHeld{}, failed("not in the tree")
+	}
+	if request.Text != "" {
+		holds, err := matchText(element.Title+"\n"+element.Value, request.Text, false)
+		if request.Exact && err == nil {
+			holds, err = matchText(element.Title, request.Text, true)
+			if value, valueErr := matchText(element.Value, request.Text, true); err == nil && !holds {
+				holds, err = value, valueErr
+			}
+		}
+		if err != nil {
+			return desktopHeld{}, err
+		}
+		if !holds {
+			return desktopHeld{}, failed("the text is " + strconv.Quote(element.name()))
+		}
+	}
+	if shown := root.Frame.intersect(element.Frame); request.Visible && (shown.W <= 0 || shown.H <= 0) {
+		return desktopHeld{}, failed("its frame " + ftoa(element.Frame.W) + "x" + ftoa(element.Frame.H) + " at " + ftoa(element.Frame.X) + "," + ftoa(element.Frame.Y) + " is not inside the window")
+	}
+	if request.Enabled && !element.Enabled {
+		return desktopHeld{}, failed("it is disabled")
+	}
+	return desktopHeld{Element: element.label(), Frame: element.Frame, Enabled: element.Enabled, Focused: element.Focused}, nil
+}
+
+func desktopExpectRetried(request desktopRequest) (desktopHeld, error) {
+	limit, err := patience(request.Timeout)
+	if err != nil {
+		return desktopHeld{}, err
+	}
+	deadline := time.Now().Add(limit)
+	for {
+		held, err := desktopExpect(request)
+		var failure *cli.Error
+		assertion := errors.As(err, &failure) && failure.Code == cli.ExitFailure
+		if (err == nil && !request.Not) || (assertion && request.Not) {
+			return held, nil
+		}
+		if time.Now().After(deadline) {
+			if err == nil {
+				return held, &cli.Error{Code: cli.ExitFailure, Message: "expect " + request.Target + " in " + request.App + " holds, and was expected not to"}
+			}
+			return held, err
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 }
 
 func init() {
@@ -1060,6 +1199,63 @@ func init() {
 	desktopExpectCmd.Flags().StringVar(&desktopExpectText, "text", "", "the title or value of the element contains this, or matches /pattern/")
 	desktopExpectCmd.Flags().BoolVar(&desktopVisible, "visible", false, "the element has a size and its frame is inside the window")
 	desktopExpectCmd.Flags().BoolVar(&desktopEnabled, "enabled", false, "the element is enabled")
+	ops["desktop.windows"] = func(s *Session, payload json.RawMessage) (any, error) {
+		request, err := decode[desktopRequest](payload)
+		if err != nil {
+			return nil, err
+		}
+		return desktopWindows(request.App)
+	}
+	ops["desktop.tree"] = func(s *Session, payload json.RawMessage) (any, error) {
+		request, err := decode[desktopRequest](payload)
+		if err != nil {
+			return nil, err
+		}
+		window, err := desktopWindowFor(request.App, request.Window)
+		if err != nil {
+			return nil, err
+		}
+		return desktopTree(window, 0)
+	}
+	ops["desktop.click"] = func(s *Session, payload json.RawMessage) (any, error) {
+		request, err := decode[desktopRequest](payload)
+		if err != nil {
+			return nil, err
+		}
+		s.step("desktop click", request.App, request.Target)
+		return desktopClick(request)
+	}
+	ops["desktop.type"] = func(s *Session, payload json.RawMessage) (any, error) {
+		request, err := decode[desktopRequest](payload)
+		if err != nil {
+			return nil, err
+		}
+		s.step("desktop type", request.App, request.Text)
+		return map[string]string{"typed": request.Text}, desktopType(request)
+	}
+	ops["desktop.press"] = func(s *Session, payload json.RawMessage) (any, error) {
+		request, err := decode[desktopRequest](payload)
+		if err != nil {
+			return nil, err
+		}
+		s.step("desktop press", request.App, request.Keys)
+		return map[string]string{"pressed": request.Keys}, desktopPress(request)
+	}
+	ops["desktop.menu"] = func(s *Session, payload json.RawMessage) (any, error) {
+		request, err := decode[desktopRequest](payload)
+		if err != nil {
+			return nil, err
+		}
+		s.step("desktop menu", request.App, request.Menu+" "+request.Item)
+		return map[string]string{"menu": request.Menu, "item": request.Item}, desktopMenu(request)
+	}
+	ops["desktop.expect"] = func(s *Session, payload json.RawMessage) (any, error) {
+		request, err := decode[desktopRequest](payload)
+		if err != nil {
+			return nil, err
+		}
+		return desktopExpectRetried(request)
+	}
 	desktopCmd.AddCommand(desktopWindowsCmd, desktopShotCmd, desktopTreeCmd, desktopClickCmd, desktopTypeCmd, desktopMenuCmd, desktopDesignCmd, desktopExpectCmd)
 	rootCmd.AddCommand(desktopCmd)
 }

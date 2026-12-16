@@ -1,0 +1,7 @@
+.nimon/test-results/
+.nimon/run/
+.nimon/history/
+.nimon/*/recordings/
+.nimon/*/shots/
+.nimon/manifest.json
+.nimon/127.0.0.1-*/
