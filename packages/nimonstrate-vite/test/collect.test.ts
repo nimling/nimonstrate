@@ -1,3 +1,4 @@
+import './layout'
 import { describe, expect, it } from 'vitest'
 import '../src/overlay/index'
 

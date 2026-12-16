@@ -269,6 +269,10 @@ func plain(v jsValue) (string, bool) {
 	return "", false
 }
 
+var roleOptionOrder = []string{"name", "exact", "level", "checked", "pressed", "expanded", "selected", "disabled", "includeHidden"}
+
+var roleFlags = map[string]string{"checked": "checked", "pressed": "pressed", "expanded": "expanded", "selected": "selected", "disabled": "disabled", "includeHidden": "include-hidden"}
+
 func roleName(text string) string {
 	if strings.Contains(text, `"`) {
 		return "'" + text + "'"
@@ -298,7 +302,13 @@ func locatorTarget(chain jsChain, calls []jsCall, vars map[string]string) (strin
 			if !ok || !isPlain {
 				return cli.Rejected(item.name+" with a value this reader cannot follow", "")
 			}
-			parts = append(parts, prefix+"="+roleName(value))
+			quoted := roleName(value)
+			if prefix == "text" || prefix == "label" {
+				if options, ok := arg(1); !ok || options.kind != "obj" || options.obj["exact"].text != "true" {
+					quoted += "i"
+				}
+			}
+			parts = append(parts, prefix+"="+quoted)
 			return nil
 		}
 		var err error
@@ -311,7 +321,7 @@ func locatorTarget(chain jsChain, calls []jsCall, vars map[string]string) (strin
 			spec := "role=" + role.text
 			if options, ok := arg(1); ok && options.kind == "obj" {
 				keys := slices.SortedFunc(maps.Keys(options.obj), func(a, b string) int {
-					return slices.Index([]string{"name", "exact", "level"}, a) - slices.Index([]string{"name", "exact", "level"}, b)
+					return slices.Index(roleOptionOrder, a) - slices.Index(roleOptionOrder, b)
 				})
 				for _, key := range keys {
 					option := options.obj[key]
@@ -328,6 +338,11 @@ func locatorTarget(chain jsChain, calls []jsCall, vars map[string]string) (strin
 						}
 					case "level":
 						spec += "[level=" + option.text + "]"
+					case "checked", "pressed", "expanded", "selected", "disabled", "includeHidden":
+						if option.kind != "bool" {
+							return "", cli.Rejected("getByRole with a "+key+" this reader cannot follow", "")
+						}
+						spec += "[" + roleFlags[key] + "=" + option.text + "]"
 					default:
 						return "", cli.Rejected("getByRole with the option "+key, "")
 					}
@@ -1022,11 +1037,20 @@ func locatorSource(target string) (string, bool) {
 		if !found {
 			kind, value = part, ""
 		}
-		value = unquoteValue(strings.TrimSpace(value))
+		raw := strings.TrimSpace(value)
+		value = unquoteValue(raw)
+		exact := value != raw
+		if n := len(raw); n > 2 && (raw[0] == '"' || raw[0] == '\'') && raw[n-2] == raw[0] && (raw[n-1] == 'i' || raw[n-1] == 's') {
+			value, exact = raw[1:n-2], raw[n-1] == 's'
+		}
 		getter := map[string]string{"text": "getByText", "label": "getByLabel", "placeholder": "getByPlaceholder", "testid": "getByTestId", "alt": "getByAltText", "title": "getByTitle"}
 		switch {
 		case getter[kind] != "":
-			source += "." + getter[kind] + "(" + jsString(value) + ")"
+			args := jsString(value)
+			if (kind == "text" || kind == "label") && exact {
+				args += ", { exact: true }"
+			}
+			source += "." + getter[kind] + "(" + args + ")"
 		case kind == "role":
 			match := roleSpec.FindStringSubmatch(value)
 			if match == nil {
@@ -1042,7 +1066,17 @@ func locatorSource(target string) (string, bool) {
 				case "level":
 					options = append(options, "level: "+attr[2])
 				default:
-					return "", false
+					option := ""
+					for key, name := range roleFlags {
+						if name == attr[1] {
+							option = key
+						}
+					}
+					flag := map[string]string{"": "true", "true": "true", "false": "false"}[unquoteValue(attr[2])]
+					if option == "" || flag == "" {
+						return "", false
+					}
+					options = append(options, option+": "+flag)
 				}
 			}
 			call := "getByRole(" + jsString(match[1])
@@ -1071,7 +1105,11 @@ func locatorSource(target string) (string, bool) {
 			}
 			source += ".filter({ " + map[string]string{"has": "has", "has-not": "hasNot"}[kind] + ": " + inner + " })"
 		case !found && !strings.HasPrefix(part, "@"):
-			source += ".getByText(" + jsString(unquoteValue(part)) + ")"
+			bare := ".getByText(" + jsString(unquoteValue(part))
+			if unquoteValue(part) != part {
+				bare += ", { exact: true }"
+			}
+			source += bare + ")"
 		default:
 			return "", false
 		}

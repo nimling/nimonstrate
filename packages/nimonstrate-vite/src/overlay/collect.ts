@@ -1,4 +1,4 @@
-import { HOST_ATTR, collapse, uniqueSelector, visible } from './dom'
+import { HOST_ATTR, collapse, isElementVisible, uniqueSelector } from './dom'
 import { classesOf, stableSelector } from './chart'
 
 export interface Collection {
@@ -92,7 +92,7 @@ function cellText(el: Element): string {
 function tables(): Collection[] {
   const out: Collection[] = []
   for (const table of document.querySelectorAll('table, [role="table"], [role="grid"]')) {
-    if (table.closest(`[${HOST_ATTR}]`) || !visible(table)) continue
+    if (table.closest(`[${HOST_ATTR}]`) || !isElementVisible(table)) continue
     const isTable = table.tagName === 'TABLE'
     const rows = Array.from(isTable ? (table as HTMLTableElement).rows : table.querySelectorAll('[role="row"]'))
     if (rows.length < 2) continue
@@ -116,7 +116,7 @@ function tables(): Collection[] {
 function pairs(): Collection[] {
   const out: Collection[] = []
   for (const dl of document.querySelectorAll('dl')) {
-    if (dl.closest(`[${HOST_ATTR}]`) || !visible(dl)) continue
+    if (dl.closest(`[${HOST_ATTR}]`) || !isElementVisible(dl)) continue
     const items: Record<string, string>[] = []
     let label = ''
     for (const child of Array.from(dl.children)) {
@@ -132,7 +132,7 @@ function leaves(member: Element): { key: string; value: string }[] {
   const out: { key: string; value: string }[] = []
   const counts: Record<string, number> = {}
   const walk = (el: Element) => {
-    if (!visible(el)) return
+    if (!isElementVisible(el)) return
     const own = Array.from(el.childNodes).filter((n) => n.nodeType === 3).map((n) => collapse(n.textContent)).join(' ').trim()
     const childEls = Array.from(el.children)
     let value = own
@@ -162,7 +162,7 @@ function repeated(taken: Set<Element>): Collection[] {
     if (parent.closest('nav, [role="navigation"], [role="tablist"], [role="menubar"], [role="menu"], select, svg, table, dl')) continue
     const groups = new Map<string, Element[]>()
     for (const child of Array.from(parent.children)) {
-      if (!visible(child) || !collapse(child.textContent)) continue
+      if (!isElementVisible(child) || !collapse(child.textContent)) continue
       const sig = shape(child)
       if (!groups.has(sig)) groups.set(sig, [])
       groups.get(sig)!.push(child)
@@ -189,7 +189,7 @@ const INTERACTIVE = 'a, button, input, select, textarea, [role="button"], [role=
 function content(taken: Set<Element>): Collection[] {
   const rows: Record<string, string>[] = []
   const seen = new Set<string>()
-  const heads = Array.from(document.querySelectorAll('h1, h2, h3, h4, h5, h6, dt, label, caption, th, [class*="label" i], [class*="title" i]')).filter((e) => !e.closest(`[${HOST_ATTR}]`) && visible(e))
+  const heads = Array.from(document.querySelectorAll('h1, h2, h3, h4, h5, h6, dt, label, caption, th, [class*="label" i], [class*="title" i]')).filter((e) => !e.closest(`[${HOST_ATTR}]`) && isElementVisible(e))
   const near = (el: Element): string => {
     for (const h of heads) {
       if (h.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING && (h.parentElement === el.parentElement || (h.parentElement && h.parentElement.contains(el)))) {
@@ -204,7 +204,7 @@ function content(taken: Set<Element>): Collection[] {
   const candidates = Array.from(document.querySelectorAll('p, li, dd, span, td, h1, h2, h3, h4, h5, h6, blockquote, figcaption, [class*="value" i], [class*="stat" i], [class*="count" i], [class*="amount" i], [class*="date" i], [class*="status" i], [class*="desc" i], [class*="text" i]'))
   for (const el of candidates) {
     if (rows.length >= MAX_ITEMS) break
-    if (el.closest(`[${HOST_ATTR}]`) || !visible(el)) continue
+    if (el.closest(`[${HOST_ATTR}]`) || !isElementVisible(el)) continue
     if (el.closest(INTERACTIVE)) continue
     if (Array.from(taken).some((t) => t.contains(el))) continue
     if (el.querySelector(INTERACTIVE)) continue

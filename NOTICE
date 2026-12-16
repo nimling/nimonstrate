@@ -5,3 +5,5 @@ Licensed under the Apache License, Version 2.0.
 
 This software is free to use and to fork. If you use it in a commercial
 project, please keep this copyright and credit nimling as the origin.
+
+Portions of the overlay locator logic, the role and accessible name computation, the text matching, the visibility and hit target checks, are derived from Playwright, Copyright Microsoft Corporation, Apache License 2.0.

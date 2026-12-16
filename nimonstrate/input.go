@@ -80,32 +80,57 @@ func (s *Session) mouse(kind input.MouseType, x float64, y float64, button input
 }
 
 func (s *Session) click(target string, button input.MouseButton, count int64, timeout string) (hit, error) {
-	found, err := s.actionable(target, needEnabled, timeout)
+	limit, err := patience(timeout)
 	if err != nil {
 		return hit{}, err
 	}
-	if err := s.guardClick(found); err != nil {
-		return hit{}, err
-	}
-	if err := s.moveTo(found.CX, found.CY, input.None); err != nil {
-		return hit{}, err
-	}
-	_, _ = s.overlay("press", found.CX, found.CY)
-	for i := int64(1); i <= count; i++ {
-		if err := s.mouse(input.MousePressed, found.CX, found.CY, button, i); err != nil {
+	deadline := time.Now().Add(limit)
+	_, _, atPoint := parsePoint(target)
+	for {
+		found, err := s.actionable(target, needEnabled, timeout)
+		if err != nil {
 			return hit{}, err
 		}
-		time.Sleep(40 * time.Millisecond)
-		if err := s.mouse(input.MouseReleased, found.CX, found.CY, button, i); err != nil {
+		if err := s.guardClick(found); err != nil {
 			return hit{}, err
 		}
-		if i < count {
-			time.Sleep(80 * time.Millisecond)
+		if err := s.moveTo(found.CX, found.CY, input.None); err != nil {
+			return hit{}, err
 		}
+		blocked := ""
+		if !atPoint {
+			if err := s.overlayInto(&blocked, "setupHitTargetInterceptor", target, found.CX, found.CY); err != nil {
+				return hit{}, err
+			}
+		}
+		if blocked == "" {
+			_, _ = s.overlay("press", found.CX, found.CY)
+			for i := int64(1); i <= count; i++ {
+				if err := s.mouse(input.MousePressed, found.CX, found.CY, button, i); err != nil {
+					return hit{}, err
+				}
+				time.Sleep(40 * time.Millisecond)
+				if err := s.mouse(input.MouseReleased, found.CX, found.CY, button, i); err != nil {
+					return hit{}, err
+				}
+				if i < count {
+					time.Sleep(80 * time.Millisecond)
+				}
+			}
+			_, _ = s.overlay("release")
+			if !atPoint {
+				_ = s.overlayInto(&blocked, "stopHitTargetInterceptor")
+			}
+		}
+		if blocked == "" {
+			s.afterAction()
+			return found, nil
+		}
+		if time.Now().After(deadline) {
+			return hit{}, &cli.Error{Code: cli.ExitRefused, Message: target + " is not ready after " + limit.String() + ": " + blocked, Hint: "Run nimon look to see what the page holds, or raise --timeout."}
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
-	_, _ = s.overlay("release")
-	s.afterAction()
-	return found, nil
 }
 
 func (s *Session) hover(target string, timeout string) (hit, error) {

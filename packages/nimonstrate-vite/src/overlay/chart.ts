@@ -1,4 +1,4 @@
-import { HOST_ATTR, collapse, name, role, text, visible } from './dom'
+import { HOST_ATTR, collapse, isElementVisible, name, role, text } from './dom'
 
 export interface ChartField {
   label: string
@@ -149,7 +149,7 @@ function design(all: Element[], controls: Element[]): ChartDesign {
   let sampled = 0
   for (const el of all) {
     if (sampled > 600) break
-    if (!visible(el)) continue
+    if (!isElementVisible(el)) continue
     const style = getComputedStyle(el)
     const own = Array.from(el.childNodes).some((n) => n.nodeType === 3 && collapse(n.textContent).length > 0)
     if (own) {
@@ -214,7 +214,7 @@ function submitOf(form: Element): string {
 
 export function chartPage(controls: Element[]): Chart {
   const all = pageElements()
-  const landmarks = all.filter((e) => landmarkRole(e) !== '' && visible(e))
+  const landmarks = all.filter((e) => landmarkRole(e) !== '' && isElementVisible(e))
   const regions = new Map<Element | null, ChartRegion>()
   const regionFor = (el: Element): ChartRegion => {
     const owner = landmarkOf(el, landmarks)
@@ -227,7 +227,7 @@ export function chartPage(controls: Element[]): Chart {
   }
   for (const owner of landmarks) regionFor(owner.firstElementChild ?? owner)
   const headings: { level: number; text: string }[] = []
-  for (const h of all.filter((e) => /^H[1-6]$/.test(e.tagName) && visible(e))) {
+  for (const h of all.filter((e) => /^H[1-6]$/.test(e.tagName) && isElementVisible(e))) {
     const label = text(h)
     if (!label) continue
     headings.push({ level: Number(h.tagName[1]), text: label })
@@ -236,7 +236,7 @@ export function chartPage(controls: Element[]): Chart {
   const links: ChartLink[] = []
   const seen = new Set<string>()
   for (const el of controls) {
-    if (!visible(el)) continue
+    if (!isElementVisible(el)) continue
     const region = regionFor(el)
     const href = el instanceof HTMLAnchorElement ? el.getAttribute('href') : null
     region.controls.push({ role: role(el), name: name(el), tag: el.tagName.toLowerCase(), href, selector: stableSelector(el), classes: classesOf(el) })
@@ -254,10 +254,10 @@ export function chartPage(controls: Element[]): Chart {
       }
     }
   }
-  for (const form of all.filter((e) => e.tagName === 'FORM' && visible(e))) {
+  for (const form of all.filter((e) => e.tagName === 'FORM' && isElementVisible(e))) {
     regionFor(form.firstElementChild ?? form).forms.push({ name: name(form), fields: fieldsOf(form), submit: submitOf(form) })
   }
-  const loose = all.filter((e) => /^(INPUT|SELECT|TEXTAREA)$/.test(e.tagName) && !e.closest('form') && visible(e))
+  const loose = all.filter((e) => /^(INPUT|SELECT|TEXTAREA)$/.test(e.tagName) && !e.closest('form') && isElementVisible(e))
   if (loose.length) {
     const byRegion = new Map<ChartRegion, Element[]>()
     for (const el of loose) {
@@ -269,11 +269,11 @@ export function chartPage(controls: Element[]): Chart {
     }
   }
   for (const el of all) {
-    if (!visible(el)) continue
+    if (!isElementVisible(el)) continue
     const own = Array.from(el.childNodes).filter((n) => n.nodeType === 3).map((n) => collapse(n.textContent)).join(' ')
     if (own) regionFor(el).words += own.split(' ').length
   }
-  const images = all.filter((e) => e.tagName === 'IMG' && visible(e)).map((img) => ({ alt: collapse(img.getAttribute('alt')), named: !!collapse(img.getAttribute('alt')) }))
+  const images = all.filter((e) => e.tagName === 'IMG' && isElementVisible(e)).map((img) => ({ alt: collapse(img.getAttribute('alt')), named: !!collapse(img.getAttribute('alt')) }))
   for (const region of regions.values()) {
     region.signature = fnv(region.role + '|' + region.controls.map((c) => c.role + ':' + c.name).join(',') + '|' + region.forms.map((f) => f.fields.map((x) => x.label + ':' + x.type).join(',')).join(';'))
   }

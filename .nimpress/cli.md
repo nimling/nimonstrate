@@ -109,9 +109,9 @@ One resolver in the overlay, picked by the prefix before `=`; a bare target or a
 |---|---|
 | tag handle | `nim=checkout.coupon` |
 | test step | `step=coupon#2` |
-| role and name | `role=button[name="Save"]`, searched first among what look lists; `[exact]` for an exact name, `[level=2]` for a heading level; a pointer element with no role is `generic` |
-| text | `text="Apply"` or bare `Apply`: visible body text exact, then the exact name look shows, then substring of each, so an icon button answers to its aria-label |
-| label | `label="Email"`, the control a label, aria-label or placeholder names |
+| role and name | `role=button[name="Save"]`, the aria role of the element and its accessible name, searched first among what look lists; `[exact]` for an exact name, `[level=2]` for a heading level, `[checked]`, `[checked=false]`, `[checked=mixed]`, `[pressed]`, `[expanded=false]`, `[selected]` and `[disabled]` for a state, a bare option meaning true; elements hidden from the accessibility tree (aria-hidden, display none, visibility hidden) are left out unless `[include-hidden]` is given; an option the role does not take or an unknown one is an error; a pointer element with no role is `generic` |
+| text | bare `Apply` or `text=Apply`: a case insensitive substring of the text of the element with whitespace folded, the innermost element that holds it, exact value ranked first; `text="Apply"` matches exactly; `text=/^Ap/i` is a regular expression; `text="Apply"i` is a literal substring and `text="Apply"s` an exact match; then the exact name look shows, then its substring, so an icon button answers to its aria-label |
+| label | `label=Email`, the control a label, aria-labelledby or aria-label names, matched like text and never by placeholder |
 | test id | `testid=search`, `data-testid` |
 | placeholder, alt, title | `placeholder="Search pages"`, `alt="Logo"`, `title="Close"`: exact then substring |
 | css | `css=.foo`, through open shadow roots |
@@ -119,7 +119,9 @@ One resolver in the overlay, picked by the prefix before `=`; a bare target or a
 | snapshot ref | `ref=12` from the last snapshot, recounted the same way when the page has reloaded or rerendered since |
 | raw coordinates | `@640,312` |
 
-A target chains with `>>`: each part searches inside what the part before it matched, `css=nav >> role=link[name="Pages"]`. A part may instead filter what came before: `nth=<i>` (from 0, negative from the end), `first`, `last`, `visible`, `has-text=<str>`, `has-not-text=<str>`, `has=<target>`, `has-not=<target>`, so `css=li.row >> has-text=Alerts >> role=button`. `expect <target> count<op><n>` counts every match of any target.
+A target chains with `>>`: each part searches inside what the part before it matched, through open shadow roots, `css=nav >> role=link[name="Pages"]`. A part may instead filter what came before: `nth=<i>` (from 0, negative from the end), `first`, `last`, `visible`, `has-text=<str>`, `has-not-text=<str>`, `has=<target>`, `has-not=<target>`, so `css=li.row >> has-text=Alerts >> role=button`; `has-text` and `has-not-text` read their value like text. `expect <target> count<op><n>` counts every match of any target.
+
+An action waits for its target to be attached, visible, still, enabled and the element a click would hit. Visible is a non empty box without `visibility: hidden`; still is the same box over two animation frames; editable honours `readonly` and `aria-readonly`. A click tests the hit target again at the mouse event, in the page, and when another element would receive it no event reaches the page and the click is tried again until the timeout.
 
 ## Config
 

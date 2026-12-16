@@ -21,16 +21,16 @@ nimon run 'caption "Apply the coupon"' 'type label="Coupon" SUMMER25' 'click rol
 
 ```
 nim=<handle>                  data-nim-name in the markup, stable across redesigns
-role=button[name="Save"]      role and name as look prints them; role=button alone takes the first; a pointer element with no role is generic
-label="Email"                 the control a label names
+role=button[name="Save"]      the aria role and name as look prints them; role=button alone takes the first; a pointer element with no role is generic
+label=Email                   the control a label, aria-labelledby or aria-label names, never its placeholder
 testid=search                 data-testid; placeholder="Search", alt="Logo" and title="Close" read those attributes
-text="Apply"                  visible text, exact first then substring, then the name look prints; a bare Apply is the same
+text=Apply                    a substring, any case, whitespace folded; text="Apply" exact; text=/^Ap/i a regex; text="Apply"i a literal substring; then the name look prints
 css=#out                      a css selector; xpath=//main//h2 an xpath
 ref=12                        a ref from the last look, recounted after a reload or rerender
 @640,312                      viewport coordinates, the last resort
 ```
 
-Chain with `>>`, each part searching inside the one before: `css=nav >> role=link[name="Pages"]`. Filter with a part `nth=1`, `first`, `last`, `visible`, `has-text=Alerts`, `has-not-text=`, `has=<target>`: `css=li.row >> has-text=Alerts >> role=button`. `role=heading[level=2]` picks a level, `[exact]` an exact name. Every action waits up to `--timeout` (`NIMON_TIMEOUT`, 5s) for its target to be attached, visible, still, enabled and the element a click would hit, and says which of those failed. When nothing matches, the error of every action, `shot`, `expect` and `eval --on` lists after its first line the closest controls on the page by role and name, up to five, each a target to use as written.
+Chain with `>>`, each part searching inside the one before, through open shadow roots: `css=nav >> role=link[name="Pages"]`. Filter with a part `nth=1`, `first`, `last`, `visible`, `has-text=Alerts`, `has-not-text=`, `has=<target>`: `css=li.row >> has-text=Alerts >> role=button`; `has-text` reads like `text`, `has-text="Alerts"` exact and `has-text=/^Al/` a regex. `role=heading[level=2]` picks a level, `[exact]` an exact name, and `[checked]`, `[checked=false]`, `[checked=mixed]`, `[pressed]`, `[expanded=false]`, `[selected]`, `[disabled]` the state, with a bare option meaning true: `role=checkbox[name="Terms"][checked=true]`. An element hidden from the accessibility tree, by aria-hidden, display none or visibility hidden, is left out of a role search unless `[include-hidden]` is given; an option the role does not take is an error that names the roles that do. Every action waits up to `--timeout` (`NIMON_TIMEOUT`, 5s) for its target to be attached, visible, still, enabled and the element a click would hit, and says which of those failed. Still means the same box over two animation frames. A click checks again at the mouse event that the target receives it, and when another element would, nothing reaches the page and the click is tried again until the timeout. When nothing matches, the error of every action, `shot`, `expect` and `eval --on` lists after its first line the closest controls on the page by role and name, up to five, each a target to use as written.
 
 4. Assert, do not assume. End a step with `expect`, retried until it holds, and read `inspect console` when something looks off. A failed `run` stops at the failing line and exits with its code.
 

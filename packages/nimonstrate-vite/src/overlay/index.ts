@@ -1,4 +1,44 @@
-import { type Box, HOST_ATTR, INTERACTIVE_ROLES, box, collapse, inViewport, labelsOf, name, queryAll, queryOne, role, roots, text, uniqueSelector, visible } from './dom'
+import {
+  type Box,
+  HOST_ATTR,
+  INTERACTIVE_ROLES,
+  beginAriaCaches,
+  box,
+  collapse,
+  createTextMatcher,
+  elementMatchesText,
+  elementText,
+  enclosingShadowRootOrDocument,
+  endAriaCaches,
+  getAriaChecked,
+  getAriaDisabled,
+  getAriaExpanded,
+  getAriaLevel,
+  getAriaPressed,
+  getAriaRole,
+  getAriaSelected,
+  getElementLabels,
+  getReadonly,
+  inViewport,
+  isElementHiddenForAria,
+  isElementVisible,
+  isInsideScope,
+  kAriaCheckedRoles,
+  kAriaExpandedRoles,
+  kAriaLevelRoles,
+  kAriaPressedRoles,
+  kAriaSelectedRoles,
+  labelsOf,
+  name,
+  normalizeWhiteSpace,
+  parentElementOrShadowHost,
+  queryAll,
+  queryOne,
+  role,
+  roots,
+  text,
+  uniqueSelector,
+} from './dom'
 import { styles } from './styles'
 import { type Clause, type Expect, parseTags } from './tags'
 import { type Chart, chartPage } from './chart'
@@ -56,6 +96,7 @@ export interface Test {
 
 export interface State extends Hit {
   visible: boolean
+  stable: boolean
   enabled: boolean
   editable: boolean
   receives: boolean
@@ -463,10 +504,15 @@ function pointerElements(): Element[] {
 
 function clickables(): Element[] {
   if (dirty) rebuild()
-  const seen = new Set<Element>(indexed)
-  const out = indexed.filter(visible)
-  for (const e of pointerElements()) if (!seen.has(e) && visible(e)) out.push(e)
-  return out
+  beginAriaCaches()
+  try {
+    const seen = new Set<Element>(indexed)
+    const out = indexed.filter(isElementVisible)
+    for (const e of pointerElements()) if (!seen.has(e) && isElementVisible(e)) out.push(e)
+    return out
+  } finally {
+    endAriaCaches()
+  }
 }
 
 function hit(e: Element): Hit {
@@ -497,19 +543,17 @@ function uniq(list: Element[]): Element[] {
 }
 
 function within(list: Element[], scope: Scope): Element[] {
-  return scope ? list.filter((e) => scope.some((s) => s !== e && s.contains(e))) : list
+  return scope ? list.filter((e) => scope.some((s) => s !== e && isInsideScope(s, e))) : list
 }
 
-function innermost(candidates: Element[]): Element[] {
-  return candidates.filter((e) => !candidates.some((o) => o !== e && e.contains(o)))
-}
-
-function byName(candidates: Element[], wanted: string | null, exact: boolean): Element[] {
+function byName(candidates: Element[], wanted: string | null, exact: boolean, includeHidden = false): Element[] {
   if (wanted === null) return candidates
-  const same = candidates.filter((e) => name(e) === wanted)
+  const sought = normalizeWhiteSpace(wanted)
+  const named = (e: Element) => normalizeWhiteSpace(name(e, includeHidden))
+  const same = candidates.filter((e) => named(e) === sought)
   if (exact) return same
-  const lower = wanted.toLowerCase()
-  return uniq([...same, ...candidates.filter((e) => name(e).toLowerCase().includes(lower))])
+  const lower = sought.toLowerCase()
+  return uniq([...same, ...candidates.filter((e) => named(e).toLowerCase().includes(lower))])
 }
 
 function matching(candidates: Element[], read: (e: Element) => string, wanted: string): Element[] {
@@ -518,44 +562,105 @@ function matching(candidates: Element[], read: (e: Element) => string, wanted: s
 }
 
 function byText(wanted: string, scope: Scope): Element[] {
-  const all = within(queryAll('*').filter((e) => !['script', 'style', 'template'].includes(e.tagName.toLowerCase()) && !e.closest('head')), scope)
+  const matcher = createTextMatcher(wanted)
+  const all = within(queryAll('*'), scope)
   const listed = within(clickables(), scope)
-  const lower = wanted.toLowerCase()
-  return uniq([
-    ...innermost(all.filter((e) => text(e) === wanted && visible(e))),
-    ...listed.filter((e) => name(e) === wanted),
-    ...innermost(all.filter((e) => text(e).toLowerCase().includes(lower) && visible(e))),
-    ...listed.filter((e) => name(e).toLowerCase().includes(lower)),
-  ])
+  return uniq(
+    matcher.tiers.flatMap((tier) => [
+      ...all.filter((e) => isElementVisible(e) && elementMatchesText(e, tier) === 'self'),
+      ...listed.filter((e) => {
+        const n = normalizeWhiteSpace(name(e))
+        return tier({ full: n, normalized: n, immediate: [n] })
+      }),
+    ]),
+  )
 }
 
 function byLabel(wanted: string, scope: Scope): Element[] {
-  const lower = wanted.toLowerCase()
-  const labels = queryAll('label')
-  const pick = (match: (t: string) => boolean) => {
-    const out: Element[] = []
-    for (const l of labels) {
-      if (!match(collapse(l.textContent))) continue
-      const control = (l as HTMLLabelElement).control ?? (l.hasAttribute('for') ? (l.getRootNode() as Document).getElementById?.(l.getAttribute('for')!) : l.querySelector('input,select,textarea,button'))
-      if (control) out.push(control)
-    }
-    for (const e of queryAll('[aria-labelledby]')) if (match(name(e))) out.push(e)
-    for (const e of queryAll('[aria-label]')) if (match(collapse(e.getAttribute('aria-label')))) out.push(e)
-    for (const e of queryAll('[placeholder]')) if (match(collapse(e.getAttribute('placeholder')))) out.push(e)
-    return out
-  }
-  return within(uniq([...pick((t) => t === wanted), ...pick((t) => t.toLowerCase().includes(lower))]), scope)
+  const matcher = createTextMatcher(wanted)
+  const all = within(queryAll('*'), scope)
+  return uniq(matcher.tiers.flatMap((tier) => all.filter((e) => getElementLabels(e).some(tier))))
 }
 
 function byAttribute(attr: string, wanted: string, scope: Scope): Element[] {
   return within(matching(queryAll(`[${attr}]`), (e) => collapse(e.getAttribute(attr)), wanted), scope)
 }
 
-function level(e: Element): number {
-  const aria = Number(e.getAttribute('aria-level'))
-  if (aria) return aria
-  const m = /^h([1-6])$/i.exec(e.tagName)
-  return m ? Number(m[1]) : 0
+interface RoleQuery {
+  role: string
+  name: string | null
+  exact: boolean
+  checked?: boolean | 'mixed'
+  pressed?: boolean | 'mixed'
+  selected?: boolean
+  expanded?: boolean
+  level?: number
+  disabled?: boolean
+  includeHidden: boolean
+}
+
+const roleAttributes = ['checked', 'disabled', 'exact', 'expanded', 'include-hidden', 'level', 'name', 'pressed', 'selected']
+
+function roleOnly(attribute: string, roles: string[], role: string) {
+  if (!roles.includes(role)) throw new Error(`"${attribute}" attribute is only supported for roles: ${roles.slice().sort().map((r) => `"${r}"`).join(', ')}`)
+}
+
+function roleFlag(attribute: string, value: string, allowed: (boolean | 'mixed')[]): boolean | 'mixed' {
+  const parsed = value === 'mixed' ? 'mixed' : value === 'true' ? true : value === 'false' ? false : undefined
+  if (parsed === undefined || !allowed.includes(parsed)) throw new Error(`"${attribute}" must be one of ${allowed.map((v) => JSON.stringify(v)).join(', ')}`)
+  return parsed
+}
+
+function roleQuery(role: string, attrs: Map<string, string>): RoleQuery {
+  const query: RoleQuery = { role: role.toLowerCase(), name: attrs.get('name') ?? null, exact: attrs.get('exact') === 'true', includeHidden: false }
+  for (const [attribute, value] of attrs) {
+    switch (attribute) {
+      case 'checked':
+        roleOnly(attribute, kAriaCheckedRoles, query.role)
+        query.checked = roleFlag(attribute, value, [true, false, 'mixed'])
+        break
+      case 'pressed':
+        roleOnly(attribute, kAriaPressedRoles, query.role)
+        query.pressed = roleFlag(attribute, value, [true, false, 'mixed'])
+        break
+      case 'selected':
+        roleOnly(attribute, kAriaSelectedRoles, query.role)
+        query.selected = roleFlag(attribute, value, [true, false]) as boolean
+        break
+      case 'expanded':
+        roleOnly(attribute, kAriaExpandedRoles, query.role)
+        query.expanded = roleFlag(attribute, value, [true, false]) as boolean
+        break
+      case 'level':
+        roleOnly(attribute, kAriaLevelRoles, query.role)
+        if (value === '' || Number.isNaN(Number(value))) throw new Error('"level" attribute must be compared to a number')
+        query.level = Number(value)
+        break
+      case 'disabled':
+        query.disabled = roleFlag(attribute, value, [true, false]) as boolean
+        break
+      case 'include-hidden':
+        query.includeHidden = roleFlag(attribute, value, [true, false]) as boolean
+        break
+      case 'name':
+      case 'exact':
+        break
+      default:
+        throw new Error(`Unknown attribute "${attribute}", must be one of ${roleAttributes.map((a) => `"${a}"`).join(', ')}.`)
+    }
+  }
+  return query
+}
+
+function hasRole(e: Element, q: RoleQuery): boolean {
+  if ((getAriaRole(e) || 'generic') !== q.role) return false
+  if (q.selected !== undefined && getAriaSelected(e) !== q.selected) return false
+  if (q.checked !== undefined && getAriaChecked(e) !== q.checked) return false
+  if (q.pressed !== undefined && getAriaPressed(e) !== q.pressed) return false
+  if (q.expanded !== undefined && getAriaExpanded(e) !== q.expanded) return false
+  if (q.level !== undefined && getAriaLevel(e) !== q.level) return false
+  if (q.disabled !== undefined && getAriaDisabled(e) !== q.disabled) return false
+  return q.includeHidden || !isElementHiddenForAria(e)
 }
 
 function byRole(spec: string, scope: Scope): Element[] {
@@ -563,13 +668,11 @@ function byRole(spec: string, scope: Scope): Element[] {
   if (!m) return []
   const attrs = new Map<string, string>()
   for (const a of m[2].matchAll(/\[\s*([\w-]+)\s*(?:=\s*("[^"]*"|'[^']*'|[^\]]*?))?\s*\]/g)) attrs.set(a[1], a[2] === undefined ? 'true' : unquote(a[2].trim()))
-  const wanted = attrs.get('name') ?? null
-  const exact = attrs.get('exact') === 'true'
-  const wantedLevel = Number(attrs.get('level') ?? 0)
-  const keep = (list: Element[]) => (wantedLevel ? list.filter((e) => level(e) === wantedLevel) : list)
-  const listed = byName(keep(within(clickables().filter((e) => (role(e) || 'generic') === m[1]), scope)), wanted, exact)
-  if (m[1] === 'generic') return listed
-  return uniq([...listed, ...byName(keep(within(queryAll('*').filter((e) => role(e) === m[1] && visible(e)), scope)), wanted, exact)])
+  const query = roleQuery(m[1], attrs)
+  const named = (list: Element[]) => byName(list, query.name, query.exact, query.includeHidden)
+  const listed = named(within(clickables().filter((e) => hasRole(e, query)), scope))
+  if (query.role === 'generic') return listed
+  return uniq([...listed, ...named(within(queryAll('*').filter((e) => hasRole(e, query)), scope))])
 }
 
 function byStep(spec: string): Element[] {
@@ -638,11 +741,15 @@ function narrow(part: string, list: Element[]): Element[] | null {
       return picked ? [picked] : []
     }
     case 'visible':
-      return list.filter((e) => (visible(e) && box(e).w > 0) === (value !== 'false'))
-    case 'has-text':
-      return list.filter((e) => text(e).toLowerCase().includes(value.toLowerCase()))
-    case 'has-not-text':
-      return list.filter((e) => !text(e).toLowerCase().includes(value.toLowerCase()))
+      return list.filter((e) => isElementVisible(e) === (value !== 'false'))
+    case 'has-text': {
+      const { match } = createTextMatcher(part.slice(eq + 1).trim())
+      return list.filter((e) => match(elementText(e)))
+    }
+    case 'has-not-text': {
+      const { match } = createTextMatcher(part.slice(eq + 1).trim())
+      return list.filter((e) => !match(elementText(e)))
+    }
     case 'has':
       return list.filter((e) => locate(part.slice(eq + 1).trim(), [e]).length > 0)
     case 'has-not':
@@ -653,7 +760,7 @@ function narrow(part: string, list: Element[]): Element[] | null {
 
 function search(part: string, scope: Scope): Element[] {
   const eq = part.indexOf('=')
-  if (eq < 0) return byText(unquote(part), scope)
+  if (eq < 0) return byText(part, scope)
   const kind = part.slice(0, eq).trim()
   const value = part.slice(eq + 1).trim()
   switch (kind) {
@@ -666,9 +773,9 @@ function search(part: string, scope: Scope): Element[] {
     case 'role':
       return byRole(value, scope)
     case 'text':
-      return byText(unquote(value), scope)
+      return byText(value, scope)
     case 'label':
-      return byLabel(unquote(value), scope)
+      return byLabel(value, scope)
     case 'placeholder':
       return byAttribute('placeholder', unquote(value), scope)
     case 'alt':
@@ -686,18 +793,23 @@ function search(part: string, scope: Scope): Element[] {
       return found ? within([found], scope) : []
     }
     default:
-      return byText(unquote(part), scope)
+      return byText(part, scope)
   }
 }
 
 function locate(target: string, scope: Scope = null): Element[] {
-  let current = scope
-  for (const part of split(target)) {
-    const narrowed = current ? narrow(part, current) : null
-    current = narrowed ?? search(part, current)
-    if (!current.length) return []
+  beginAriaCaches()
+  try {
+    let current = scope
+    for (const part of split(target)) {
+      const narrowed = current ? narrow(part, current) : null
+      current = narrowed ?? search(part, current)
+      if (!current.length) return []
+    }
+    return current ?? []
+  } finally {
+    endAriaCaches()
   }
-  return current ?? []
 }
 
 function find(target: string): Element | null {
@@ -728,37 +840,126 @@ function enabled(e: Element): boolean {
 
 function editable(e: Element): boolean {
   if (!enabled(e)) return false
-  if (e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement) return !e.readOnly
-  return e instanceof HTMLSelectElement || (e as HTMLElement).isContentEditable === true
+  const readonly = getReadonly(e)
+  return readonly !== 'error' && !readonly
 }
 
-function topAt(x: number, y: number): Element | null {
-  let top = document.elementFromPoint(x, y)
-  while (top?.shadowRoot) {
-    const inner = top.shadowRoot.elementFromPoint(x, y)
-    if (!inner || inner === top) break
-    top = inner
+function retarget(e: Element): Element {
+  if (e.matches('input, textarea, select') || (e as HTMLElement).isContentEditable) return e
+  return e.closest('button, [role=button], a, [role=link]') ?? e
+}
+
+function expectHitTarget(x: number, y: number, target: Element): Element | null {
+  const chain: (Document | ShadowRoot)[] = []
+  let parentElement: Element | undefined = target
+  while (parentElement) {
+    const root = enclosingShadowRootOrDocument(parentElement)
+    if (!root) break
+    chain.push(root)
+    if (root.nodeType === 9) break
+    parentElement = (root as ShadowRoot).host
   }
-  return top
+  let hitElement: Element | undefined
+  for (let index = chain.length - 1; index >= 0; index--) {
+    const root = chain[index]
+    const elements = root.elementsFromPoint(x, y)
+    const singleElement = root.elementFromPoint(x, y)
+    if (singleElement && elements[0] && parentElementOrShadowHost(singleElement) === elements[0] && getComputedStyle(singleElement).display === 'contents') elements.unshift(singleElement)
+    if (elements[0] && elements[0].shadowRoot === root && elements[1] === singleElement) elements.shift()
+    const innerElement = elements[0]
+    if (!innerElement) break
+    hitElement = innerElement
+    if (index && innerElement !== (chain[index - 1] as ShadowRoot).host) break
+  }
+  const hitParents: Element[] = []
+  while (hitElement && hitElement !== target) {
+    hitParents.push(hitElement)
+    hitElement = hitElement.assignedSlot ?? parentElementOrShadowHost(hitElement)
+  }
+  if (hitElement === target) return null
+  return hitParents[0] ?? document.documentElement
 }
 
-function receives(e: Element, top: Element | null): boolean {
-  if (!top) return false
-  if (top === e || e.contains(top)) return true
-  const label = top.closest('label') as HTMLLabelElement | null
-  return label !== null && (label.control === e || label.contains(e))
+function covering(e: Element, x: number, y: number): Element | null {
+  const miss = expectHitTarget(x, y, retarget(e))
+  if (!miss) return null
+  const label = miss.closest('label') as HTMLLabelElement | null
+  return label !== null && (label.control === e || label.contains(e)) ? null : miss
 }
 
-function state(target: string): State | null {
+function nextFrame(callback: () => void) {
+  if (document.hidden) setTimeout(callback, 16)
+  else requestAnimationFrame(callback)
+}
+
+function stable(e: Element): Promise<boolean> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(false), 1000)
+    let last: Box | null = null
+    const frame = () => {
+      const b = box(e)
+      if (last) {
+        clearTimeout(timer)
+        resolve(last.x === b.x && last.y === b.y && last.w === b.w && last.h === b.h)
+        return
+      }
+      last = b
+      nextFrame(frame)
+    }
+    nextFrame(frame)
+  })
+}
+
+async function state(target: string): Promise<State | null> {
   attach()
   const e = find(target)
   if (!e) return null
   scrollTo(e)
+  const steady = await stable(e)
   const h = hit(e)
-  const shown = visible(e) && h.box.w > 0 && h.box.h > 0
-  const top = shown ? topAt(h.cx, h.cy) : null
-  const reached = shown && receives(e, top)
-  return { ...h, visible: shown, enabled: enabled(e), editable: editable(e), receives: reached, covered: reached || !top ? '' : uniqueSelector(top) }
+  const shown = isElementVisible(e) && h.box.w > 0 && h.box.h > 0
+  const miss = shown ? covering(e, h.cx, h.cy) : null
+  return { ...h, visible: shown, stable: steady, enabled: enabled(e), editable: editable(e), receives: shown && !miss, covered: miss ? uniqueSelector(miss) : '' }
+}
+
+interface Interception {
+  element: Element
+  seen: boolean
+  covered: string
+}
+
+const interceptedEvents = ['mousedown', 'mouseup', 'pointerdown', 'pointerup', 'click', 'auxclick', 'dblclick', 'contextmenu']
+
+let interception: Interception | null = null
+
+function intercept(event: Event) {
+  if (!interception || !event.isTrusted) return
+  if (!interception.seen) {
+    const point = event as MouseEvent
+    const miss = covering(interception.element, point.clientX, point.clientY)
+    interception.seen = true
+    interception.covered = miss ? uniqueSelector(miss) : ''
+  }
+  if (!interception.covered) return
+  event.preventDefault()
+  event.stopPropagation()
+  event.stopImmediatePropagation()
+}
+
+function setupHitTargetInterceptor(target: string, x: number, y: number): string {
+  attach()
+  const e = find(target)
+  if (!e) return 'it is gone'
+  const miss = covering(e, x, y)
+  if (miss) return `another element, ${uniqueSelector(miss)}, would receive the click`
+  interception = { element: e, seen: false, covered: '' }
+  return ''
+}
+
+function stopHitTargetInterceptor(): string {
+  const covered = interception?.covered ?? ''
+  interception = null
+  return covered ? `another element, ${covered}, received the click` : ''
 }
 
 function probe(target: string, what: string, arg: string): Probe {
@@ -780,7 +981,7 @@ function probe(target: string, what: string, arg: string): Probe {
     case 'checked':
       return { found: true, value: typeof input.checked === 'boolean' && (input.type === 'checkbox' || input.type === 'radio') ? input.checked : e.getAttribute('aria-checked') === 'true' }
     case 'visible':
-      return { found: true, value: visible(e) && box(e).w > 0 && box(e).h > 0 }
+      return { found: true, value: isElementVisible(e) }
     case 'enabled':
       return { found: true, value: enabled(e) }
     case 'editable':
@@ -817,10 +1018,15 @@ function codegen(on: boolean): boolean {
 }
 
 function ordered(): { e: Element; h: Hit }[] {
-  return clickables()
-    .map((e) => ({ e, h: hit(e) }))
-    .filter(({ h }) => inViewport(h.box))
-    .sort((a, b) => Math.round(a.h.box.y / 4) - Math.round(b.h.box.y / 4) || a.h.box.x - b.h.box.x)
+  beginAriaCaches()
+  try {
+    return clickables()
+      .map((e) => ({ e, h: hit(e) }))
+      .filter(({ h }) => inViewport(h.box))
+      .sort((a, b) => Math.round(a.h.box.y / 4) - Math.round(b.h.box.y / 4) || a.h.box.x - b.h.box.x)
+  } finally {
+    endAriaCaches()
+  }
 }
 
 function snapshot(opts: Partial<{ marks: boolean }> = {}): Mark[] {
@@ -880,10 +1086,15 @@ function tests(): Test[] {
 
 function a11y(): A11y[] {
   attach()
-  return clickables().map((e) => {
-    const n = name(e)
-    return { role: role(e), name: n, box: box(e), named: n !== '' }
-  })
+  beginAriaCaches()
+  try {
+    return clickables().map((e) => {
+      const n = name(e)
+      return { role: role(e), name: n, box: box(e), named: n !== '' }
+    })
+  } finally {
+    endAriaCaches()
+  }
 }
 
 function rects(selectors: string[]): Box[] {
@@ -912,6 +1123,8 @@ const api = {
   count,
   state,
   probe,
+  setupHitTargetInterceptor,
+  stopHitTargetInterceptor,
   element,
   locator,
   codegen,
@@ -935,3 +1148,4 @@ export type Api = typeof api
 
 if (!attach() && typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', () => attach(), { once: true })
 if (typeof document !== 'undefined' && codegenWanted()) codegen(true)
+if (typeof window !== 'undefined') for (const type of interceptedEvents) window.addEventListener(type, intercept, { capture: true, passive: false })

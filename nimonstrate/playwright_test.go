@@ -69,13 +69,13 @@ func TestParsePlaywright(t *testing.T) {
 	want := []string{
 		`click 'css=nav >> role=link[name="Pages"][exact]'`,
 		`fill 'placeholder="Search pages"' Home`,
-		`check 'label="Live"'`,
+		`check 'label="Live"i'`,
 		`click 'testid="search"'`,
 		`press Enter`,
 		`expect page 'url:/\/pages$/'`,
 		`expect 'role=row >> has-text=Home >> first' visible`,
 		`expect --timeout 5000ms role=heading[level=2] exact:Pages`,
-		`expect --not 'text="Error"' visible`,
+		`expect --not 'text="Error"i' visible`,
 		`expect css=li.row count=3`,
 		`expect page 'js:document.title.length > 0'`,
 	}
@@ -87,6 +87,52 @@ func TestParsePlaywright(t *testing.T) {
 	}
 	if _, err := parseSpec(path); cli.ExitCode(err) != cli.ExitRejected || !strings.Contains(err.Error(), "line 33") {
 		t.Fatalf("a file with unmapped lines runs: %v", err)
+	}
+}
+
+const playwrightRolesBody = "import { test, expect } from '@playwright/test'\n\ntest('roles and text', async ({ page }) => {\n  await page.getByRole('checkbox', { name: 'Terms', checked: true }).uncheck()\n  await page.getByRole('button', { pressed: true, expanded: false, disabled: false }).click()\n  await page.getByRole('tab', { selected: true, includeHidden: true }).click()\n  await page.getByText('Save', { exact: true }).click()\n  await page.getByLabel('Email').fill('a')\n  await page.getByText(/Draft/i).click()\n})\n"
+
+func TestPlaywrightRoleOptionsAndTextExactness(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "roles"+playSuffix)
+	if err := os.WriteFile(path, []byte(playwrightRolesBody), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sc, missed, err := parsePlaywright(path)
+	if err != nil || len(missed) != 0 {
+		t.Fatalf("the roles file does not read: %v %+v", err, missed)
+	}
+	var lines []string
+	for _, step := range sc.Tests[0].Steps {
+		lines = append(lines, step.Commands...)
+	}
+	want := []string{
+		`uncheck 'role=checkbox[name="Terms"][checked=true]'`,
+		`click role=button[pressed=true][expanded=false][disabled=false]`,
+		`click role=tab[selected=true][include-hidden=true]`,
+		`click 'text="Save"'`,
+		`fill 'label="Email"i' a`,
+		`click 'text="Draft"i'`,
+	}
+	if strings.Join(lines, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("the lines are\n%s\nnot\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
+	}
+	written := map[string]string{
+		`role=checkbox[name="Terms"][checked=true][include-hidden]`: `page.getByRole('checkbox', { name: 'Terms', checked: true, includeHidden: true })`,
+		`text="Save"`:    `page.getByText('Save', { exact: true })`,
+		`text="Save"i`:   `page.getByText('Save')`,
+		`label="Email"s`: `page.getByLabel('Email', { exact: true })`,
+		`label=Email`:    `page.getByLabel('Email')`,
+		`text=/Draft/i`:  `page.getByText(/Draft/i)`,
+		`"Save"`:         `page.getByText('Save', { exact: true })`,
+		`Save`:           `page.getByText('Save')`,
+	}
+	for target, source := range written {
+		if got, ok := locatorSource(target); !ok || got != source {
+			t.Errorf("locatorSource(%q) = %q, %v; want %q", target, got, ok, source)
+		}
+	}
+	if _, ok := locatorSource(`role=button[pressed=mixed]`); ok {
+		t.Error("a mixed pressed state has no getByRole option and must not be written")
 	}
 }
 

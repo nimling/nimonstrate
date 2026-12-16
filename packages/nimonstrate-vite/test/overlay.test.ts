@@ -1,3 +1,4 @@
+import './layout'
 import { beforeAll, describe, expect, it } from 'vitest'
 import type { Api } from '../src/overlay/index'
 
