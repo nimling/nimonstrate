@@ -1,7 +1,9 @@
 package nimonstrate
 
 import (
+	"encoding/json"
 	"math"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -69,7 +71,10 @@ func (s *Session) moveTo(x float64, y float64, button input.MouseButton) error {
 }
 
 func (s *Session) mouse(kind input.MouseType, x float64, y float64, button input.MouseButton, count int64) error {
-	if err := s.driver.mouse(kind, x, y, button, count); err != nil {
+	s.mu.Lock()
+	held := s.held
+	s.mu.Unlock()
+	if err := s.driver.mouse(kind, x, y, button, count, held); err != nil {
 		return err
 	}
 	if kind == input.MouseMoved {
@@ -79,47 +84,192 @@ func (s *Session) mouse(kind input.MouseType, x float64, y float64, button input
 	return nil
 }
 
-func (s *Session) click(target string, button input.MouseButton, count int64, timeout string) (hit, error) {
-	limit, err := patience(timeout)
+type point struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+}
+
+func parsePosition(text string) (*point, error) {
+	if strings.TrimSpace(text) == "" {
+		return nil, nil
+	}
+	x, y, ok := parsePoint("@" + strings.TrimSpace(text))
+	if !ok {
+		return nil, cli.Rejected("a position looks like 10,5 from the top left corner of the element, got "+text, "")
+	}
+	return &point{X: x, Y: y}, nil
+}
+
+var modifierRunes = map[input.Modifier]string{
+	input.ModifierShift: "\u010d",
+	input.ModifierCtrl:  "\u0105",
+	input.ModifierAlt:   "\u0102",
+	input.ModifierMeta:  "\u0109",
+}
+
+func controlOrMeta() input.Modifier {
+	if runtime.GOOS == "darwin" {
+		return input.ModifierMeta
+	}
+	return input.ModifierCtrl
+}
+
+func parseModifiers(names []string) ([]input.Modifier, error) {
+	var out []input.Modifier
+	for _, name := range names {
+		modifier, found := modifierKeys[strings.ToLower(strings.TrimSpace(name))]
+		if !found {
+			return nil, cli.Rejected("a modifier is Alt, Control, ControlOrMeta, Meta or Shift, got "+name, "")
+		}
+		out = append(out, modifier)
+	}
+	return out, nil
+}
+
+func (s *Session) heldModifiers() []input.Modifier {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []input.Modifier
+	for _, modifier := range []input.Modifier{input.ModifierAlt, input.ModifierCtrl, input.ModifierMeta, input.ModifierShift} {
+		if s.held&modifier != 0 {
+			out = append(out, modifier)
+		}
+	}
+	return out
+}
+
+func (s *Session) holdModifiers(modifiers []input.Modifier) (func(), error) {
+	var added []input.Modifier
+	release := func() {
+		for index := len(added) - 1; index >= 0; index-- {
+			_ = s.keyboard("up", modifierRunes[added[index]])
+		}
+	}
+	for _, modifier := range modifiers {
+		s.mu.Lock()
+		held := s.held&modifier != 0
+		s.mu.Unlock()
+		if held {
+			continue
+		}
+		if err := s.keyboard("down", modifierRunes[modifier]); err != nil {
+			release()
+			return func() {}, err
+		}
+		added = append(added, modifier)
+	}
+	return release, nil
+}
+
+func (s *Session) keyboard(action string, key string) error {
+	modifier, isModifier := input.Modifier(0), false
+	for one, name := range modifierRunes {
+		if name == key {
+			modifier, isModifier = one, true
+		}
+	}
+	var err error
+	if action == "down" {
+		err = s.driver.keyDown(key, s.heldModifiers())
+	} else {
+		err = s.driver.keyUp(key, s.heldModifiers())
+	}
+	if err != nil || !isModifier {
+		return err
+	}
+	s.mu.Lock()
+	if action == "down" {
+		s.held |= modifier
+	} else {
+		s.held &^= modifier
+	}
+	s.mu.Unlock()
+	return nil
+}
+
+func (s *Session) aim(request clickRequest, wanted need) (hit, float64, float64, error) {
+	var found hit
+	var err error
+	if request.Force {
+		found, err = s.resolve(request.Target)
+	} else {
+		found, err = s.actionable(request.Target, wanted, request.Timeout)
+	}
+	if err != nil {
+		return hit{}, 0, 0, err
+	}
+	if request.Position != nil {
+		return found, found.Box.X + request.Position.X, found.Box.Y + request.Position.Y, nil
+	}
+	return found, found.CX, found.CY, nil
+}
+
+func (s *Session) click(request clickRequest) (hit, error) {
+	button, err := mouseButton(request.Button)
+	if err != nil {
+		return hit{}, err
+	}
+	modifiers, err := parseModifiers(request.Modifiers)
+	if err != nil {
+		return hit{}, err
+	}
+	hold, err := parseDuration(request.Delay, 40*time.Millisecond)
+	if err != nil {
+		return hit{}, err
+	}
+	count := max(request.Count, 1)
+	target := request.Target
+	limit, err := patience(request.Timeout)
 	if err != nil {
 		return hit{}, err
 	}
 	deadline := time.Now().Add(limit)
 	_, _, atPoint := parsePoint(target)
 	for {
-		found, err := s.actionable(target, needEnabled, timeout)
+		found, x, y, err := s.aim(request, needEnabled)
 		if err != nil {
 			return hit{}, err
 		}
 		if err := s.guardClick(found); err != nil {
 			return hit{}, err
 		}
-		if err := s.moveTo(found.CX, found.CY, input.None); err != nil {
+		if request.Trial {
+			return found, nil
+		}
+		if err := s.moveTo(x, y, input.None); err != nil {
 			return hit{}, err
 		}
 		blocked := ""
-		if !atPoint {
-			if err := s.overlayInto(&blocked, "setupHitTargetInterceptor", target, found.CX, found.CY); err != nil {
+		checked := !atPoint && !request.Force
+		if checked {
+			if err := s.targetInto(&blocked, "setupHitTargetInterceptor", target, x, y); err != nil {
 				return hit{}, err
 			}
 		}
 		if blocked == "" {
-			_, _ = s.overlay("press", found.CX, found.CY)
+			release, err := s.holdModifiers(modifiers)
+			if err != nil {
+				return hit{}, err
+			}
+			_, _ = s.overlay("press", x, y)
 			for i := int64(1); i <= count; i++ {
-				if err := s.mouse(input.MousePressed, found.CX, found.CY, button, i); err != nil {
+				if err := s.mouse(input.MousePressed, x, y, button, i); err != nil {
+					release()
 					return hit{}, err
 				}
-				time.Sleep(40 * time.Millisecond)
-				if err := s.mouse(input.MouseReleased, found.CX, found.CY, button, i); err != nil {
+				time.Sleep(hold)
+				if err := s.mouse(input.MouseReleased, x, y, button, i); err != nil {
+					release()
 					return hit{}, err
 				}
 				if i < count {
 					time.Sleep(80 * time.Millisecond)
 				}
 			}
+			release()
 			_, _ = s.overlay("release")
-			if !atPoint {
-				_ = s.overlayInto(&blocked, "stopHitTargetInterceptor")
+			if checked {
+				_ = s.targetInto(&blocked, "stopHitTargetInterceptor", target)
 			}
 		}
 		if blocked == "" {
@@ -131,6 +281,161 @@ func (s *Session) click(target string, button input.MouseButton, count int64, ti
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
+}
+
+func (s *Session) tap(request clickRequest) (hit, error) {
+	modifiers, err := parseModifiers(request.Modifiers)
+	if err != nil {
+		return hit{}, err
+	}
+	found, x, y, err := s.aim(request, needEnabled)
+	if err != nil {
+		return hit{}, err
+	}
+	if err := s.guardClick(found); err != nil {
+		return hit{}, err
+	}
+	if request.Trial {
+		return found, nil
+	}
+	release, err := s.holdModifiers(modifiers)
+	if err != nil {
+		return hit{}, err
+	}
+	defer release()
+	_, _ = s.overlay("press", x, y)
+	if err := s.driver.touch(x, y); err != nil {
+		return hit{}, err
+	}
+	_, _ = s.overlay("release")
+	s.afterAction()
+	return found, nil
+}
+
+func (s *Session) focus(target string, timeout string) error {
+	object, err := s.elementObject(target, timeout)
+	if err != nil {
+		return err
+	}
+	defer s.release(object)
+	_, err = s.callOn(object, "function() { this.focus() }")
+	return err
+}
+
+func (s *Session) blur(target string, timeout string) error {
+	object, err := s.elementObject(target, timeout)
+	if err != nil {
+		return err
+	}
+	defer s.release(object)
+	_, err = s.callOn(object, "function() { this.blur() }")
+	return err
+}
+
+const dispatchScript = `function(type, init) {
+	const kinds = {auxclick: 'mouse', click: 'mouse', dblclick: 'mouse', mousedown: 'mouse', mouseeenter: 'mouse', mouseleave: 'mouse', mousemove: 'mouse', mouseout: 'mouse', mouseover: 'mouse', mouseup: 'mouse', mousewheel: 'mouse',
+		keydown: 'keyboard', keyup: 'keyboard', keypress: 'keyboard', textInput: 'keyboard',
+		touchstart: 'touch', touchmove: 'touch', touchend: 'touch', touchcancel: 'touch',
+		pointerover: 'pointer', pointerout: 'pointer', pointerenter: 'pointer', pointerleave: 'pointer', pointerdown: 'pointer', pointerup: 'pointer', pointermove: 'pointer', pointercancel: 'pointer', gotpointercapture: 'pointer', lostpointercapture: 'pointer',
+		focus: 'focus', blur: 'focus',
+		drag: 'drag', dragstart: 'drag', dragend: 'drag', dragover: 'drag', dragenter: 'drag', dragleave: 'drag', dragexit: 'drag', drop: 'drag',
+		wheel: 'wheel', deviceorientation: 'deviceorientation', deviceorientationabsolute: 'deviceorientation', devicemotion: 'devicemotion'};
+	const eventInit = {bubbles: true, cancelable: true, composed: true, ...JSON.parse(init || '{}')};
+	const touches = (list) => list && list.map((t) => t instanceof Touch ? t : new Touch({...t, target: t.target || this}));
+	let event;
+	switch (kinds[type]) {
+	case 'mouse': event = new MouseEvent(type, eventInit); break;
+	case 'keyboard': event = new KeyboardEvent(type, eventInit); break;
+	case 'touch':
+		eventInit.target = eventInit.target || this;
+		eventInit.touches = touches(eventInit.touches);
+		eventInit.targetTouches = touches(eventInit.targetTouches);
+		eventInit.changedTouches = touches(eventInit.changedTouches);
+		event = new TouchEvent(type, eventInit);
+		break;
+	case 'pointer': event = new PointerEvent(type, eventInit); break;
+	case 'focus': event = new FocusEvent(type, eventInit); break;
+	case 'drag': event = new DragEvent(type, eventInit); break;
+	case 'wheel': event = new WheelEvent(type, eventInit); break;
+	case 'deviceorientation': event = new DeviceOrientationEvent(type, eventInit); break;
+	case 'devicemotion': event = new DeviceMotionEvent(type, eventInit); break;
+	default: event = new Event(type, eventInit);
+	}
+	this.dispatchEvent(event);
+}`
+
+func (s *Session) dispatch(target string, event string, init string, timeout string) error {
+	if init != "" && !json.Valid([]byte(init)) {
+		return cli.Rejected("--init is a json object such as {\"detail\": 1}, got "+init, "")
+	}
+	object, err := s.elementObject(target, timeout)
+	if err != nil {
+		return err
+	}
+	defer s.release(object)
+	_, err = s.callOn(object, dispatchScript, event, init)
+	return err
+}
+
+type mouseRequest struct {
+	Action string  `json:"action"`
+	X      float64 `json:"x,omitempty"`
+	Y      float64 `json:"y,omitempty"`
+	Button string  `json:"button,omitempty"`
+	Count  int64   `json:"count,omitempty"`
+	Steps  int     `json:"steps,omitempty"`
+	DX     float64 `json:"dx,omitempty"`
+	DY     float64 `json:"dy,omitempty"`
+}
+
+func (s *Session) mouseAction(request mouseRequest) error {
+	button, err := mouseButton(request.Button)
+	if err != nil {
+		return err
+	}
+	x, y := s.cursor()
+	s.mu.Lock()
+	pressed := s.button
+	s.mu.Unlock()
+	if pressed == "" {
+		pressed = input.None
+	}
+	switch request.Action {
+	case "move":
+		if request.Steps <= 1 {
+			return s.moveTo(request.X, request.Y, pressed)
+		}
+		for i := 1; i <= request.Steps; i++ {
+			step := float64(i) / float64(request.Steps)
+			if err := s.mouse(input.MouseMoved, x+(request.X-x)*step, y+(request.Y-y)*step, pressed, 0); err != nil {
+				return err
+			}
+		}
+		return nil
+	case "down", "up":
+		kind := input.MousePressed
+		if request.Action == "up" {
+			kind = input.MouseReleased
+		}
+		if err := s.mouse(kind, x, y, button, max(request.Count, 1)); err != nil {
+			return err
+		}
+		s.mu.Lock()
+		s.button = button
+		if request.Action == "up" {
+			s.button = input.None
+		}
+		s.mu.Unlock()
+		if request.Action == "down" {
+			_, _ = s.overlay("press", x, y)
+		} else {
+			_, _ = s.overlay("release")
+		}
+		return nil
+	case "wheel":
+		return s.driver.wheel(x, y, request.DX, request.DY)
+	}
+	return cli.Rejected("mouse is down, up, move or wheel", "")
 }
 
 func (s *Session) hover(target string, timeout string) (hit, error) {
@@ -192,7 +497,7 @@ func (s *Session) scroll(target string, dy float64, timeout string) error {
 	remaining := dy
 	for math.Abs(remaining) > 0.5 {
 		step := math.Copysign(math.Min(math.Abs(remaining), 120), remaining)
-		if err := s.driver.wheel(x, y, step); err != nil {
+		if err := s.driver.wheel(x, y, 0, step); err != nil {
 			return err
 		}
 		remaining -= step
@@ -207,10 +512,28 @@ func (s *Session) typeText(target string, text string, delay time.Duration, time
 		return err
 	}
 	if target != "" {
-		if _, err := s.click(target, input.Left, 1, timeout); err != nil {
+		if _, err := s.click(clickRequest{Target: target, Timeout: timeout}); err != nil {
 			return err
 		}
 	}
+	s.mu.Lock()
+	instant := s.instant
+	s.mu.Unlock()
+	for _, r := range text {
+		ch := string(r)
+		if err := s.driver.key(ch, s.heldModifiers()); err != nil {
+			return err
+		}
+		if !instant {
+			_, _ = s.overlay("typed", ch)
+			time.Sleep(delay)
+		}
+	}
+	s.afterAction()
+	return nil
+}
+
+func (s *Session) insert(text string, delay time.Duration) error {
 	s.mu.Lock()
 	instant := s.instant
 	s.mu.Unlock()
@@ -254,6 +577,10 @@ var namedKeys = map[string]string{
 	"end":        kb.End,
 	"pageup":     kb.PageUp,
 	"pagedown":   kb.PageDown,
+	"shift":      modifierRunes[input.ModifierShift],
+	"control":    modifierRunes[input.ModifierCtrl],
+	"alt":        modifierRunes[input.ModifierAlt],
+	"meta":       modifierRunes[input.ModifierMeta],
 	"f1":         kb.F1,
 	"f2":         kb.F2,
 	"f3":         kb.F3,
@@ -269,14 +596,15 @@ var namedKeys = map[string]string{
 }
 
 var modifierKeys = map[string]input.Modifier{
-	"meta":    input.ModifierMeta,
-	"cmd":     input.ModifierMeta,
-	"command": input.ModifierMeta,
-	"ctrl":    input.ModifierCtrl,
-	"control": input.ModifierCtrl,
-	"alt":     input.ModifierAlt,
-	"option":  input.ModifierAlt,
-	"shift":   input.ModifierShift,
+	"controlormeta": controlOrMeta(),
+	"meta":          input.ModifierMeta,
+	"cmd":           input.ModifierMeta,
+	"command":       input.ModifierMeta,
+	"ctrl":          input.ModifierCtrl,
+	"control":       input.ModifierCtrl,
+	"alt":           input.ModifierAlt,
+	"option":        input.ModifierAlt,
+	"shift":         input.ModifierShift,
 }
 
 var modifierLabels = map[input.Modifier]string{
@@ -288,6 +616,9 @@ var modifierLabels = map[input.Modifier]string{
 
 func parseKeys(text string) (string, []input.Modifier, string, error) {
 	parts := splitKeys(text)
+	if strings.HasSuffix(strings.TrimSpace(text), "+") {
+		return "", nil, "", cli.Rejected("a chord ends with a key, got "+text, "")
+	}
 	if len(parts) == 0 {
 		return "", nil, "", cli.Rejected("name a key such as Enter, Tab or Meta+K", "")
 	}
@@ -335,51 +666,123 @@ func (s *Session) press(text string) (string, error) {
 	return label, nil
 }
 
-func (s *Session) selectOption(target string, value string, timeout string) error {
-	if err := s.guardInput("select"); err != nil {
-		return err
-	}
-	found, err := s.click(target, input.Left, 1, timeout)
-	if err != nil {
-		return err
-	}
-	if _, err := s.press("Escape"); err != nil {
-		return err
-	}
-	var outcome string
-	err = s.pageEval(selectScript(found.CX, found.CY, value), &outcome)
-	if err != nil {
-		return err
-	}
-	if outcome != "" {
-		return cli.Refused(outcome, "")
-	}
-	_, _ = s.overlay("caption", value, 900)
-	s.afterAction()
-	return nil
+type selectOption struct {
+	ValueOrLabel *string `json:"valueOrLabel,omitempty"`
+	Value        *string `json:"value,omitempty"`
+	Label        *string `json:"label,omitempty"`
+	Index        *int    `json:"index,omitempty"`
 }
 
-func selectScript(x float64, y float64, value string) string {
-	raw := strconv.Quote(value)
-	return `(() => {
-	let el = document.elementFromPoint(` + ftoa(x) + `, ` + ftoa(y) + `);
-	while (el && el.tagName !== 'SELECT') el = el.parentElement;
-	if (!el) return 'no select element under the target';
-	const wanted = ` + raw + `;
-	let option = Array.from(el.options).find(o => o.value === wanted) || Array.from(el.options).find(o => o.text.trim() === wanted);
-	if (!option) return 'no option ' + wanted + ' in the select, the options are ' + Array.from(el.options).map(o => o.value || o.text).join(', ');
-	el.value = option.value;
-	el.dispatchEvent(new Event('input', {bubbles: true}));
-	el.dispatchEvent(new Event('change', {bubbles: true}));
-	return '';
-})()`
+type selectOutcome struct {
+	Values  []string `json:"values"`
+	Error   string   `json:"error"`
+	Options []string `json:"options"`
+}
+
+const selectScript = `function(wanted) {
+	let element = this;
+	if (!element.matches('a, input, textarea, button, select, [role=link], [role=button], [role=checkbox], [role=switch], [role=radio]') && !element.isContentEditable) {
+		const label = element.closest('label');
+		if (label && label.control) element = label.control;
+	}
+	if (element.nodeName.toLowerCase() !== 'select') return {error: 'Element is not a <select> element'};
+	const select = element;
+	const all = [...select.options];
+	const normalize = (text) => text.replace(/[\u200b\u00ad]/g, '').trim().replace(/\s+/g, ' ');
+	const selected = [];
+	let remaining = JSON.parse(wanted);
+	for (let index = 0; index < all.length; index++) {
+		const option = all[index];
+		const label = (text) => text === option.label || normalize(text) === normalize(option.label);
+		const filter = (one) => (one.valueOrLabel === undefined || one.valueOrLabel === option.value || label(one.valueOrLabel)) && (one.value === undefined || one.value === option.value) && (one.label === undefined || label(one.label)) && (one.index === undefined || one.index === index);
+		if (!remaining.some(filter)) continue;
+		if (option.disabled || option.closest('optgroup[disabled]')) return {error: 'option ' + (option.value || option.label) + ' is not enabled'};
+		selected.push(option);
+		if (select.multiple) {
+			remaining = remaining.filter((one) => !filter(one));
+		} else {
+			remaining = [];
+			break;
+		}
+	}
+	if (remaining.length) return {error: 'missing', options: all.map((option) => option.value || option.label)};
+	select.value = undefined;
+	selected.forEach((option) => option.selected = true);
+	select.dispatchEvent(new Event('input', {bubbles: true, composed: true}));
+	select.dispatchEvent(new Event('change', {bubbles: true}));
+	return {values: selected.map((option) => option.value)};
+}`
+
+func (s *Session) selectOption(target string, options []selectOption, timeout string) ([]string, error) {
+	if err := s.guardInput("select"); err != nil {
+		return nil, err
+	}
+	wanted, err := json.Marshal(options)
+	if err != nil {
+		return nil, err
+	}
+	limit, err := patience(timeout)
+	if err != nil {
+		return nil, err
+	}
+	deadline := time.Now().Add(limit)
+	for {
+		found, err := s.actionable(target, needEnabled, timeout)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.moveTo(found.CX, found.CY, input.None); err != nil {
+			return nil, err
+		}
+		object, err := s.elementObject(target, timeout)
+		if err != nil {
+			return nil, err
+		}
+		raw, err := s.callOn(object, selectScript, string(wanted))
+		s.release(object)
+		if err != nil {
+			return nil, err
+		}
+		var outcome selectOutcome
+		if err := json.Unmarshal(raw, &outcome); err != nil {
+			return nil, err
+		}
+		switch {
+		case outcome.Error == "":
+			_, _ = s.overlay("caption", strings.Join(outcome.Values, ", "), 900)
+			s.afterAction()
+			return outcome.Values, nil
+		case outcome.Error != "missing":
+			return nil, cli.Refused(outcome.Error, "")
+		case time.Now().After(deadline):
+			return nil, cli.Refused("no option matches "+string(wanted)+" in the select, the options are "+strings.Join(outcome.Options, ", "), "")
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 }
 
 func ftoa(value float64) string {
 	return strconv.FormatFloat(value, 'f', 2, 64)
 }
 
-func (s *Session) upload(target string, files []string, timeout string) error {
+type filePayload struct {
+	Name     string `json:"name"`
+	MimeType string `json:"mimeType"`
+	Buffer   string `json:"buffer"`
+}
+
+const setFilesScript = `function(payloads) {
+	const files = JSON.parse(payloads).map((file) => new File([Uint8Array.from(atob(file.buffer), (c) => c.charCodeAt(0))], file.name, {type: file.mimeType}));
+	if (!this.multiple && files.length > 1) return 'Non-multiple file input can only accept single file';
+	const transfer = new DataTransfer();
+	for (const file of files) transfer.items.add(file);
+	this.files = transfer.files;
+	this.dispatchEvent(new Event('input', {bubbles: true, composed: true}));
+	this.dispatchEvent(new Event('change', {bubbles: true}));
+	return '';
+}`
+
+func (s *Session) upload(target string, files []string, payloads []filePayload, timeout string) error {
 	if err := s.guardInput("upload"); err != nil {
 		return err
 	}
@@ -396,7 +799,26 @@ func (s *Session) upload(target string, files []string, timeout string) error {
 			return cli.Refused(target+" is not a file input and holds none", "")
 		}
 	}
-	if err := s.driver.setFiles(object, files); err != nil {
+	if len(payloads) > 0 {
+		raw, err := json.Marshal(payloads)
+		if err != nil {
+			return err
+		}
+		var refused string
+		reply, err := s.callOn(object, setFilesScript, string(raw))
+		if err == nil {
+			err = json.Unmarshal(reply, &refused)
+		}
+		if err != nil {
+			return err
+		}
+		if refused != "" {
+			return cli.Refused(refused, "")
+		}
+		for _, payload := range payloads {
+			files = append(files, payload.Name)
+		}
+	} else if err := s.driver.setFiles(object, files); err != nil {
 		return cli.Refused("the files were not set: "+err.Error(), "")
 	}
 	_, _ = s.overlay("caption", strings.Join(files, ", "), 1200)
@@ -461,7 +883,7 @@ func (s *Session) fill(target string, value string, timeout string) error {
 	s.mu.Lock()
 	delay := s.typing
 	s.mu.Unlock()
-	return s.typeText("", value, delay, timeout)
+	return s.insert(value, delay)
 }
 
 func (s *Session) check(target string, on bool, timeout string) (hit, error) {
@@ -473,7 +895,7 @@ func (s *Session) check(target string, on bool, timeout string) (hit, error) {
 		found, err := s.actionable(target, needVisible, timeout)
 		return found, err
 	}
-	found, err := s.click(target, input.Left, 1, timeout)
+	found, err := s.click(clickRequest{Target: target, Timeout: timeout})
 	if err != nil {
 		return hit{}, err
 	}

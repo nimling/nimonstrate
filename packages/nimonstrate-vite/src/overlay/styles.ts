@@ -27,6 +27,8 @@ export const styles = `
 .caption.top { top: 24px; }
 .caption.on { opacity: 1; }
 .marks { position: absolute; inset: 0; }
+.masks { position: fixed; inset: 0; pointer-events: none; }
+.mask { position: absolute; }
 .burst { position: absolute; width: 0; height: 0; }
 .bit { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); will-change: transform, opacity; }
 .bit.confetti { border-radius: 2px; }

@@ -667,10 +667,7 @@ func expectArgs(subject jsValue, calls []jsCall, vars map[string]string) ([]stri
 		if !ok {
 			return nil, cli.Rejected(matcher.name+" with a value this reader cannot follow", "")
 		}
-		kind := map[string]string{"toHaveText": "exact", "toContainText": "text", "toHaveValue": "value", "toHaveClass": "attr"}[matcher.name]
-		if kind == "exact" && strings.HasPrefix(text, "/") {
-			kind = "text"
-		}
+		kind := map[string]string{"toHaveText": "text", "toContainText": "contain-text", "toHaveValue": "value", "toHaveClass": "attr"}[matcher.name]
 		if matcher.name == "toHaveClass" {
 			return append(line, "attr:class="+text), nil
 		}
@@ -1119,13 +1116,6 @@ func locatorSource(target string) (string, bool) {
 	return source, source != "page"
 }
 
-func regexFor(text string) string {
-	if strings.HasPrefix(text, "/") && strings.LastIndex(text, "/") > 0 {
-		return text
-	}
-	return "/" + strings.ReplaceAll(regexp.QuoteMeta(text), "/", `\/`) + "/"
-}
-
 func expectSource(args []string) (string, bool) {
 	not, timeout := false, ""
 	var rest []string
@@ -1167,10 +1157,8 @@ func expectSource(args []string) (string, bool) {
 	negate := map[bool]string{true: ".not", false: ""}[not]
 	if onPage(rest[0]) {
 		switch kind {
-		case "url":
-			return "await expect(page)" + negate + ".toHaveURL" + with(regexFor(arg)), true
-		case "title":
-			return "await expect(page)" + negate + ".toHaveTitle" + with(regexFor(arg)), true
+		case "url", "title":
+			return "await expect(page)" + negate + map[string]string{"url": ".toHaveURL", "title": ".toHaveTitle"}[kind] + with(jsString(arg)), true
 		case "js":
 			return "await expect(await page.evaluate(() => " + arg + "))" + negate + ".toBeTruthy()", options == ""
 		}
@@ -1187,9 +1175,9 @@ func expectSource(args []string) (string, bool) {
 		return prefix + "." + simple[kind] + with(), true
 	case kind == "unchecked":
 		return "await expect(" + locator + ")" + map[bool]string{true: "", false: ".not"}[not] + ".toBeChecked" + with(), true
-	case kind == "text":
+	case kind == "contain-text":
 		return prefix + ".toContainText" + with(jsString(arg)), true
-	case kind == "exact":
+	case kind == "text":
 		return prefix + ".toHaveText" + with(jsString(arg)), true
 	case kind == "value":
 		return prefix + ".toHaveValue" + with(jsString(arg)), true

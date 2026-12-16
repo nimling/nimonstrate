@@ -5,7 +5,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -121,14 +120,6 @@ func TestNodeCallsStayInsideTheProject(t *testing.T) {
 	}
 	if reply := nodeCall(nodeRequest{Op: "chmod", Path: file}); reply.Code != "ENOSYS" || !strings.Contains(reply.Error, "fs chmod is not supported by nimon") {
 		t.Fatalf("an unknown op is %+v", reply)
-	}
-	reply := nodeCall(nodeRequest{Op: "temp", Path: "../e2e.png", Data: "iVBORw0K"})
-	path, _ := reply.Value.(string)
-	if reply.Error != "" || filepath.Base(path) != "e2e.png" || strings.HasPrefix(path, root) {
-		t.Fatalf("a payload is not written outside the project: %+v", reply)
-	}
-	if raw, err := os.ReadFile(path); err != nil || string(raw) != "\x89PNG\r\n" {
-		t.Fatalf("the payload is %q %v", raw, err)
 	}
 	t.Setenv("NIMON_PROBE_ENV", "yes")
 	if env, _ := nodeCall(nodeRequest{Op: "env"}).Value.(map[string]string); env["NIMON_PROBE_ENV"] != "yes" {

@@ -70,16 +70,16 @@ describe('overlay', () => {
     expect(api.resolve(`css=${api.tests()[0].steps[1].css}`)).toMatchObject({ name: 'Apply' })
   })
 
-  it('keeps state through configure, caption, focus, keys and hide', () => {
-    expect(api.configure({ cursorStyle: 'ring', keysPosition: 'top' })).toMatchObject({ cursorStyle: 'ring', keysPosition: 'top', focusDim: 0.6, tagPrefix: 'data-nim' })
+  it('keeps state through configure, caption, spotlight, keys and hide', () => {
+    expect(api.configure({ cursorStyle: 'ring', keysPosition: 'top' })).toMatchObject({ cursorStyle: 'ring', keysPosition: 'top', spotlightDim: 0.6, tagPrefix: 'data-nim' })
     api.cursor(10, 10)
     api.press(10, 10)
     api.release()
     api.key('⌘ K')
     api.typed('a')
     api.caption('Hello', 0)
-    api.focus({ x: 0, y: 0, w: 10, h: 10 })
-    api.focus(null)
+    api.spotlight({ x: 0, y: 0, w: 10, h: 10 })
+    api.spotlight(null)
     expect(api.rects(['button']).length).toBe(2)
     expect(api.hide(true)).toBe(true)
     expect(api.show(true)).toBe(true)

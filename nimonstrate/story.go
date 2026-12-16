@@ -625,7 +625,7 @@ var storyRunCmd = &cobra.Command{
 }
 
 var targetCommands = map[string]int{
-	"click": 0, "move": 0, "select": 0, "upload": 0, "focus": 0, "zoom": 0, "expect": 0, "wait": 0, "drag": 0,
+	"click": 0, "tap": 0, "move": 0, "select": 0, "upload": 0, "spotlight": 0, "focus": 0, "blur": 0, "dispatch": 0, "zoom": 0, "expect": 0, "wait": 0, "drag": 0,
 }
 
 type staleRow struct {

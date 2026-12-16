@@ -5,12 +5,18 @@ import {
   beginAriaCaches,
   box,
   collapse,
+  contentOrigin,
   createTextMatcher,
   elementMatchesText,
   elementText,
   enclosingShadowRootOrDocument,
   endAriaCaches,
+  frameOffset,
+  frameOrigin,
   getAriaChecked,
+  getChecked,
+  getElementAccessibleDescription,
+  getElementAccessibleName,
   getAriaDisabled,
   getAriaExpanded,
   getAriaLevel,
@@ -47,6 +53,7 @@ import { audit } from './audit'
 import { style, styleAt } from './design'
 import { codegen as listen, codegenWanted } from './codegen'
 import { describe, sourceOf, targets } from './source'
+import { generateAriaTree, matchesAriaTemplate, renderAriaTree } from './aria'
 
 export interface Options {
   cursorSize: number
@@ -59,9 +66,9 @@ export interface Options {
   keysShow: boolean
   keysPosition: 'top' | 'bottom'
   captionPosition: 'top' | 'bottom'
-  focusDim: number
-  focusPad: number
-  focusRadius: number
+  spotlightDim: number
+  spotlightPad: number
+  spotlightRadius: number
   tagPrefix: string
 }
 
@@ -106,7 +113,7 @@ export interface State extends Hit {
 
 export interface Probe {
   found: boolean
-  value: string | number | boolean | null
+  value: unknown
 }
 
 export interface A11y {
@@ -127,9 +134,9 @@ const options: Options = {
   keysShow: true,
   keysPosition: 'bottom',
   captionPosition: 'bottom',
-  focusDim: 0.6,
-  focusPad: 12,
-  focusRadius: 8,
+  spotlightDim: 0.6,
+  spotlightPad: 12,
+  spotlightRadius: 8,
   tagPrefix: 'data-nim',
 }
 
@@ -147,12 +154,13 @@ let cursorEl: HTMLDivElement
 let keys: HTMLDivElement
 let captionEl: HTMLDivElement
 let marks: HTMLDivElement
+let masks: HTMLDivElement
 let captionTimer = 0
 let pointX = 0
 let pointY = 0
 let lastSnapshot: Element[] = []
-let focusBox: Box | null = null
-let focusFrame = 0
+let spotlightBox: Box | null = null
+let spotlightFrame = 0
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, parent?: Node): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag)
@@ -199,6 +207,7 @@ function attach(): boolean {
   hole = svg('rect', { class: 'hole', x: '0', y: '0', width: '0', height: '0', rx: '0', ry: '0', fill: '#000' }, mask)
   dim = svg('rect', { class: 'dim', x: '0', y: '0', width: '100%', height: '100%', mask: 'url(#hole)' }, spot)
   marks = el('div', 'marks', root)
+  masks = el('div', 'masks', shadow)
   cursorEl = el('div', 'cursor', root)
   keys = el('div', 'keys', root)
   captionEl = el('div', 'caption', root)
@@ -215,7 +224,7 @@ function render() {
 }
 
 function applyOptions() {
-  root.style.setProperty('--dim', String(options.focusDim))
+  root.style.setProperty('--dim', String(options.spotlightDim))
   keys.className = `keys ${options.keysPosition}${options.keysShow ? '' : ' off'}`
   captionEl.className = `caption ${options.captionPosition}${captionEl.classList.contains('on') ? ' on' : ''}`
   drawCursorShape()
@@ -410,21 +419,21 @@ function setHoleStyle(b: Box, radius: number) {
   hole.style.setProperty('ry', `${radius}px`)
 }
 
-function focus(target: Box | null, opts: Partial<{ pad: number; radius: number; dim: number }> = {}): void {
+function spotlight(target: Box | null, opts: Partial<{ pad: number; radius: number; dim: number }> = {}): void {
   if (!attach()) return
-  cancelAnimationFrame(focusFrame)
-  spot.style.setProperty('--dim', String(opts.dim ?? options.focusDim))
+  cancelAnimationFrame(spotlightFrame)
+  spot.style.setProperty('--dim', String(opts.dim ?? options.spotlightDim))
   if (!target) {
     spot.classList.remove('on')
-    focusBox = null
+    spotlightBox = null
     return
   }
-  const pad = opts.pad ?? options.focusPad
-  const radius = opts.radius ?? options.focusRadius
+  const pad = opts.pad ?? options.spotlightPad
+  const radius = opts.radius ?? options.spotlightRadius
   const to = { x: target.x - pad, y: target.y - pad, w: target.w + pad * 2, h: target.h + pad * 2 }
-  const from = spot.classList.contains('on') ? focusBox : null
+  const from = spot.classList.contains('on') ? spotlightBox : null
   spot.classList.add('on')
-  focusBox = to
+  spotlightBox = to
   if (geometryTransitions()) {
     if (from) {
       setHoleStyle(to, radius)
@@ -445,9 +454,9 @@ function focus(target: Box | null, opts: Partial<{ pad: number; radius: number; 
     const t = Math.min(1, (now - started) / 300)
     const e = 1 - Math.pow(1 - t, 3)
     setHole({ x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e, w: from.w + (to.w - from.w) * e, h: from.h + (to.h - from.h) * e }, radius)
-    if (t < 1) focusFrame = requestAnimationFrame(tick)
+    if (t < 1) spotlightFrame = requestAnimationFrame(tick)
   }
-  focusFrame = requestAnimationFrame(tick)
+  spotlightFrame = requestAnimationFrame(tick)
 }
 
 let dirty = true
@@ -486,11 +495,11 @@ function rebuild() {
   dirty = false
 }
 
-function pointerElements(): Element[] {
+function pointerElements(doc: Document): Element[] {
   const sel = selector()
   const out: Element[] = []
   const margin = Math.max(window.innerWidth, window.innerHeight)
-  for (const r of roots()) {
+  for (const r of roots(doc)) {
     for (const e of r.querySelectorAll('*')) {
       if (e.matches(sel) || e.closest(sel) || !indexable(e)) continue
       if (!inViewport(box(e), margin)) continue
@@ -503,13 +512,14 @@ function pointerElements(): Element[] {
   return out
 }
 
-function clickables(): Element[] {
-  if (dirty) rebuild()
+function clickables(doc: Document = document): Element[] {
+  if (doc === document && dirty) rebuild()
   beginAriaCaches()
   try {
-    const seen = new Set<Element>(indexed)
-    const out = indexed.filter(isElementVisible)
-    for (const e of pointerElements()) if (!seen.has(e) && isElementVisible(e)) out.push(e)
+    const listed = doc === document ? indexed : roots(doc).flatMap((r) => [...r.querySelectorAll(selector())].filter(indexable))
+    const seen = new Set<Element>(listed)
+    const out = listed.filter(isElementVisible)
+    for (const e of pointerElements(doc)) if (!seen.has(e) && isElementVisible(e)) out.push(e)
     return out
   } finally {
     endAriaCaches()
@@ -539,6 +549,10 @@ function unquote(value: string): string {
 
 type Scope = Element[] | null
 
+function docOf(scope: Scope): Document {
+  return scope?.[0]?.ownerDocument ?? document
+}
+
 function uniq(list: Element[]): Element[] {
   return [...new Set(list)]
 }
@@ -564,8 +578,8 @@ function matching(candidates: Element[], read: (e: Element) => string, wanted: s
 
 function byText(wanted: string, scope: Scope): Element[] {
   const matcher = createTextMatcher(wanted)
-  const all = within(queryAll('*'), scope)
-  const listed = within(clickables(), scope)
+  const all = within(queryAll('*', docOf(scope)), scope)
+  const listed = within(clickables(docOf(scope)), scope)
   return uniq(
     matcher.tiers.flatMap((tier) => [
       ...all.filter((e) => isElementVisible(e) && elementMatchesText(e, tier) === 'self'),
@@ -579,12 +593,12 @@ function byText(wanted: string, scope: Scope): Element[] {
 
 function byLabel(wanted: string, scope: Scope): Element[] {
   const matcher = createTextMatcher(wanted)
-  const all = within(queryAll('*'), scope)
+  const all = within(queryAll('*', docOf(scope)), scope)
   return uniq(matcher.tiers.flatMap((tier) => all.filter((e) => getElementLabels(e).some(tier))))
 }
 
 function byAttribute(attr: string, wanted: string, scope: Scope): Element[] {
-  return within(matching(queryAll(`[${attr}]`), (e) => collapse(e.getAttribute(attr)), wanted), scope)
+  return within(matching(queryAll(`[${attr}]`, docOf(scope)), (e) => collapse(e.getAttribute(attr)), wanted), scope)
 }
 
 interface RoleQuery {
@@ -671,9 +685,9 @@ function byRole(spec: string, scope: Scope): Element[] {
   for (const a of m[2].matchAll(/\[\s*([\w-]+)\s*(?:=\s*("[^"]*"|'[^']*'|[^\]]*?))?\s*\]/g)) attrs.set(a[1], a[2] === undefined ? 'true' : unquote(a[2].trim()))
   const query = roleQuery(m[1], attrs)
   const named = (list: Element[]) => byName(list, query.name, query.exact, query.includeHidden)
-  const listed = named(within(clickables().filter((e) => hasRole(e, query)), scope))
+  const listed = named(within(clickables(docOf(scope)).filter((e) => hasRole(e, query)), scope))
   if (query.role === 'generic') return listed
-  return uniq([...listed, ...named(within(queryAll('*').filter((e) => hasRole(e, query)), scope))])
+  return uniq([...listed, ...named(within(queryAll('*', docOf(scope)).filter((e) => hasRole(e, query)), scope))])
 }
 
 function byStep(spec: string): Element[] {
@@ -691,7 +705,8 @@ function byStep(spec: string): Element[] {
 function byXPath(expression: string, scope: Scope): Element[] {
   const out: Element[] = []
   try {
-    const result = document.evaluate(expression, document, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null)
+    const doc = docOf(scope)
+    const result = doc.evaluate(expression, doc, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null)
     for (let i = 0; i < result.snapshotLength; i++) {
       const node = result.snapshotItem(i)
       if (node instanceof Element) out.push(node)
@@ -766,9 +781,9 @@ function search(part: string, scope: Scope): Element[] {
   const value = part.slice(eq + 1).trim()
   switch (kind) {
     case 'nim':
-      return within(queryAll(`[${options.tagPrefix}-name]`).filter((e) => e.getAttribute(`${options.tagPrefix}-name`) === unquote(value)), scope)
+      return within(queryAll(`[${options.tagPrefix}-name]`, docOf(scope)).filter((e) => e.getAttribute(`${options.tagPrefix}-name`) === unquote(value)), scope)
     case 'testid':
-      return within(queryAll('[data-testid]').filter((e) => e.getAttribute('data-testid') === unquote(value)), scope)
+      return within(queryAll('[data-testid]', docOf(scope)).filter((e) => e.getAttribute('data-testid') === unquote(value)), scope)
     case 'step':
       return byStep(value)
     case 'role':
@@ -784,7 +799,7 @@ function search(part: string, scope: Scope): Element[] {
     case 'title':
       return byAttribute('title', unquote(value), scope)
     case 'css':
-      return within(queryAll(value), scope)
+      return within(queryAll(value, docOf(scope)), scope)
     case 'xpath':
       return byXPath(value, scope)
     case 'ref': {
@@ -798,19 +813,66 @@ function search(part: string, scope: Scope): Element[] {
   }
 }
 
-function locate(target: string, scope: Scope = null): Element[] {
+export interface Crossing {
+  owner: string
+  rest: string
+  x: number
+  y: number
+}
+
+const framed = new WeakSet<Window>()
+
+function listenFrame(view: Window | null) {
+  if (!view || framed.has(view)) return
+  framed.add(view)
+  for (const type of interceptedEvents) view.addEventListener(type, intercept, { capture: true, passive: false })
+}
+
+function walk(target: string, scope: Scope): { found: Element[]; crossing: Crossing | null } {
   beginAriaCaches()
   try {
+    const parts = split(target)
     let current = scope
-    for (const part of split(target)) {
-      const narrowed = current ? narrow(part, current) : null
+    let entered = false
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i]
+      if (part === 'enter-frame') {
+        const owner = current?.[0]
+        if (!owner) return { found: [], crossing: null }
+        if (owner.nodeName !== 'IFRAME' && owner.nodeName !== 'FRAME') throw new Error(`${parts.slice(0, i).join(' >> ')} resolved to <${owner.nodeName.toLowerCase()}>, <iframe> was expected`)
+        const inner = (owner as HTMLIFrameElement).contentDocument
+        if (!inner?.documentElement) {
+          const at = contentOrigin(owner)
+          return { found: [], crossing: { owner: parts.slice(0, i).join(' >> '), rest: parts.slice(i + 1).join(' >> '), x: at.x, y: at.y } }
+        }
+        listenFrame(inner.defaultView)
+        current = [inner.documentElement]
+        entered = true
+        continue
+      }
+      const narrowed = current && !entered ? narrow(part, current) : null
       current = narrowed ?? search(part, current)
-      if (!current.length) return []
+      entered = false
+      if (!current.length) return { found: [], crossing: null }
     }
-    return current ?? []
+    return { found: entered ? [] : (current ?? []), crossing: null }
   } finally {
     endAriaCaches()
   }
+}
+
+function locate(target: string, scope: Scope = null): Element[] {
+  return walk(target, scope).found
+}
+
+function crossing(target: string): Crossing | null {
+  attach()
+  return walk(target.trim(), null).crossing
+}
+
+function offset(x: number, y: number): void {
+  frameOffset.x = x
+  frameOffset.y = y
 }
 
 function find(target: string): Element | null {
@@ -880,14 +942,22 @@ function expectHitTarget(x: number, y: number, target: Element): Element | null 
     hitElement = hitElement.assignedSlot ?? parentElementOrShadowHost(hitElement)
   }
   if (hitElement === target) return null
-  return hitParents[0] ?? document.documentElement
+  return hitParents[0] ?? target.ownerDocument.documentElement
 }
 
 function covering(e: Element, x: number, y: number): Element | null {
-  const miss = expectHitTarget(x, y, retarget(e))
-  if (!miss) return null
-  const label = miss.closest('label') as HTMLLabelElement | null
-  return label !== null && (label.control === e || label.contains(e)) ? null : miss
+  let target = retarget(e)
+  for (let first = true; ; first = false) {
+    const at = frameOrigin(target.ownerDocument)
+    const miss = expectHitTarget(x - at.x, y - at.y, target)
+    if (miss) {
+      const label = first ? (miss.closest('label') as HTMLLabelElement | null) : null
+      return label !== null && (label.control === e || label.contains(e)) ? null : miss
+    }
+    const owner = target.ownerDocument !== document ? target.ownerDocument.defaultView?.frameElement : null
+    if (!owner) return null
+    target = owner
+  }
 }
 
 function nextFrame(callback: () => void) {
@@ -939,7 +1009,8 @@ function intercept(event: Event) {
   if (!interception || !event.isTrusted) return
   if (!interception.seen) {
     const point = event as MouseEvent
-    const miss = covering(interception.element, point.clientX, point.clientY)
+    const at = frameOrigin((event.target as Node | null)?.ownerDocument ?? document)
+    const miss = covering(interception.element, point.clientX + at.x, point.clientY + at.y)
     interception.seen = true
     interception.covered = miss ? uniqueSelector(miss) : ''
   }
@@ -965,34 +1036,199 @@ function stopHitTargetInterceptor(): string {
   return covered ? `another element, ${covered}, received the click` : ''
 }
 
-function probe(target: string, what: string, arg: string): Probe {
+function followLabel(e: Element): Element {
+  if (e.matches('a, input, textarea, button, select, [role=link], [role=button], [role=checkbox], [role=switch], [role=radio]') || (e as HTMLElement).isContentEditable) return e
+  return (e.closest('label') as HTMLLabelElement | null)?.control ?? e
+}
+
+function viewportRatio(e: Element): Promise<number> {
+  return new Promise((resolve) => {
+    const observer = new IntersectionObserver((entries) => {
+      resolve(entries[0].intersectionRatio)
+      observer.disconnect()
+    })
+    observer.observe(e)
+  })
+}
+
+function property(e: Element, path: string): unknown {
+  let current: unknown = e
+  const keys = path.split('.')
+  for (const key of keys.slice(0, -1)) {
+    if (typeof current !== 'object' || current === null || !(key in current)) return undefined
+    current = (current as Record<string, unknown>)[key]
+  }
+  const value = (current as Record<string, unknown> | null)?.[keys[keys.length - 1]]
+  try {
+    return value === undefined ? undefined : JSON.parse(JSON.stringify(value))
+  } catch {
+    return String(value)
+  }
+}
+
+function texts(target: string, inner: boolean): string[] {
+  attach()
+  return locate(target.trim()).map((e) => (inner ? (e as HTMLElement).innerText : elementText(e).full))
+}
+
+function classes(target: string): string[] {
+  attach()
+  return locate(target.trim()).map((e) => e.classList.toString())
+}
+
+async function probe(target: string, what: string, arg: string): Promise<Probe> {
   attach()
   const e = find(target)
   if (!e) return { found: false, value: null }
   const input = e as HTMLInputElement
   switch (what) {
     case 'text':
-      return { found: true, value: text(e) }
-    case 'value':
-      return { found: true, value: typeof input.value === 'string' ? input.value : '' }
+      return { found: true, value: arg === 'inner' ? (e as HTMLElement).innerText : elementText(e).full }
+    case 'value': {
+      const field = followLabel(e) as HTMLInputElement
+      if (!['INPUT', 'TEXTAREA', 'SELECT'].includes(field.nodeName)) throw new Error('Not an input element')
+      return { found: true, value: field.value }
+    }
+    case 'values': {
+      const field = followLabel(e) as HTMLSelectElement
+      if (field.nodeName !== 'SELECT' || !field.multiple) throw new Error('Not a select element with a multiple attribute')
+      return { found: true, value: [...field.selectedOptions].map((option) => option.value) }
+    }
+    case 'id':
+      return { found: true, value: e.id }
+    case 'role':
+      return { found: true, value: getAriaRole(e) || '' }
+    case 'accessible-name':
+      return { found: true, value: getElementAccessibleName(e, false) }
+    case 'accessible-description':
+      return { found: true, value: getElementAccessibleDescription(e, false) }
+    case 'js-property':
+      return { found: true, value: property(e, arg) ?? null }
+    case 'empty':
+      if (e.nodeName === 'INPUT' || e.nodeName === 'TEXTAREA') return { found: true, value: !input.value }
+      return { found: true, value: !e.textContent?.trim() }
+    case 'in-viewport':
+      return { found: true, value: await viewportRatio(e) }
+    case 'indeterminate': {
+      const checked = getChecked(followLabel(e), true)
+      if (checked === 'error') throw new Error('Not a checkbox or radio button')
+      return { found: true, value: checked === 'mixed' }
+    }
     case 'attr':
       return { found: true, value: e.getAttribute(arg) }
     case 'class':
       return { found: true, value: e.getAttribute('class') ?? '' }
     case 'css':
       return { found: true, value: getComputedStyle(e).getPropertyValue(arg).trim() }
-    case 'checked':
-      return { found: true, value: typeof input.checked === 'boolean' && (input.type === 'checkbox' || input.type === 'radio') ? input.checked : e.getAttribute('aria-checked') === 'true' }
+    case 'checked': {
+      const checked = getChecked(followLabel(e), false)
+      return { found: true, value: checked === 'error' ? 'error' : checked }
+    }
     case 'visible':
       return { found: true, value: isElementVisible(e) }
     case 'enabled':
       return { found: true, value: enabled(e) }
     case 'editable':
       return { found: true, value: editable(e) }
-    case 'focused':
-      return { found: true, value: document.activeElement === e || e.contains(document.activeElement) }
+    case 'focused': {
+      const active = (e.getRootNode() as Document | ShadowRoot).activeElement
+      return { found: true, value: active === e || e.contains(active) }
+    }
   }
   return { found: true, value: null }
+}
+
+function aria(target: string): string | null {
+  attach()
+  const e = target === '' || target === 'page' ? document.body : find(target)
+  return e ? renderAriaTree(generateAriaTree(e)) : null
+}
+
+function matchAria(target: string, expected: string): { found: boolean; matches: boolean; received: string } {
+  attach()
+  const e = target === '' || target === 'page' ? document.body : find(target)
+  if (!e) return { found: false, matches: false, received: '' }
+  return { found: true, ...matchesAriaTemplate(e, expected) }
+}
+
+function mask(targets: string[], color: string): number {
+  if (!attach()) return 0
+  masks.replaceChildren()
+  let drawn = 0
+  for (const target of targets) {
+    for (const e of locate(target.trim())) {
+      const b = box(e)
+      const one = el('div', 'mask', masks)
+      one.style.cssText = `left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px;background:${color}`
+      drawn++
+    }
+  }
+  return drawn
+}
+
+let screenshotCleanup: (() => void)[] = []
+
+function prepareForScreenshots(disableAnimations: boolean, hideCaret: boolean): void {
+  cleanupScreenshots()
+  const all = roots()
+  if (hideCaret) {
+    const kept = new Map<HTMLElement, { value: string; priority: string }>()
+    for (const r of all) {
+      for (const e of r.querySelectorAll<HTMLElement>('input,textarea,[contenteditable]')) {
+        kept.set(e, { value: e.style.getPropertyValue('caret-color'), priority: e.style.getPropertyPriority('caret-color') })
+        e.style.setProperty('caret-color', 'transparent', 'important')
+      }
+    }
+    screenshotCleanup.push(() => {
+      for (const [e, value] of kept) e.style.setProperty('caret-color', value.value, value.priority)
+    })
+  }
+  if (!disableAnimations) return
+  const resume = new Set<Animation>()
+  const handle = (r: Document | ShadowRoot) => {
+    if (typeof r.getAnimations !== 'function') return
+    for (const animation of r.getAnimations()) {
+      if (!animation.effect || animation.playbackRate === 0 || resume.has(animation)) continue
+      if (Number.isFinite(animation.effect.getComputedTiming().endTime)) {
+        try {
+          animation.finish()
+        } catch {
+          continue
+        }
+      } else {
+        try {
+          animation.cancel()
+          resume.add(animation)
+        } catch {
+          continue
+        }
+      }
+    }
+  }
+  for (const r of all) {
+    const onRoot = () => handle(r)
+    onRoot()
+    r.addEventListener('transitionrun', onRoot)
+    r.addEventListener('animationstart', onRoot)
+    screenshotCleanup.push(() => {
+      r.removeEventListener('transitionrun', onRoot)
+      r.removeEventListener('animationstart', onRoot)
+    })
+  }
+  screenshotCleanup.push(() => {
+    for (const animation of resume) {
+      try {
+        animation.play()
+      } catch {
+        continue
+      }
+    }
+  })
+}
+
+function cleanupScreenshots(): void {
+  for (const cleanup of screenshotCleanup) cleanup()
+  screenshotCleanup = []
 }
 
 function locator(e: Element): string {
@@ -1121,11 +1357,20 @@ const api = {
   key,
   typed,
   caption,
-  focus,
+  spotlight,
   resolve,
   count,
   state,
   probe,
+  texts,
+  classes,
+  crossing,
+  offset,
+  aria,
+  matchAria,
+  mask,
+  prepareForScreenshots,
+  cleanupScreenshots,
   setupHitTargetInterceptor,
   stopHitTargetInterceptor,
   element,

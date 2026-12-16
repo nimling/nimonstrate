@@ -1,4 +1,3 @@
-import { tempFile } from './node'
 import { call, ms, unsupported } from './rpc'
 
 export type Pattern = string | RegExp
@@ -8,6 +7,24 @@ export type FileInput = string | { name: string; mimeType: string; buffer: Uint8
 export interface Timeout {
   timeout?: number
 }
+
+export type Modifier = 'Alt' | 'Control' | 'ControlOrMeta' | 'Meta' | 'Shift'
+
+export interface ActionOptions extends Timeout {
+  modifiers?: Modifier[]
+  position?: { x: number; y: number }
+  force?: boolean
+  trial?: boolean
+  noWaitAfter?: boolean
+}
+
+export interface ClickOptions extends ActionOptions {
+  button?: 'left' | 'right' | 'middle'
+  clickCount?: number
+  delay?: number
+}
+
+export type SelectOption = string | { value?: string; label?: string; index?: number }
 
 export interface RoleOptions {
   name?: Pattern
@@ -44,6 +61,7 @@ export function selector(text: string): string {
   return text
     .split(' >> ')
     .map((part) => {
+      if (part === 'enter-frame' || part === 'internal:control=enter-frame') return 'enter-frame'
       if (part.startsWith('//') || part.startsWith('xpath=')) return `xpath=${part.replace(/^xpath=/, '')}`
       return prefixed.test(part) ? part : `css=${part}`
     })
@@ -72,6 +90,58 @@ function roleSpec(role: string, options: RoleOptions = {}): string {
     } else spec += `[${roleFlags[key] ?? key}=${value}]`
   }
   return spec
+}
+
+export class FrameLocator {
+  constructor(readonly frame: string) {}
+
+  private inside(): Locator {
+    return new Locator(`${this.frame} >> enter-frame`)
+  }
+  locator(query: string | Locator, options?: FilterOptions): Locator {
+    return this.inside().locator(query, options)
+  }
+  getByRole(role: string, options?: RoleOptions): Locator {
+    return this.inside().getByRole(role, options)
+  }
+  getByText(value: Pattern, options?: { exact?: boolean }): Locator {
+    return this.inside().getByText(value, options)
+  }
+  getByLabel(value: Pattern, options?: { exact?: boolean }): Locator {
+    return this.inside().getByLabel(value, options)
+  }
+  getByPlaceholder(value: Pattern): Locator {
+    return this.inside().getByPlaceholder(value)
+  }
+  getByTestId(value: string): Locator {
+    return this.inside().getByTestId(value)
+  }
+  getByAltText(value: Pattern): Locator {
+    return this.inside().getByAltText(value)
+  }
+  getByTitle(value: Pattern): Locator {
+    return this.inside().getByTitle(value)
+  }
+  frameLocator(query: string): FrameLocator {
+    return this.inside().frameLocator(query)
+  }
+  first(): FrameLocator {
+    return new FrameLocator(`${this.frame} >> first`)
+  }
+  last(): FrameLocator {
+    return new FrameLocator(`${this.frame} >> last`)
+  }
+  nth(index: number): FrameLocator {
+    return new FrameLocator(`${this.frame} >> nth=${index}`)
+  }
+  owner(): Locator {
+    return new Locator(this.frame)
+  }
+}
+
+function actionParams(what: string, target: string, options: ClickOptions, keys: string[]): Record<string, unknown> {
+  allow(what, options, ['timeout', 'modifiers', 'position', 'force', 'trial', 'noWaitAfter', ...keys])
+  return { target, modifiers: options.modifiers, position: options.position, force: options.force, trial: options.trial, timeout: ms(options.timeout) }
 }
 
 export class Locator {
@@ -107,6 +177,12 @@ export class Locator {
   getByTitle(value: Pattern): Locator {
     return this.part(text('title', value))
   }
+  frameLocator(query: string): FrameLocator {
+    return this.locator(query).contentFrame()
+  }
+  contentFrame(): FrameLocator {
+    return new FrameLocator(this.target)
+  }
   first(): Locator {
     return this.part('first')
   }
@@ -137,13 +213,20 @@ export class Locator {
     return next
   }
 
-  async click(options: Timeout & { button?: 'left' | 'right' | 'middle'; clickCount?: number } = {}): Promise<void> {
-    allow('click', options, ['timeout', 'button', 'clickCount'])
-    await call('click', { target: this.target, button: options.button, count: options.clickCount, timeout: ms(options.timeout) })
+  async click(options: ClickOptions = {}): Promise<void> {
+    const params = actionParams('click', this.target, options, ['button', 'clickCount', 'delay'])
+    await call('click', { ...params, button: options.button, count: options.clickCount, delay: options.delay === undefined ? undefined : ms(options.delay) })
   }
-  async dblclick(options: Timeout & { button?: 'left' | 'right' | 'middle' } = {}): Promise<void> {
-    allow('dblclick', options, ['timeout', 'button'])
-    await call('click', { target: this.target, button: options.button, count: 2, timeout: ms(options.timeout) })
+  async dblclick(options: Omit<ClickOptions, 'clickCount'> = {}): Promise<void> {
+    const params = actionParams('dblclick', this.target, options, ['button', 'delay'])
+    await call('click', { ...params, button: options.button, count: 2, delay: options.delay === undefined ? undefined : ms(options.delay) })
+  }
+  async tap(options: ActionOptions = {}): Promise<void> {
+    await call('tap', actionParams('tap', this.target, options, []))
+  }
+  async dispatchEvent(type: string, eventInit?: Record<string, unknown>, options: Timeout = {}): Promise<void> {
+    allow('dispatchEvent', options, ['timeout'])
+    await call('dispatch', { target: this.target, type, init: eventInit === undefined ? undefined : JSON.stringify(eventInit), timeout: ms(options.timeout) })
   }
   async hover(options: Timeout = {}): Promise<void> {
     allow('hover', options, ['timeout'])
@@ -179,26 +262,38 @@ export class Locator {
   setChecked(checked: boolean, options: Timeout = {}): Promise<void> {
     return checked ? this.check(options) : this.uncheck(options)
   }
-  async selectOption(value: string | { value?: string; label?: string }, options: Timeout = {}): Promise<void> {
-    allow('selectOption', options, ['timeout'])
-    const wanted = typeof value === 'string' ? value : (value.value ?? value.label)
-    if (typeof value !== 'string' && (Object.keys(value).length !== 1 || wanted === undefined)) unsupported('selectOption with that value')
-    await call('select', { target: this.target, value: wanted, timeout: ms(options.timeout) })
+  async selectOption(values: SelectOption | SelectOption[] | null, options: Timeout & { force?: boolean; noWaitAfter?: boolean } = {}): Promise<string[]> {
+    allow('selectOption', options, ['timeout', 'force', 'noWaitAfter'])
+    const wanted = [values ?? []].flat().map((one) => {
+      if (typeof one === 'string') return { valueOrLabel: one }
+      allow('selectOption value', one, ['value', 'label', 'index'])
+      return one
+    })
+    const reply = await call<{ selected: string[] }>('select', { target: this.target, options: wanted, timeout: ms(options.timeout) })
+    return reply.selected
   }
   async setInputFiles(files: FileInput | FileInput[], options: Timeout = {}): Promise<void> {
     allow('setInputFiles', options, ['timeout'])
-    const paths = [files].flat().map((file) => (typeof file === 'string' ? file : tempFile(file.name, file.buffer)))
-    await call('upload', { target: this.target, files: paths, timeout: ms(options.timeout) })
+    const list = [files].flat()
+    const paths = list.filter((file): file is string => typeof file === 'string')
+    const payloads = list.filter((file) => typeof file !== 'string').map((file) => ({ name: file.name, mimeType: file.mimeType, buffer: btoa(Array.from(file.buffer, (byte) => String.fromCharCode(byte)).join('')) }))
+    await call('upload', { target: this.target, files: paths, payloads, timeout: ms(options.timeout) })
   }
   async dragTo(to: Locator, options: Timeout = {}): Promise<void> {
     allow('dragTo', options, ['timeout'])
     await call('drag', { from: this.target, to: to.target, timeout: ms(options.timeout) })
   }
   async focus(options: Timeout = {}): Promise<void> {
-    await this.evaluate((element: HTMLElement) => element.focus(), undefined, options)
+    allow('focus', options, ['timeout'])
+    await call('focus', { target: this.target, timeout: ms(options.timeout) })
   }
   async blur(options: Timeout = {}): Promise<void> {
-    await this.evaluate((element: HTMLElement) => element.blur(), undefined, options)
+    allow('blur', options, ['timeout'])
+    await call('blur', { target: this.target, timeout: ms(options.timeout) })
+  }
+  async ariaSnapshot(options: Timeout = {}): Promise<string> {
+    allow('ariaSnapshot', options, ['timeout'])
+    return call<string>('aria', { target: this.target })
   }
   async scrollIntoViewIfNeeded(options: Timeout = {}): Promise<void> {
     await this.evaluate((element: HTMLElement) => element.scrollIntoView({ block: 'center' }), undefined, options)

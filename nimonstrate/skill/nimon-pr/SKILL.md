@@ -17,7 +17,7 @@ The flow a pull request goes through. Every step is a `nimon` command; the `nimo
 
 4. Bring the app up. `nimon service up`, `nimon open <first route>`, `nimon record start --name pr-<n>`. When the surface is unclear, `nimon explore page <route>` writes the features of the page as files to read.
 
-5. Exercise the change. The tagged tests for the changed files first, then `story resolve` and `story run --mp4 --gif` for each kept story. Then try what the description claims in a look, act and verify loop, one `run` per intent: `caption`, the actions, `expect`, `focus` and `zoom` on the changed region, the keyboard paths covered.
+5. Exercise the change. The tagged tests for the changed files first, then `story resolve` and `story run --mp4 --gif` for each kept story. Then try what the description claims in a look, act and verify loop, one `run` per intent: `caption`, the actions, `expect`, `spotlight` and `zoom` on the changed region, the keyboard paths covered.
 
 6. Collect evidence. `inspect console|network`, failed expects, screenshots of anything off.
 

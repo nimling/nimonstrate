@@ -52,7 +52,7 @@ Working name `nimon`, repo `nimling/nimonstrate`. This folder is the plan; the w
 
 1. M0 scaffold: repo, root, help, banner, output, `config get|put` with layering, `skill`, `plugin install`, `completion`, `version`, `doctor`, `justfile`. Done.
 2. M1 browser core: Brave launch with its profile, daemon and IPC, `open`, `close`, `status`, `go`, plain CDP `click`, `type`, `press`, `shot`. Done.
-3. M2 overlay: embedded bundle in the isolated world, cursor on trusted events, ripple, keycaps, captions, `focus` dimming, target resolver, `snapshot --marks`. Done.
+3. M2 overlay: embedded bundle in the isolated world, cursor on trusted events, ripple, keycaps, captions, `spotlight` dimming, target resolver, `snapshot --marks`. Done.
 4. M3 recording: screencast to frames and timeline, compositor with camera zoom, redaction and constant fps, ffmpeg mp4 and gif, `record export`. Done.
 5. M4: `service up|down` with readiness, the story file with `story new|list|run|check`, `expect`, the `mcp` server. Done.
 6. M5: Vite plugin, tag grammar, `tests list|run`, manifest, strip and leak check. Done.

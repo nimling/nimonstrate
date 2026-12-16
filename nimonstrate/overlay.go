@@ -12,9 +12,9 @@ var overlaySource string
 
 func overlayOptions() map[string]any {
 	size, _ := strconv.Atoi(Setting("NIMON_CURSOR_SIZE"))
-	dim, _ := strconv.ParseFloat(Setting("NIMON_FOCUS_DIM"), 64)
-	pad, _ := strconv.Atoi(Setting("NIMON_FOCUS_PAD"))
-	radius, _ := strconv.Atoi(Setting("NIMON_FOCUS_RADIUS"))
+	dim, _ := strconv.ParseFloat(Setting("NIMON_SPOTLIGHT_DIM"), 64)
+	pad, _ := strconv.Atoi(Setting("NIMON_SPOTLIGHT_PAD"))
+	radius, _ := strconv.Atoi(Setting("NIMON_SPOTLIGHT_RADIUS"))
 	return map[string]any{
 		"cursorSize":      size,
 		"cursorStyle":     Setting("NIMON_CURSOR_STYLE"),
@@ -26,9 +26,9 @@ func overlayOptions() map[string]any {
 		"keysShow":        SettingBool("NIMON_KEYS_SHOW"),
 		"keysPosition":    Setting("NIMON_KEYS_POSITION"),
 		"captionPosition": Setting("NIMON_CAPTION_POSITION"),
-		"focusDim":        dim,
-		"focusPad":        pad,
-		"focusRadius":     radius,
+		"spotlightDim":    dim,
+		"spotlightPad":    pad,
+		"spotlightRadius": radius,
 		"tagPrefix":       Setting("NIMON_TAG_PREFIX"),
 	}
 }

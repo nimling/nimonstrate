@@ -12,6 +12,7 @@ import (
 	"github.com/chromedp/cdproto/browser"
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/fetch"
+	"github.com/chromedp/cdproto/input"
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/cdproto/runtime"
@@ -63,6 +64,8 @@ type Session struct {
 	frame       cdp.FrameID
 	cursorX     float64
 	cursorY     float64
+	held        input.Modifier
+	button      input.MouseButton
 	console     []logLine
 	requests    []logLine
 	apis        []apiCall
@@ -296,23 +299,44 @@ func (s *Session) remember(list *[]logLine, line logLine) {
 	}
 }
 
-func (s *Session) overlay(method string, args ...any) (json.RawMessage, error) {
-	if err := s.ensureWorld(); err != nil {
-		return nil, err
-	}
+func overlayCall(method string, args ...any) (string, error) {
 	parts := make([]string, 0, len(args))
 	for _, arg := range args {
 		raw, err := json.Marshal(arg)
 		if err != nil {
-			return nil, err
+			return "", err
 		}
 		parts = append(parts, string(raw))
 	}
-	return s.eval("__nimonstrate." + method + "(" + strings.Join(parts, ",") + ")")
+	return "__nimonstrate." + method + "(" + strings.Join(parts, ",") + ")", nil
+}
+
+func (s *Session) overlay(method string, args ...any) (json.RawMessage, error) {
+	if err := s.ensureWorld(); err != nil {
+		return nil, err
+	}
+	expression, err := overlayCall(method, args...)
+	if err != nil {
+		return nil, err
+	}
+	return s.eval(expression)
 }
 
 func (s *Session) overlayInto(result any, method string, args ...any) error {
-	raw, err := s.overlay(method, args...)
+	return s.frameInto(frameScope{}, result, method, args...)
+}
+
+func (s *Session) frameInto(frame frameScope, result any, method string, args ...any) error {
+	var raw json.RawMessage
+	var err error
+	if frame.id == "" {
+		raw, err = s.overlay(method, args...)
+	} else {
+		var expression string
+		if expression, err = overlayCall(method, args...); err == nil {
+			raw, err = s.driver.frameEval(frame.id, "(__nimonstrate.offset("+ftoa(frame.x)+", "+ftoa(frame.y)+"), "+expression+")")
+		}
+	}
 	if err != nil {
 		return err
 	}

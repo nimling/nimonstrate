@@ -74,7 +74,7 @@ func TestParsePlaywright(t *testing.T) {
 		`press Enter`,
 		`expect page 'url:/\/pages$/'`,
 		`expect 'role=row >> has-text=Home >> first' visible`,
-		`expect --timeout 5000ms role=heading[level=2] exact:Pages`,
+		`expect --timeout 5000ms role=heading[level=2] text:Pages`,
 		`expect --not 'text="Error"i' visible`,
 		`expect css=li.row count=3`,
 		`expect page 'js:document.title.length > 0'`,
@@ -191,7 +191,7 @@ func TestHistoryRecordsMasksAndExports(t *testing.T) {
 		t.Fatalf("the nimon.md export is wrong: %v %+v\n%s", err, reply, body)
 	}
 	reply, body, err = exportSteps(steps, "proof", exportPW)
-	if err != nil || len(reply.Unmapped) != 1 || !strings.Contains(body, "await page.locator('nav').getByRole('link', { name: 'Pages' }).click()") || !strings.Contains(body, "await expect(page).toHaveURL(/\\/pages/)") {
+	if err != nil || len(reply.Unmapped) != 1 || !strings.Contains(body, "await page.locator('nav').getByRole('link', { name: 'Pages' }).click()") || !strings.Contains(body, "await expect(page).toHaveURL('/pages')") {
 		t.Fatalf("the playwright export is wrong: %v %+v\n%s", err, reply, body)
 	}
 	path := filepath.Join(t.TempDir(), "proof"+playSuffix)

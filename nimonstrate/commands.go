@@ -2,6 +2,7 @@ package nimonstrate
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -18,10 +19,36 @@ const (
 )
 
 type clickRequest struct {
+	Target    string   `json:"target"`
+	Button    string   `json:"button,omitempty"`
+	Count     int64    `json:"count,omitempty"`
+	Modifiers []string `json:"modifiers,omitempty"`
+	Position  *point   `json:"position,omitempty"`
+	Delay     string   `json:"delay,omitempty"`
+	Force     bool     `json:"force,omitempty"`
+	Trial     bool     `json:"trial,omitempty"`
+	Timeout   string   `json:"timeout,omitempty"`
+}
+
+type focusRequest struct {
 	Target  string `json:"target"`
-	Button  string `json:"button,omitempty"`
-	Count   int64  `json:"count,omitempty"`
 	Timeout string `json:"timeout,omitempty"`
+}
+
+type dispatchRequest struct {
+	Target  string `json:"target"`
+	Type    string `json:"type"`
+	Init    string `json:"init,omitempty"`
+	Timeout string `json:"timeout,omitempty"`
+}
+
+type keyboardRequest struct {
+	Action string `json:"action"`
+	Key    string `json:"key"`
+}
+
+type ariaRequest struct {
+	Target string `json:"target,omitempty"`
 }
 
 type dragRequest struct {
@@ -48,15 +75,16 @@ type pressRequest struct {
 }
 
 type selectRequest struct {
-	Target  string `json:"target"`
-	Value   string `json:"value"`
-	Timeout string `json:"timeout,omitempty"`
+	Target  string         `json:"target"`
+	Options []selectOption `json:"options"`
+	Timeout string         `json:"timeout,omitempty"`
 }
 
 type uploadRequest struct {
-	Target  string   `json:"target"`
-	Files   []string `json:"files"`
-	Timeout string   `json:"timeout,omitempty"`
+	Target   string        `json:"target"`
+	Files    []string      `json:"files,omitempty"`
+	Payloads []filePayload `json:"payloads,omitempty"`
+	Timeout  string        `json:"timeout,omitempty"`
 }
 
 type dialogRequest struct {
@@ -99,16 +127,9 @@ func init() {
 		if err != nil {
 			return nil, err
 		}
-		button, err := mouseButton(request.Button)
-		if err != nil {
-			return nil, err
-		}
-		if request.Count <= 0 {
-			request.Count = 1
-		}
 		s.step("click", request.Target, request.Button)
 		mark := s.markPost()
-		found, err := s.click(request.Target, button, request.Count, request.Timeout)
+		found, err := s.click(request)
 		if err != nil {
 			s.mu.Lock()
 			if n := len(s.postSteps); n > 0 {
@@ -119,6 +140,81 @@ func init() {
 		}
 		found.Post = s.afterPost(mark, strings.TrimSpace(found.Name))
 		return found, nil
+	}
+	ops["tap"] = func(s *Session, payload json.RawMessage) (any, error) {
+		request, err := decode[clickRequest](payload)
+		if err != nil {
+			return nil, err
+		}
+		s.step("tap", request.Target, "")
+		return s.tap(request)
+	}
+	ops["focus"] = func(s *Session, payload json.RawMessage) (any, error) {
+		request, err := decode[focusRequest](payload)
+		if err != nil {
+			return nil, err
+		}
+		s.step("focus", request.Target, "")
+		return map[string]string{"focused": request.Target}, s.focus(request.Target, request.Timeout)
+	}
+	ops["blur"] = func(s *Session, payload json.RawMessage) (any, error) {
+		request, err := decode[focusRequest](payload)
+		if err != nil {
+			return nil, err
+		}
+		s.step("blur", request.Target, "")
+		return map[string]string{"blurred": request.Target}, s.blur(request.Target, request.Timeout)
+	}
+	ops["dispatch"] = func(s *Session, payload json.RawMessage) (any, error) {
+		request, err := decode[dispatchRequest](payload)
+		if err != nil {
+			return nil, err
+		}
+		s.step("dispatch", request.Target, request.Type)
+		return map[string]string{"dispatched": request.Type}, s.dispatch(request.Target, request.Type, request.Init, request.Timeout)
+	}
+	ops["keyboard"] = func(s *Session, payload json.RawMessage) (any, error) {
+		request, err := decode[keyboardRequest](payload)
+		if err != nil {
+			return nil, err
+		}
+		if request.Action != "down" && request.Action != "up" {
+			return nil, cli.Rejected("keyboard is down or up", "")
+		}
+		key, modifiers, label, err := parseKeys(request.Key)
+		if err != nil {
+			return nil, err
+		}
+		if len(modifiers) > 0 {
+			return nil, cli.Rejected("keyboard "+request.Action+" takes one key, such as Shift or a, got "+request.Key, "")
+		}
+		s.step("keyboard", request.Key, request.Action)
+		if request.Action == "down" {
+			_, _ = s.overlay("key", label)
+		}
+		return map[string]string{request.Action: label}, s.keyboard(request.Action, key)
+	}
+	ops["mouse"] = func(s *Session, payload json.RawMessage) (any, error) {
+		request, err := decode[mouseRequest](payload)
+		if err != nil {
+			return nil, err
+		}
+		s.step("mouse", request.Action, request.Button)
+		return request, s.mouseAction(request)
+	}
+	ops["aria"] = func(s *Session, payload json.RawMessage) (any, error) {
+		request, err := decode[ariaRequest](payload)
+		if err != nil {
+			return nil, err
+		}
+		var tree *string
+		if err := s.targetInto(&tree, "aria", orDefault(request.Target, "page")); err != nil {
+			return nil, err
+		}
+		if tree == nil {
+			return nil, &cli.Error{Code: cli.ExitRefused, Message: "nothing on the page matches " + request.Target + s.closest(request.Target)}
+		}
+		return *tree, nil
 	}
 	ops["hover"] = func(s *Session, payload json.RawMessage) (any, error) {
 		request, err := decode[clickRequest](payload)
@@ -213,16 +309,22 @@ func init() {
 		if err != nil {
 			return nil, err
 		}
-		s.step("select", request.Target, request.Value)
-		return map[string]string{"selected": request.Value}, s.selectOption(request.Target, request.Value, request.Timeout)
+		wanted, _ := json.Marshal(request.Options)
+		s.step("select", request.Target, string(wanted))
+		values, err := s.selectOption(request.Target, request.Options, request.Timeout)
+		return map[string][]string{"selected": values}, err
 	}
 	ops["upload"] = func(s *Session, payload json.RawMessage) (any, error) {
 		request, err := decode[uploadRequest](payload)
 		if err != nil {
 			return nil, err
 		}
-		s.step("upload", request.Target, strings.Join(request.Files, ","))
-		return map[string][]string{"uploaded": request.Files}, s.upload(request.Target, request.Files, request.Timeout)
+		names := append([]string{}, request.Files...)
+		for _, payload := range request.Payloads {
+			names = append(names, payload.Name)
+		}
+		s.step("upload", request.Target, strings.Join(names, ","))
+		return map[string][]string{"uploaded": names}, s.upload(request.Target, request.Files, request.Payloads, request.Timeout)
 	}
 	ops["wait"] = func(s *Session, payload json.RawMessage) (any, error) {
 		request, err := decode[waitRequest](payload)
@@ -231,12 +333,12 @@ func init() {
 		}
 		return s.wait(request)
 	}
-	ops["focus"] = func(s *Session, payload json.RawMessage) (any, error) {
-		request, err := decode[focusRequest](payload)
+	ops["spotlight"] = func(s *Session, payload json.RawMessage) (any, error) {
+		request, err := decode[spotlightRequest](payload)
 		if err != nil {
 			return nil, err
 		}
-		return s.focus(request)
+		return s.spotlight(request)
 	}
 	ops["zoom"] = func(s *Session, payload json.RawMessage) (any, error) {
 		request, err := decode[zoomRequest](payload)
@@ -369,34 +471,34 @@ func remote(command string, payload any) func(cmd *cobra.Command, args []string)
 }
 
 var (
-	clickButton   string
-	clickDuration string
-	scrollBy      float64
-	typeDelay     string
-	waitText      string
-	waitURL       string
-	waitIdle      bool
-	waitGone      string
-	focusOff      bool
-	focusDim      float64
-	focusPad      int
-	focusRadius   int
-	focusFor      string
-	zoomScale     float64
-	zoomDuration  string
-	zoomReset     bool
-	captionFor    string
-	burstWhen     string
-	burstEmoji    string
-	lookClean     bool
-	lookFind      string
-	shotClean     bool
-	shotFile      string
-	shotPad       int
-	dialogDismiss bool
-	dialogText    string
-	testsRoute    string
-	testsCheck    bool
+	clickButton     string
+	clickDuration   string
+	scrollBy        float64
+	typeDelay       string
+	waitText        string
+	waitURL         string
+	waitIdle        bool
+	waitGone        string
+	spotlightOff    bool
+	spotlightDim    float64
+	spotlightPad    int
+	spotlightRadius int
+	spotlightFor    string
+	zoomScale       float64
+	zoomDuration    string
+	zoomReset       bool
+	captionFor      string
+	burstWhen       string
+	burstEmoji      string
+	lookClean       bool
+	lookFind        string
+	shotClean       bool
+	shotFile        string
+	shotPad         int
+	dialogDismiss   bool
+	dialogText      string
+	testsRoute      string
+	testsCheck      bool
 )
 
 var (
@@ -440,17 +542,35 @@ var goCmd = &cobra.Command{
 }
 
 var (
-	clickDouble bool
-	clickRight  bool
+	clickDouble    bool
+	clickRight     bool
+	clickModifiers []string
+	clickPosition  string
+	clickCount     int64
+	clickDelay     string
+	clickForce     bool
+	clickTrial     bool
 )
+
+func clickFlags(target string) (clickRequest, error) {
+	position, err := parsePosition(clickPosition)
+	if err != nil {
+		return clickRequest{}, err
+	}
+	return clickRequest{Target: target, Button: clickButton, Count: max(clickCount, 1), Modifiers: clickModifiers, Position: position, Delay: clickDelay, Force: clickForce, Trial: clickTrial, Timeout: Setting("NIMON_TIMEOUT")}, nil
+}
 
 var clickCmd = &cobra.Command{
 	Use:     "click <target>",
-	Short:   "Move the cursor to a target and click it, --double or --right",
+	Short:   "Move the cursor to a target and click it, --double or --right, with Playwright's --modifiers, --position, --count, --delay, --force and --trial",
+	Example: "  nimon click 'role=button[name=\"Save\"]'\n  nimon click 'css=canvas' --position 10,20 --modifiers Shift,ControlOrMeta\n  nimon click 'role=link[name=\"Docs\"]' --trial",
 	GroupID: groupBrowser,
 	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		request := clickRequest{Target: args[0], Button: clickButton, Count: 1, Timeout: Setting("NIMON_TIMEOUT")}
+		request, err := clickFlags(args[0])
+		if err != nil {
+			return err
+		}
 		if clickDouble {
 			request.Count = 2
 		}
@@ -458,6 +578,104 @@ var clickCmd = &cobra.Command{
 			request.Button = "right"
 		}
 		return remote("click", request)(cmd, args)
+	},
+}
+
+var tapCmd = &cobra.Command{
+	Use:     "tap <target>",
+	Short:   "Tap a target with a touch, waiting for it as click does; --position, --modifiers, --force and --trial",
+	GroupID: groupBrowser,
+	Args:    cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		request, err := clickFlags(args[0])
+		if err != nil {
+			return err
+		}
+		return remote("tap", request)(cmd, args)
+	},
+}
+
+var focusCmd = &cobra.Command{
+	Use:     "focus <target>",
+	Short:   "Move keyboard focus to a target",
+	GroupID: groupBrowser,
+	Args:    cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return remote("focus", focusRequest{Target: args[0], Timeout: Setting("NIMON_TIMEOUT")})(cmd, args)
+	},
+}
+
+var blurCmd = &cobra.Command{
+	Use:     "blur <target>",
+	Short:   "Drop keyboard focus from a target",
+	GroupID: groupBrowser,
+	Args:    cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return remote("blur", focusRequest{Target: args[0], Timeout: Setting("NIMON_TIMEOUT")})(cmd, args)
+	},
+}
+
+var dispatchInit string
+
+var dispatchCmd = &cobra.Command{
+	Use:     "dispatch <target> <event> [--init json]",
+	Short:   "Dispatch a DOM event such as click, dragstart or keydown on a target, of the event class Playwright picks for its type",
+	Example: "  nimon dispatch 'role=button[name=\"Save\"]' click\n  nimon dispatch 'css=#area' keydown --init '{\"key\": \"Enter\"}'",
+	GroupID: groupBrowser,
+	Args:    cobra.ExactArgs(2),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return remote("dispatch", dispatchRequest{Target: args[0], Type: args[1], Init: dispatchInit, Timeout: Setting("NIMON_TIMEOUT")})(cmd, args)
+	},
+}
+
+var keyboardCmd = &cobra.Command{
+	Use:     "keyboard <down|up> <key>",
+	Short:   "Hold a key down or let it up, such as Shift, so the clicks and keys between carry it",
+	Example: "  nimon keyboard down Shift\n  nimon click 'text=Last row'\n  nimon keyboard up Shift",
+	GroupID: groupBrowser,
+	Args:    cobra.ExactArgs(2),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return remote("keyboard", keyboardRequest{Action: args[0], Key: args[1]})(cmd, args)
+	},
+}
+
+var (
+	mouseButtonFlag string
+	mouseClickCount int64
+	mouseSteps      int
+)
+
+var mouseCmd = &cobra.Command{
+	Use:     "mouse <down|up|move|wheel> [x y | dx dy]",
+	Short:   "Press or release a mouse button where the cursor is, move it to x,y in --steps, or wheel by dx,dy",
+	Example: "  nimon mouse move 100 200\n  nimon mouse down\n  nimon mouse move 300 200 --steps 10\n  nimon mouse up\n  nimon mouse wheel 0 400",
+	GroupID: groupBrowser,
+	Args:    cobra.RangeArgs(1, 3),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		request := mouseRequest{Action: args[0], Button: mouseButtonFlag, Count: mouseClickCount, Steps: mouseSteps}
+		switch args[0] {
+		case "move", "wheel":
+			if len(args) != 3 {
+				return cli.Rejected("mouse "+args[0]+" takes two numbers", "")
+			}
+			first, errFirst := strconv.ParseFloat(args[1], 64)
+			second, errSecond := strconv.ParseFloat(args[2], 64)
+			if errFirst != nil || errSecond != nil {
+				return cli.Rejected("mouse "+args[0]+" takes two numbers, got "+args[1]+" "+args[2], "")
+			}
+			if args[0] == "move" {
+				request.X, request.Y = first, second
+			} else {
+				request.DX, request.DY = first, second
+			}
+		case "down", "up":
+			if len(args) != 1 {
+				return cli.Rejected("mouse "+args[0]+" presses where the cursor is; move it first", "")
+			}
+		default:
+			return cli.Rejected("mouse is down, up, move or wheel", "")
+		}
+		return remote("mouse", request)(cmd, args)
 	},
 }
 
@@ -500,7 +718,7 @@ var scrollCmd = &cobra.Command{
 
 var typeCmd = &cobra.Command{
 	Use:     "type [target] <text>",
-	Short:   "Click a target and type the text one key at a time, or type into whatever has focus",
+	Short:   "Click a target and type the text as real key events, one key per character as Playwright's pressSequentially, or type into whatever has focus",
 	GroupID: groupBrowser,
 	Args:    cobra.RangeArgs(1, 2),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -522,13 +740,32 @@ var pressCmd = &cobra.Command{
 	},
 }
 
+var (
+	selectLabels  []string
+	selectIndexes []int
+)
+
 var selectCmd = &cobra.Command{
-	Use:     "select <target> <value>",
-	Short:   "Choose an option of a native select by value or by text",
+	Use:     "select <target> [value]... [--label <label>]... [--index <n>]...",
+	Short:   "Choose options of a native select, each value matched by value or label, --label by label and --index by position; several for a multiple select",
+	Example: "  nimon select 'label=Size' M\n  nimon select 'label=Toppings' cheese ham\n  nimon select 'label=Country' --label Norway",
 	GroupID: groupBrowser,
-	Args:    cobra.ExactArgs(2),
+	Args:    cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return remote("select", selectRequest{Target: args[0], Value: args[1], Timeout: Setting("NIMON_TIMEOUT")})(cmd, args)
+		var options []selectOption
+		for _, value := range args[1:] {
+			options = append(options, selectOption{ValueOrLabel: &value})
+		}
+		for _, label := range selectLabels {
+			options = append(options, selectOption{Label: &label})
+		}
+		for _, index := range selectIndexes {
+			options = append(options, selectOption{Index: &index})
+		}
+		if len(options) == 0 {
+			return cli.Rejected("name a value, a --label or an --index", "")
+		}
+		return remote("select", selectRequest{Target: args[0], Options: options, Timeout: Setting("NIMON_TIMEOUT")})(cmd, args)
 	},
 }
 
@@ -564,7 +801,17 @@ var waitCmd = &cobra.Command{
 	},
 }
 
-var expectNot bool
+var (
+	expectNot           bool
+	expectIgnoreCase    bool
+	expectUseInnerText  bool
+	expectMessage       string
+	expectMask          []string
+	expectThreshold     float64
+	expectMaxDiffPixels int
+	expectMaxDiffRatio  float64
+	expectAnimations    string
+)
 
 var expectCmd = &cobra.Command{
 	Use:         "expect <target|page> [assertion]",
@@ -572,18 +819,27 @@ var expectCmd = &cobra.Command{
 	Short:       "Assert on a target or the page, retried until it holds or --timeout passes, non zero when it does not",
 	Long: `Assert on a target or on the page, retried until it holds or --timeout passes. With no assertion, visible.
 
-  visible | hidden | enabled | disabled | editable | checked | unchecked | focused
-  text:<str>      the text contains it          exact:<str>   the text is it, whitespace collapsed
-  value:<str>     the value of a field          attr:<name>[=<value>]   class:<name>   css:<property>=<value>
+  visible | hidden | enabled | disabled | editable | checked | checked:indeterminate | unchecked | focused | empty
+  in-viewport[:ratio]   some of the target, or at least the ratio of it, is in the viewport
+  text:<str>      the text is it, whitespace collapsed       contain-text:<str>   the text contains it
+                  either takes a json array, ["a","b"], matched in order against every element the target matches
+  value:<str>     the value of a field          values:<json array>   the selected values of a multiple select
+  id:<str>   role:<role>   accessible-name:<str>   accessible-description:<str>
+  js-property:<name>=<json>   a property of the element, deep equal to the json
+  attr:<name>[=<value>]   class:<name>   contain-class:<names>   css:<property>=<value>
   count<op><n>    how many elements match, count>=3, count=0
-  url:<str>       the page url contains it      title:<str>   the page title contains it
+  url:<str>       the page url is it, a route resolved against the base url, * and ** as globs
+  title:<str>     the page title is it, whitespace collapsed
+  aria:<yaml>     the aria snapshot of the target or the page holds the template, aria:@file.yml reads it from a file
   js:<expr>       a page expression is truthy, such as js:"document.documentElement.scrollWidth <= innerWidth"
   screenshot:<name>   the target or the page looks like <store>/snapshots/<name>.png, written on the first run
-  console:<str>   a console line or page error the page printed since the console was last cleared matches it, page only
+  console:<str>   a console line or page error the page printed since the console was last cleared contains it, page only
 
-A string in /slashes/ is a regular expression, /i ignores case. --not inverts any assertion.
+A string in /slashes/ is a regular expression, /i ignores case. --not inverts any assertion, --ignore-case
+ignores case in a text, --use-inner-text reads innerText, --message heads the failure. A screenshot takes
+--mask <target> (repeatable), --threshold, --max-diff-pixels, --max-diff-ratio and --animations disabled.
 A test run clears the console at the start of every test, so console:<str> reads only the lines of that test; outside a test, inspect clear empties it.`,
-	Example: "  nimon expect 'role=heading[level=1]' text:Pages\n  nimon expect page title:Checkout\n  nimon expect 'css=li.row' count>=3\n  nimon expect --not 'text=Error' visible\n  nimon expect page 'console:/\\[Vue warn\\]|\\[intlify\\]/' --not",
+	Example: "  nimon expect 'role=heading[level=1]' text:Pages\n  nimon expect page title:Checkout\n  nimon expect 'css=nav' aria:'- link \"Docs\"'\n  nimon expect 'css=li.row' count>=3\n  nimon expect --not 'text=Error' visible\n  nimon expect page 'console:/\\[Vue warn\\]|\\[intlify\\]/' --not",
 	GroupID: groupBrowser,
 	Args:    cobra.RangeArgs(1, 2),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -599,7 +855,28 @@ A test run clears the console at the start of every test, so console:<str> reads
 			}
 			arg = path
 		}
-		request := expectRequest{Target: args[0], Kind: kind, Arg: arg, Not: expectNot, Timeout: Setting("NIMON_TIMEOUT"), Update: SettingBool("NIMON_UPDATE_SNAPSHOTS")}
+		if kind == "aria" && strings.HasPrefix(arg, "@") {
+			path := strings.TrimPrefix(arg, "@")
+			if !filepath.IsAbs(path) {
+				path = filepath.Join(workDir(), path)
+			}
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				return cli.Refused("could not read the aria snapshot "+path, "")
+			}
+			arg = string(raw)
+		}
+		request := expectRequest{Target: args[0], Kind: kind, Arg: arg, Not: expectNot, Timeout: Setting("NIMON_TIMEOUT"), Update: SettingBool("NIMON_UPDATE_SNAPSHOTS"),
+			IgnoreCase: expectIgnoreCase, UseInnerText: expectUseInnerText, Message: expectMessage, Mask: expectMask, Animations: expectAnimations}
+		if cmd.Flags().Changed("threshold") {
+			request.Threshold = &expectThreshold
+		}
+		if cmd.Flags().Changed("max-diff-pixels") {
+			request.MaxDiffPixels = &expectMaxDiffPixels
+		}
+		if cmd.Flags().Changed("max-diff-ratio") {
+			request.MaxDiffRatio = &expectMaxDiffRatio
+		}
 		return remote("expect", request)(cmd, args)
 	},
 }
@@ -666,14 +943,14 @@ var uncheckCmd = &cobra.Command{
 	},
 }
 
-var focusCmd = &cobra.Command{
-	Use:     "focus <target|off>",
-	Short:   "Dim everything but a target, or focus off",
+var spotlightCmd = &cobra.Command{
+	Use:     "spotlight <target|off>",
+	Short:   "Dim everything but a target, or spotlight off",
 	GroupID: groupBrowser,
 	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		request := focusRequest{Target: args[0], Off: focusOff || args[0] == "off", Dim: focusDim, Pad: focusPad, Radius: focusRadius, For: focusFor}
-		return remote("focus", request)(cmd, args)
+		request := spotlightRequest{Target: args[0], Off: spotlightOff || args[0] == "off", Dim: spotlightDim, Pad: spotlightPad, Radius: spotlightRadius, For: spotlightFor}
+		return remote("spotlight", request)(cmd, args)
 	},
 }
 
@@ -742,6 +1019,28 @@ var lookMarksCmd = &cobra.Command{
 	Args:        cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return look(cmd, true)
+	},
+}
+
+var lookAriaCmd = &cobra.Command{
+	Use:         "aria [target]",
+	Short:       "The aria snapshot of the page or of a target, as the YAML Playwright prints and expect aria: matches",
+	Annotations: map[string]string{"mcp": "read"},
+	Args:        cobra.MaximumNArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		request := ariaRequest{}
+		if len(args) == 1 {
+			request.Target = args[0]
+		}
+		var tree string
+		if err := call("aria", request, &tree); err != nil {
+			return err
+		}
+		if machine(cmd.OutOrStdout()) {
+			return printValue(cmd.OutOrStdout(), tree)
+		}
+		cmd.Println(tree)
+		return nil
 	},
 }
 
@@ -911,11 +1210,25 @@ func init() {
 	waitCmd.Flags().StringVar(&waitURL, "url", "", "wait until the url contains this")
 	waitCmd.Flags().BoolVar(&waitIdle, "idle", false, "wait until the network is quiet")
 	waitCmd.Flags().StringVar(&waitGone, "gone", "", "wait until this target is gone")
-	focusCmd.Flags().BoolVar(&focusOff, "off", false, "clear the dimming")
-	focusCmd.Flags().Float64Var(&focusDim, "dim", 0, "dim opacity, NIMON_FOCUS_DIM")
-	focusCmd.Flags().IntVar(&focusPad, "pad", 0, "padding around the target in px, NIMON_FOCUS_PAD")
-	focusCmd.Flags().IntVar(&focusRadius, "radius", 0, "corner radius in px, NIMON_FOCUS_RADIUS")
-	focusCmd.Flags().StringVar(&focusFor, "for", "", "keep the dimming this long, then clear it")
+	spotlightCmd.Flags().BoolVar(&spotlightOff, "off", false, "clear the dimming")
+	spotlightCmd.Flags().Float64Var(&spotlightDim, "dim", 0, "dim opacity, NIMON_SPOTLIGHT_DIM")
+	spotlightCmd.Flags().IntVar(&spotlightPad, "pad", 0, "padding around the target in px, NIMON_SPOTLIGHT_PAD")
+	spotlightCmd.Flags().IntVar(&spotlightRadius, "radius", 0, "corner radius in px, NIMON_SPOTLIGHT_RADIUS")
+	spotlightCmd.Flags().StringVar(&spotlightFor, "for", "", "keep the dimming this long, then clear it")
+	for _, cmd := range []*cobra.Command{clickCmd, tapCmd} {
+		cmd.Flags().StringSliceVar(&clickModifiers, "modifiers", nil, "keys held during the action: Alt, Control, ControlOrMeta, Meta, Shift")
+		cmd.Flags().StringVar(&clickPosition, "position", "", "the point x,y from the top left corner of the element instead of its center")
+		cmd.Flags().BoolVar(&clickForce, "force", false, "skip the actionability checks")
+		cmd.Flags().BoolVar(&clickTrial, "trial", false, "run the actionability checks and stop before the action")
+	}
+	clickCmd.Flags().Int64Var(&clickCount, "count", 1, "how many clicks, clickCount")
+	clickCmd.Flags().StringVar(&clickDelay, "delay", "", "time between mousedown and mouseup, 40ms by default")
+	dispatchCmd.Flags().StringVar(&dispatchInit, "init", "", "the event init as a json object")
+	mouseCmd.Flags().StringVar(&mouseButtonFlag, "button", "left", "left, right or middle, for down and up")
+	mouseCmd.Flags().Int64Var(&mouseClickCount, "click-count", 1, "the click count of down and up")
+	mouseCmd.Flags().IntVar(&mouseSteps, "steps", 1, "how many mousemove events a move sends")
+	selectCmd.Flags().StringArrayVar(&selectLabels, "label", nil, "an option chosen by its label, repeatable")
+	selectCmd.Flags().IntSliceVar(&selectIndexes, "index", nil, "an option chosen by its position from 0, repeatable")
 	zoomCmd.Flags().Float64Var(&zoomScale, "scale", 0, "zoom scale, NIMON_ZOOM_SCALE")
 	zoomCmd.Flags().StringVar(&zoomDuration, "duration", "", "camera move duration, NIMON_ZOOM_DURATION")
 	zoomCmd.Flags().BoolVar(&zoomReset, "reset", false, "move the camera back to the whole page")
@@ -924,7 +1237,7 @@ func init() {
 	overlayCmd.Flags().StringVar(&burstEmoji, "emoji", "", "the emoji an emoji burst picks from, NIMON_BURST_EMOJI")
 	lookMarksCmd.Flags().BoolVar(&lookClean, "clean", false, "hide the overlay in the screenshot")
 	lookCmd.PersistentFlags().StringVar(&lookFind, "find", "", "only the elements whose role, name or link holds every word of this, so finding one control costs a line, not the page")
-	lookCmd.AddCommand(lookMarksCmd)
+	lookCmd.AddCommand(lookMarksCmd, lookAriaCmd)
 	clickCmd.Flags().StringVar(&clickButton, "button", "left", "left, right or middle")
 	clickCmd.Flags().BoolVar(&clickDouble, "double", false, "double click")
 	clickCmd.Flags().BoolVar(&clickRight, "right", false, "right click")
@@ -935,6 +1248,14 @@ func init() {
 	shotCmd.Flags().StringVar(&shotFile, "file", "", "write the png to this path instead of <store>/<host>/shots")
 	shotCmd.Flags().IntVar(&shotPad, "pad", 0, "pixels of padding around the target element")
 	expectCmd.Flags().BoolVar(&expectNot, "not", false, "pass when the assertion does not hold")
+	expectCmd.Flags().BoolVar(&expectIgnoreCase, "ignore-case", false, "ignore case in the text a text, contain-text, value, attr, accessible-name, url or title assertion compares")
+	expectCmd.Flags().BoolVar(&expectUseInnerText, "use-inner-text", false, "text and contain-text read innerText instead of textContent")
+	expectCmd.Flags().StringVar(&expectMessage, "message", "", "a line that heads the failure")
+	expectCmd.Flags().StringArrayVar(&expectMask, "mask", nil, "a target painted over in #FF00FF before a screenshot is compared, repeatable")
+	expectCmd.Flags().Float64Var(&expectThreshold, "threshold", 0.2, "how far a pixel's colour may differ before it counts, 0 to 1")
+	expectCmd.Flags().IntVar(&expectMaxDiffPixels, "max-diff-pixels", 0, "how many pixels may differ")
+	expectCmd.Flags().Float64Var(&expectMaxDiffRatio, "max-diff-ratio", 0, "the share of pixels that may differ, 0 to 1")
+	expectCmd.Flags().StringVar(&expectAnimations, "animations", "", "disabled finishes finite css animations and transitions and cancels infinite ones before a screenshot")
 	dialogCmd.Flags().BoolVar(&dialogDismiss, "dismiss", false, "cancel the dialog instead of accepting it")
 	dialogCmd.Flags().StringVar(&dialogText, "text", "", "the text to answer a prompt with")
 	testsListCmd.Flags().BoolVar(&testsTags, "tags", false, "list the data-nim tests tagged on the open page")
@@ -953,8 +1274,8 @@ func init() {
 	testsRunCmd.Flags().IntVar(&runFlags.Port, "port", 0, "run in the browser already listening on this remote port on loopback, as attach --port takes it: each worker in a private context of its own, closed when the run ends, and the browser never launched, quit or restarted")
 	testsCmd.AddCommand(testsListCmd, testsRunCmd)
 
-	for _, cmd := range []*cobra.Command{openCmd, closeCmd, statusCmd, goCmd, clickCmd, moveCmd, dragCmd, scrollCmd, typeCmd, fillCmd, checkCmd, uncheckCmd, pressCmd, selectCmd, uploadCmd, waitCmd, expectCmd,
-		focusCmd, zoomCmd, captionCmd, overlayCmd, lookCmd, shotCmd, inspectCmd, dialogCmd, runCmd} {
+	for _, cmd := range []*cobra.Command{openCmd, closeCmd, statusCmd, goCmd, clickCmd, tapCmd, moveCmd, dragCmd, scrollCmd, typeCmd, fillCmd, checkCmd, uncheckCmd, pressCmd, keyboardCmd, mouseCmd, selectCmd, uploadCmd, focusCmd, blurCmd, dispatchCmd, waitCmd, expectCmd,
+		spotlightCmd, zoomCmd, captionCmd, overlayCmd, lookCmd, shotCmd, inspectCmd, dialogCmd, runCmd} {
 		cmd.GroupID = groupBrowser
 		rootCmd.AddCommand(cmd)
 	}

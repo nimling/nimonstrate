@@ -214,12 +214,12 @@ describe('shadow dom', () => {
 })
 
 describe('visibility', () => {
-  it('counts an element with visibility hidden as not visible', () => {
+  it('counts an element with visibility hidden as not visible', async () => {
     page('<button id="seen">Seen</button><button id="ghost" style="visibility:hidden">Ghost</button><button id="collapsed" hidden>Collapsed</button><p style="visibility:hidden"><span id="child">Child</span></p>')
-    expect(api.probe('css=#seen', 'visible', '')).toEqual({ found: true, value: true })
-    expect(api.probe('css=#ghost', 'visible', '')).toEqual({ found: true, value: false })
-    expect(api.probe('css=#collapsed', 'visible', '')).toEqual({ found: true, value: false })
-    expect(api.probe('css=#child', 'visible', '')).toEqual({ found: true, value: false })
+    expect(await api.probe('css=#seen', 'visible', '')).toEqual({ found: true, value: true })
+    expect(await api.probe('css=#ghost', 'visible', '')).toEqual({ found: true, value: false })
+    expect(await api.probe('css=#collapsed', 'visible', '')).toEqual({ found: true, value: false })
+    expect(await api.probe('css=#child', 'visible', '')).toEqual({ found: true, value: false })
     expect(api.count('css=button >> visible=false')).toBe(2)
     expect(api.count('css=button >> visible')).toBe(1)
     expect(api.count('text=Ghost')).toBe(0)
@@ -228,7 +228,7 @@ describe('visibility', () => {
 })
 
 describe('editable', () => {
-  it('honours readonly and aria-readonly', () => {
+  it('honours readonly and aria-readonly', async () => {
     page(`
       <input id="e1">
       <input id="e2" readonly>
@@ -238,8 +238,8 @@ describe('editable', () => {
       <select id="e6"></select>
       <input id="e7" disabled>
       <textarea id="e8" readonly></textarea>`)
-    const editable = (n: number) => api.probe(`css=#e${n}`, 'editable', '').value
-    expect([1, 2, 3, 4, 5, 6, 7, 8].map(editable)).toEqual([true, false, false, true, false, true, false, false])
+    const editable = async (n: number) => (await api.probe(`css=#e${n}`, 'editable', '')).value
+    expect(await Promise.all([1, 2, 3, 4, 5, 6, 7, 8].map(editable))).toEqual([true, false, false, true, false, true, false, false])
   })
 })
 

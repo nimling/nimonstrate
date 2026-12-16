@@ -183,6 +183,3 @@ export const Buffer = Object.assign(NodeBuffer, {
   },
 })
 
-export function tempFile(name: string, bytes: Uint8Array): string {
-  return node('temp', name, { data: new NodeBuffer(bytes).toString('base64') }) as string
-}

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { Buffer, basename, process, dirname, existsSync, extname, fileURLToPath, installNode, join, normalize, pathToFileURL, readFileSync, relative, resolve, tempFile, writeFileSync } from '../src/client/node'
+import { Buffer, basename, process, dirname, existsSync, extname, fileURLToPath, installNode, join, normalize, pathToFileURL, readFileSync, relative, resolve, writeFileSync } from '../src/client/node'
 import { config, use } from '../src/client/rpc'
 
 const sent: { op: string; path?: string; data?: string; recursive?: boolean; url: string }[] = []
@@ -80,16 +80,13 @@ describe('fs', () => {
 })
 
 describe('Buffer', () => {
-  it('decodes base64 and utf8 and writes a payload to a temp file', () => {
+  it('decodes base64 and utf8', () => {
     const png = Buffer.from('iVBORw0K', 'base64')
     expect(Array.from(png.slice(0, 4))).toEqual([0x89, 0x50, 0x4e, 0x47])
     expect(png.toString('base64')).toBe('iVBORw0K')
     expect(Buffer.from('hé').toString()).toBe('hé')
     expect(Buffer.isBuffer(png)).toBe(true)
     expect(() => Buffer.from('x', 'latin1')).toThrow('Buffer.from with the latin1 encoding is not supported by nimon')
-    answer = () => ({ value: '/tmp/nimon-upload-1/e2e.png' })
-    expect(tempFile('e2e.png', png)).toBe('/tmp/nimon-upload-1/e2e.png')
-    expect(sent.at(-1)).toMatchObject({ op: 'temp', path: 'e2e.png', data: 'iVBORw0K' })
   })
 })
 

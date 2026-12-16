@@ -19,23 +19,29 @@ nimon
   go --back | --forward | --reload                               move through the tab's history and settle
   tabs [--use <n|id|url>] [--close <n|id|url>]                   the session's tabs and the ones they opened; drive or close one
   emulate [--color-scheme --motion --forced-colors | --clear]    emulate prefers-color-scheme, prefers-reduced-motion, forced-colors
-  click <target> [--double --right --button left|right|middle]   every action waits for its target to be attached, visible, still, enabled and hit, up to --timeout; a target that matches nothing lists the closest controls on the page by role and name
+  click <target> [--double --right --button left|right|middle --count --delay --modifiers --position x,y --force --trial]   every action waits for its target to be attached, visible, still, enabled and hit, up to --timeout; a target that matches nothing lists the closest controls on the page by role and name; --modifiers holds Alt, Control, ControlOrMeta, Meta or Shift, --position is from the element's top left corner, --force skips the waits, --trial stops before the click
+  tap <target> [--position --modifiers --force --trial]          a touch on the target, waited for as click is
+  focus <target>   blur <target>                                  move keyboard focus to a target, or drop it
+  dispatch <target> <event> [--init <json>]                       a DOM event of the class Playwright picks for its type
+  keyboard down|up <key>                                          hold a key, such as Shift, until up; clicks and keys between carry it
+  mouse down|up [--button --click-count] | mouse move <x> <y> [--steps] | mouse wheel <dx> <dy>   the mouse where the cursor is
   fill <target> <value>   check <target>   uncheck <target>     clear and fill a field; check or uncheck only when it is not already
   move <target|@x,y>   drag <from> <to>   scroll [target] --by <dy>
-  type [target] <text> [--delay]   press <keys>                  without a target type goes into whatever has focus; keys e.g. "Meta+K", "Enter"
-  select <target> <value>   upload <target> <file>...   dialog [text] [--text --dismiss]
+  type [target] <text> [--delay]   press <keys>                  one real key event per character, as pressSequentially; without a target type goes into whatever has focus; keys e.g. "Meta+K", "Enter"
+  select <target> [value]... [--label <l>]... [--index <n>]...   upload <target> <file>...   dialog [text] [--text --dismiss]   select picks every option named, several on a multiple select
   wait <target|--text|--url|--idle|--gone> [--timeout]
-  expect <target|page> [assertion] [--not --timeout]               retried until it holds: visible, hidden, enabled, disabled, editable, checked, unchecked, focused, text:, exact:, value:, attr:<n>[=<v>], class:, css:<p>=<v>, count<op><n>, url:, title:, js:<expr>, console:<s>, screenshot:<name>; /regex/ for any string; console: is true when a console line or page error since the console was cleared matches, a test run clears it at the start of every test
+  expect <target|page> [assertion] [--not --timeout --ignore-case --use-inner-text --message]   retried until it holds: visible, hidden, enabled, disabled, editable, checked, checked:indeterminate, unchecked, focused, empty, in-viewport[:ratio], text:, contain-text:, value:, values:<json array>, id:, role:, accessible-name:, accessible-description:, js-property:<name>=<json>, attr:<n>[=<v>], class:, contain-class:, css:<p>=<v>, count<op><n>, url:, title:, aria:<yaml|@file>, js:<expr>, console:<s>, screenshot:<name> [--mask --threshold --max-diff-pixels --max-diff-ratio --animations disabled]; /regex/ for any string; text: is the whole text and contain-text: a part, each taking a json array matched in order over every match; url: and title: match in full, a route resolved against the base url; aria: matches the aria snapshot as toMatchAriaSnapshot; console: is true when a console line or page error since the console was cleared contains it, a test run clears it at the start of every test
   eval <expression|function> [--on <target>]                       javascript in the page, or a function called with the element
   storage save <name> | load <name> | clear                       cookies and local storage in ~/.nimon/storage/<name>.json, a signed in state for tests
   network wait <url-pattern> [--method --status --request --body <path>=<value>]   a request since the last action, its status asserted, its request_body and response_body returned whole as json; --body keeps waiting past a response whose body does not hold the value at the dotted path, repeatable
   request get|post|put|patch|delete <url> [--data <json> --header <k:v> --status]   send the request from the session with its cookies and the page origin, keep the cookies the answer sets, follow redirects; prints method, url, status and response_body, --status fails unless it matches
   --as <name>                                                      in a test, on any line that prints json: keep the result for the rest of the test, read it in later lines as ${name.path}, a dotted path into the json; reset per test but for those set in ## Before all, which every test of the file reads; an unbound ${x} fails the step except in eval and js:, where it is left for the page; refused outside a test
   network route <url-pattern> [--status --body --file --content-type --header --method --abort] | unroute [pattern]   mock or fail matching requests
-  focus <target> [--dim --pad --radius --for] | focus off | --off   spotlight dimming
+  spotlight <target> [--dim --pad --radius --for] | spotlight off | --off   spotlight dimming
   zoom <target|x,y,w,h> [--scale --duration] | zoom reset | --reset   a camera move on the recording timeline, applied when the video is composed
   caption <text> [--for]   overlay keys|cursor|all on|off | overlay burst confetti|emoji|off [--when click,keys --emoji]
   look | look marks [--clean --find <words>]                     the clickables as text, marks adds a numbered screenshot, --find keeps the matches, with its map beside it
+  look aria [target]                                              the aria snapshot of the page or a target, the YAML Playwright prints
   shot [target] [--file --pad --clean]                            a png: the page, or clipped to one element when a target is given; a json map beside it holds one target per visible element, so a point on it still resolves
   inspect console|network|a11y|clear
   run <command>... | - [--keep-going]                            several commands in one call, stops at the first failure unless --keep-going
@@ -135,7 +141,7 @@ One resolver in the overlay, picked by the prefix before `=`; a bare target or a
 | snapshot ref | `ref=12` from the last snapshot, recounted the same way when the page has reloaded or rerendered since |
 | raw coordinates | `@640,312` |
 
-A target chains with `>>`: each part searches inside what the part before it matched, through open shadow roots, `css=nav >> role=link[name="Pages"]`. A part may instead filter what came before: `nth=<i>` (from 0, negative from the end), `first`, `last`, `visible`, `has-text=<str>`, `has-not-text=<str>`, `has=<target>`, `has-not=<target>`, so `css=li.row >> has-text=Alerts >> role=button`; `has-text` and `has-not-text` read their value like text. `expect <target> count<op><n>` counts every match of any target.
+A target chains with `>>`: each part searches inside what the part before it matched, through open shadow roots, `css=nav >> role=link[name="Pages"]`. A part may instead filter what came before: `nth=<i>` (from 0, negative from the end), `first`, `last`, `visible`, `has-text=<str>`, `has-not-text=<str>`, `has=<target>`, `has-not=<target>`, so `css=li.row >> has-text=Alerts >> role=button`; `has-text` and `has-not-text` read their value like text. A part `enter-frame` steps into the iframe the part before matched, `css=iframe#pay >> enter-frame >> role=button[name="Pay"]`: a same origin frame through the overlay, a cross origin one through the browser's frame context. `expect <target> count<op><n>` counts every match of any target.
 
 An action waits for its target to be attached, visible, still, enabled and the element a click would hit. Visible is a non empty box without `visibility: hidden`; still is the same box over two animation frames; editable honours `readonly` and `aria-readonly`. A click tests the hit target again at the mouse event, in the page, and when another element would receive it no event reaches the page and the click is tried again until the timeout.
 
@@ -184,9 +190,9 @@ Keys:
 | `NIMON_SETTLE` | `4s` at the human pace, 0 at the fast one; the longest an action waits for the page to go still, `pace --settle`, `still --for` |
 | `NIMON_RECORD_HOLD` | `400ms`; how long a recording holds on each settled result, `pace --hold` |
 | `NIMON_UPDATE_SNAPSHOTS` | `false`; write `expect ... screenshot:` baselines instead of comparing, `tests run --update-snapshots` |
-| `NIMON_FOCUS_DIM` | `0.6` |
-| `NIMON_FOCUS_PAD` | `12` |
-| `NIMON_FOCUS_RADIUS` | `8` |
+| `NIMON_SPOTLIGHT_DIM` | `0.6` |
+| `NIMON_SPOTLIGHT_PAD` | `12` |
+| `NIMON_SPOTLIGHT_RADIUS` | `8` |
 | `NIMON_ZOOM_SCALE` | `1.8` |
 | `NIMON_ZOOM_DURATION` | `600ms` |
 | `NIMON_CAPTION_POSITION` | `bottom`; `top` or `bottom` |

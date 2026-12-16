@@ -5,7 +5,6 @@ import (
 	"os"
 	"time"
 
-	"github.com/chromedp/cdproto/input"
 	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
 )
@@ -46,7 +45,7 @@ func (s *Session) login(request loginRequest) (any, error) {
 		return nil, cli.Refused("could not fill the password field; name it with --pass-field css=...: "+err.Error(), "")
 	}
 	if request.Submit != "" {
-		if _, err := s.click(request.Submit, input.Left, 1, ""); err != nil {
+		if _, err := s.click(clickRequest{Target: request.Submit}); err != nil {
 			return nil, err
 		}
 	} else if _, err := s.press("Enter"); err != nil {

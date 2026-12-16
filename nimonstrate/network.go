@@ -679,7 +679,7 @@ func parsePredicates(wanted []string) ([]bodyPredicate, error) {
 		if !found || path == "" {
 			return nil, cli.Rejected("--body looks like data.id=abc, got "+text, "")
 		}
-		if _, err := matchText("", value, true); err != nil {
+		if _, err := matchText("", value, textMatch{normalize: true}); err != nil {
 			return nil, err
 		}
 		predicates = append(predicates, bodyPredicate{Path: path, Wanted: value})
@@ -699,7 +699,7 @@ func holdsBody(body string, predicates []bodyPredicate) bool {
 		if !ok {
 			return false
 		}
-		if held, err := matchText(probeText(found), predicate.Wanted, true); err != nil || !held {
+		if held, err := matchText(probeText(found), predicate.Wanted, textMatch{normalize: true}); err != nil || !held {
 			return false
 		}
 	}

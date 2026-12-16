@@ -8,12 +8,12 @@ One TypeScript package, `packages/nimonstrate-vite`, published as `@nimling/nimo
 
 ## Global
 
-The IIFE sets `globalThis.__nimonstrate`. Every box is viewport css pixels `{x, y, w, h}`. Every call is synchronous and returns JSON serialisable data, because Go reads the result of `Runtime.evaluate`.
+The IIFE sets `globalThis.__nimonstrate`. Every box is viewport css pixels `{x, y, w, h}` of the top page, an element in a frame shifted by where the frame sits. Every call returns JSON serialisable data, or a promise of it that `Runtime.evaluate` awaits.
 
 ```
 version: string
 configure(options)              cursorSize, cursorStyle (arrow|dot|ring), cursorColor, click (ripple|pulse|none),
-                                burst (none|confetti|emoji), burstWhen (click,keys), burstEmoji, keysShow, keysPosition, captionPosition, focusDim, focusPad, focusRadius, tagPrefix
+                                burst (none|confetti|emoji), burstWhen (click,keys), burstEmoji, keysShow, keysPosition, captionPosition, spotlightDim, spotlightPad, spotlightRadius, tagPrefix
 show(visible: boolean)          the whole overlay; the Vite runtime starts hidden, the cli shows it
 cursor(x, y)                    draw the cursor at the last trusted mouse position
 press(x, y)                     the click illustration at a point
@@ -22,11 +22,18 @@ burst(x, y, count)              count pieces of confetti or emoji from a point; 
 key(label)                      a keycap such as "⌘ K" or "Enter", fades on its own; keysShow false draws none
 typed(char)                     a keycap for one typed character
 caption(text, ms)               narration; ms 0 keeps it until caption("", 0)
-focus(box | null, {pad, radius, dim})   spotlight dimming with a rounded hole; null clears
+spotlight(box | null, {pad, radius, dim})   spotlight dimming with a rounded hole; null clears
 resolve(target) -> hit | null   hit = {box, cx, cy, role, name, tag, href}; scrolls the element into view first
 count(target) -> n              every match of a target, for expect count
 state(target) -> state | null   {visible, enabled, editable, receives, covered}, what an action waits on
-probe(target, what, arg) -> {found, value}   one property read for expect: text, value, attr, class, css, checked, visible, enabled, editable, focused
+probe(target, what, arg) -> {found, value}   one property read for expect, async: text (arg inner for innerText), value, values, id, role, accessible-name, accessible-description, js-property, empty, in-viewport, indeterminate, attr, class, css, checked, visible, enabled, editable, focused
+texts(target, inner) -> string[]   the text of every match, for text: and contain-text: with a list
+crossing(target) -> {owner, rest, x, y} | null   the first cross origin iframe an enter-frame part reaches, for the driver to continue in that frame
+offset(x, y)                    where this frame's viewport sits on the page, added to every box
+aria(target) -> yaml | null     the aria snapshot of a target, or the body for page
+matchAria(target, yaml) -> {found, matches, received}   toMatchAriaSnapshot
+mask(targets, color) -> n       paint every match of each target over, kept while the overlay is hidden; mask([]) clears
+prepareForScreenshots(disableAnimations, hideCaret)   cleanupScreenshots()   Playwright's screenshot preparation and its undo
 element(target) -> Element | null   the element a target resolves to, for eval --on
 locator(el) -> target           the first target that finds the element: test id, tag handle, role and name, label, placeholder, text, else css
 codegen(on) -> boolean          record what a person clicks, fills, checks, selects and presses as command lines

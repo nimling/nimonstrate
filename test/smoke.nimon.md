@@ -20,7 +20,7 @@ The coupon page in `test/smoke.html`, run from the repository root with `nimon t
 
 1. The heading reads Coupon and the tab is Smoke.
    ```
-   expect 'role=heading[level=1]' exact:Coupon
+   expect 'role=heading[level=1]' text:Coupon
    expect page title:Smoke
    ```
 
@@ -39,7 +39,7 @@ The coupon page in `test/smoke.html`, run from the repository root with `nimon t
    ```
    fill label="Coupon" WINTER10
    click role=button[name="Apply"]
-   expect css=#out exact:"Unknown coupon"
+   expect css=#out text:"Unknown coupon"
    ```
 
 ## The size select picks Large

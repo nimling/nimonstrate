@@ -41,6 +41,10 @@ var geckoEvents = []string{
 
 var geckoKeys = map[string]string{
 	"Enter":      "\ue007",
+	"Shift":      "\ue008",
+	"Control":    "\ue009",
+	"Alt":        "\ue00a",
+	"Meta":       "\ue03d",
 	"Tab":        "\ue004",
 	"Escape":     "\ue00c",
 	"Backspace":  "\ue003",
@@ -816,8 +820,19 @@ func (g *gecko) prepare(sized bool) error {
 }
 
 func (g *gecko) run(expression string, sandbox string) (geckoValue, string, error) {
+	return g.runIn("", expression, sandbox)
+}
+
+func (g *gecko) within(frame string) string {
+	if frame == "" {
+		return g.current()
+	}
+	return frame
+}
+
+func (g *gecko) runIn(frame string, expression string, sandbox string) (geckoValue, string, error) {
 	var result geckoResult
-	err := g.b.send("script.evaluate", geckoEvaluate{Expression: expression, Target: geckoTarget{Context: g.current(), Sandbox: sandbox}, AwaitPromise: true, ResultOwnership: "none"}, &result)
+	err := g.b.send("script.evaluate", geckoEvaluate{Expression: expression, Target: geckoTarget{Context: g.within(frame), Sandbox: sandbox}, AwaitPromise: true, ResultOwnership: "none"}, &result)
 	if err != nil {
 		return geckoValue{}, "", err
 	}
@@ -857,12 +872,60 @@ func (g *gecko) evaluate(expression string) (json.RawMessage, string, error) {
 	return raw, "", err
 }
 
-func (g *gecko) element(target string) (handle, bool, error) {
+func (g *gecko) frameEval(frame string, expression string) (json.RawMessage, error) {
+	if frame == "" {
+		return g.eval(expression)
+	}
+	if ready, _, err := g.runIn(frame, "typeof __nimonstrate === 'object'", worldName); err != nil || string(ready.Value) != "true" {
+		if _, exception, err := g.runIn(frame, overlayBootstrap()+"__nimonstrate.show(false);", worldName); err != nil || exception != "" {
+			return nil, &cli.Error{Code: cli.ExitFailure, Message: "could not inject the overlay into the frame " + exception, Cause: err}
+		}
+	}
+	value, exception, err := g.runIn(frame, expression, worldName)
+	if err != nil {
+		return nil, err
+	}
+	if exception != "" {
+		return nil, &cli.Error{Code: cli.ExitFailure, Message: "overlay: " + exception}
+	}
+	return geckoJSON(value)
+}
+
+type geckoWindow struct {
+	Context string `json:"context"`
+}
+
+func (g *gecko) childFrame(frame string, owner string) (string, error) {
+	raw, err := json.Marshal(owner)
+	if err != nil {
+		return "", err
+	}
+	if _, err := g.frameEval(frame, "0"); err != nil {
+		return "", err
+	}
+	value, exception, err := g.runIn(frame, "(() => { const e = __nimonstrate.element("+string(raw)+"); return e && e.contentWindow })()", worldName)
+	if err != nil {
+		return "", err
+	}
+	if exception != "" {
+		return "", &cli.Error{Code: cli.ExitFailure, Message: "overlay: " + exception}
+	}
+	var window geckoWindow
+	if value.Type != "window" || json.Unmarshal(value.Value, &window) != nil || window.Context == "" {
+		return "", cli.Refused(owner+" is not a frame on the page", "")
+	}
+	return window.Context, nil
+}
+
+func (g *gecko) element(frame string, target string) (handle, bool, error) {
 	raw, err := json.Marshal(target)
 	if err != nil {
 		return handle{}, false, err
 	}
-	value, exception, err := g.run("__nimonstrate.element("+string(raw)+")", worldName)
+	if _, err := g.frameEval(frame, "0"); err != nil {
+		return handle{}, false, err
+	}
+	value, exception, err := g.runIn(frame, "__nimonstrate.element("+string(raw)+")", worldName)
 	if err != nil {
 		return handle{}, false, err
 	}
@@ -872,7 +935,7 @@ func (g *gecko) element(target string) (handle, bool, error) {
 	if value.Type != "node" || value.SharedID == "" {
 		return handle{}, false, nil
 	}
-	return handle{shared: value.SharedID}, true, nil
+	return handle{shared: value.SharedID, frame: frame}, true, nil
 }
 
 func (g *gecko) callOn(target handle, function string, args ...any) (json.RawMessage, error) {
@@ -885,7 +948,7 @@ func (g *gecko) callOn(target handle, function string, args ...any) (json.RawMes
 		arguments = append(arguments, local)
 	}
 	var result geckoResult
-	err := g.b.send("script.callFunction", geckoCall{FunctionDeclaration: function, Target: geckoTarget{Context: g.current()}, This: &geckoShared{SharedID: target.shared}, Arguments: arguments, AwaitPromise: true, ResultOwnership: "none"}, &result)
+	err := g.b.send("script.callFunction", geckoCall{FunctionDeclaration: function, Target: geckoTarget{Context: g.within(target.frame)}, This: &geckoShared{SharedID: target.shared}, Arguments: arguments, AwaitPromise: true, ResultOwnership: "none"}, &result)
 	if err != nil {
 		return nil, err
 	}
@@ -905,7 +968,7 @@ func (g *gecko) callOn(target handle, function string, args ...any) (json.RawMes
 func (g *gecko) release(target handle) {}
 
 func (g *gecko) setFiles(target handle, files []string) error {
-	return g.b.send("input.setFiles", geckoFiles{Context: g.current(), Element: geckoShared{SharedID: target.shared}, Files: files}, nil)
+	return g.b.send("input.setFiles", geckoFiles{Context: g.within(target.frame), Element: geckoShared{SharedID: target.shared}, Files: files}, nil)
 }
 
 func (g *gecko) act(source geckoSource) error {
@@ -922,7 +985,7 @@ func geckoButton(button input.MouseButton) int {
 	return 0
 }
 
-func (g *gecko) mouse(kind input.MouseType, x float64, y float64, button input.MouseButton, count int64) error {
+func (g *gecko) mouse(kind input.MouseType, x float64, y float64, button input.MouseButton, count int64, modifiers input.Modifier) error {
 	move := geckoAction{Type: "pointerMove", X: math.Round(x), Y: math.Round(y)}
 	actions := []geckoAction{move}
 	switch kind {
@@ -934,7 +997,7 @@ func (g *gecko) mouse(kind input.MouseType, x float64, y float64, button input.M
 	return g.act(geckoSource{Type: "pointer", ID: "mouse", Parameters: &geckoPointer{PointerType: "mouse"}, Actions: actions})
 }
 
-const geckoWheel = `((x, y, dy) => {
+const geckoWheel = `((x, y, dx, dy) => {
 	const under = document.elementFromPoint(x, y) || document.body;
 	let el = under;
 	while (el && el !== document.documentElement && el !== document.body) {
@@ -943,12 +1006,12 @@ const geckoWheel = `((x, y, dy) => {
 		el = el.parentElement;
 	}
 	const scroller = el && el !== document.documentElement && el !== document.body ? el : document.scrollingElement;
-	if (!under.dispatchEvent(new WheelEvent("wheel", {deltaY: dy, clientX: x, clientY: y, bubbles: true, cancelable: true}))) return;
-	scroller.scrollBy(0, dy);
+	if (!under.dispatchEvent(new WheelEvent("wheel", {deltaX: dx, deltaY: dy, clientX: x, clientY: y, bubbles: true, cancelable: true}))) return;
+	scroller.scrollBy(dx, dy);
 })`
 
-func (g *gecko) wheel(x float64, y float64, dy float64) error {
-	_, exception, err := g.run(geckoWheel+"("+ftoa(x)+", "+ftoa(y)+", "+ftoa(dy)+")", "")
+func (g *gecko) wheel(x float64, y float64, dx float64, dy float64) error {
+	_, exception, err := g.run(geckoWheel+"("+ftoa(x)+", "+ftoa(y)+", "+ftoa(dx)+", "+ftoa(dy)+")", "")
 	if err == nil && exception != "" {
 		return errors.New(exception)
 	}
@@ -973,24 +1036,50 @@ func (g *gecko) insertText(text string) error {
 	return g.act(geckoSource{Type: "key", ID: "keyboard", Actions: actions})
 }
 
-func (g *gecko) key(key string, modifiers []input.Modifier) error {
-	value := key
+func geckoKey(key string) string {
 	if runes := []rune(key); len(runes) == 1 {
 		if named, found := kb.Keys[runes[0]]; found {
 			if code, known := geckoKeys[named.Key]; known {
-				value = code
+				return code
 			}
 		}
 	}
+	return key
+}
+
+func (g *gecko) keyActions(key string, modifiers []input.Modifier, down bool, up bool) error {
+	value := geckoKey(key)
 	var actions []geckoAction
 	for _, modifier := range modifiers {
 		actions = append(actions, geckoAction{Type: "keyDown", Value: geckoModifiers[modifier]})
 	}
-	actions = append(actions, geckoAction{Type: "keyDown", Value: value}, geckoAction{Type: "keyUp", Value: value})
+	if down {
+		actions = append(actions, geckoAction{Type: "keyDown", Value: value})
+	}
+	if up {
+		actions = append(actions, geckoAction{Type: "keyUp", Value: value})
+	}
 	for index := len(modifiers) - 1; index >= 0; index-- {
 		actions = append(actions, geckoAction{Type: "keyUp", Value: geckoModifiers[modifiers[index]]})
 	}
 	return g.act(geckoSource{Type: "key", ID: "keyboard", Actions: actions})
+}
+
+func (g *gecko) key(key string, modifiers []input.Modifier) error {
+	return g.keyActions(key, modifiers, true, true)
+}
+
+func (g *gecko) keyDown(key string, modifiers []input.Modifier) error {
+	return g.keyActions(key, nil, true, false)
+}
+
+func (g *gecko) keyUp(key string, modifiers []input.Modifier) error {
+	return g.keyActions(key, nil, false, true)
+}
+
+func (g *gecko) touch(x float64, y float64) error {
+	actions := []geckoAction{{Type: "pointerMove", X: math.Round(x), Y: math.Round(y)}, {Type: "pointerDown"}, {Type: "pointerUp"}}
+	return g.act(geckoSource{Type: "pointer", ID: "touch", Parameters: &geckoPointer{PointerType: "touch"}, Actions: actions})
 }
 
 func (g *gecko) navigate(url string) error {

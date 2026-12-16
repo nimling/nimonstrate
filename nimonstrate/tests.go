@@ -1,10 +1,9 @@
 package nimonstrate
 
 import (
+	"regexp"
 	"strconv"
 	"strings"
-
-	"github.com/chromedp/cdproto/input"
 )
 
 type tagExpect struct {
@@ -135,14 +134,14 @@ func (s *Session) runStep(id string, step tagStep) error {
 	if err != nil {
 		return err
 	}
-	_, _ = s.overlay("focus", found.Box, map[string]any{})
+	_, _ = s.overlay("spotlight", found.Box, map[string]any{})
 	switch step.Action {
 	case "click":
-		_, err = s.click(target, input.Left, 1, "")
+		_, err = s.click(clickRequest{Target: target})
 	case "check", "uncheck":
 		_, err = s.check(target, step.Action == "check", "")
 	case "dblclick":
-		_, err = s.click(target, input.Left, 2, "")
+		_, err = s.click(clickRequest{Target: target, Count: 2})
 	case "hover", "spot":
 		_, err = s.hover(target, "")
 	case "focus":
@@ -153,12 +152,12 @@ func (s *Session) runStep(id string, step tagStep) error {
 	case "type":
 		err = s.fill(target, step.Arg, "")
 	case "press":
-		_, err = s.click(target, input.Left, 1, "")
+		_, err = s.click(clickRequest{Target: target})
 		if err == nil {
 			_, err = s.press(step.Arg)
 		}
 	case "select":
-		err = s.selectOption(target, step.Arg, "")
+		_, err = s.selectOption(target, []selectOption{{ValueOrLabel: &step.Arg}}, "")
 	case "zoom":
 		if s.recorder != nil {
 			_, err = s.zoom(zoomRequest{Target: target})
@@ -168,21 +167,26 @@ func (s *Session) runStep(id string, step tagStep) error {
 		return err
 	}
 	if step.Expect != nil {
-		kind, arg := step.Expect.Kind, step.Expect.Arg
-		if kind == "count" {
+		kind, arg := step.Expect.Kind, strings.Trim(step.Expect.Arg, "'\"")
+		switch kind {
+		case "count":
 			arg = step.Expect.Op + strconv.Itoa(step.Expect.N)
+		case "text":
+			kind = "contain-text"
+		case "url":
+			arg = "/" + regexp.QuoteMeta(arg) + "/"
 		}
 		expectTarget := target
-		if kind == "url" || (kind == "text" && step.Action != "") {
+		if kind == "url" || (kind == "contain-text" && step.Action != "") {
 			expectTarget = ""
 		}
 		if kind == "count" {
 			expectTarget = "css=" + step.CSS
 		}
-		if _, err := s.expect(expectRequest{Target: expectTarget, Kind: kind, Arg: strings.Trim(arg, "'\"")}); err != nil {
+		if _, err := s.expect(expectRequest{Target: expectTarget, Kind: kind, Arg: arg}); err != nil {
 			return err
 		}
 	}
-	_, _ = s.overlay("focus", nil, map[string]any{})
+	_, _ = s.overlay("spotlight", nil, map[string]any{})
 	return nil
 }

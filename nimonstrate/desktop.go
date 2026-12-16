@@ -1166,10 +1166,10 @@ func desktopExpect(request desktopRequest) (desktopHeld, error) {
 		return desktopHeld{}, failed("not in the tree")
 	}
 	if request.Text != "" {
-		holds, err := matchText(element.Title+"\n"+element.Value, request.Text, false)
+		holds, err := matchText(element.Title+"\n"+element.Value, request.Text, textMatch{substring: true})
 		if request.Exact && err == nil {
-			holds, err = matchText(element.Title, request.Text, true)
-			if value, valueErr := matchText(element.Value, request.Text, true); err == nil && !holds {
+			holds, err = matchText(element.Title, request.Text, textMatch{normalize: true})
+			if value, valueErr := matchText(element.Value, request.Text, textMatch{normalize: true}); err == nil && !holds {
 				holds, err = value, valueErr
 			}
 		}

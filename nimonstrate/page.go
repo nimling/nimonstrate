@@ -246,7 +246,7 @@ func (s *Session) caption(request captionRequest) error {
 	return err
 }
 
-type focusRequest struct {
+type spotlightRequest struct {
 	Target string  `json:"target,omitempty"`
 	Off    bool    `json:"off,omitempty"`
 	Dim    float64 `json:"dim,omitempty"`
@@ -255,11 +255,11 @@ type focusRequest struct {
 	For    string  `json:"for,omitempty"`
 }
 
-func (s *Session) focus(request focusRequest) (any, error) {
+func (s *Session) spotlight(request spotlightRequest) (any, error) {
 	if request.Off {
-		s.step("focus", "off", "")
-		_, err := s.overlay("focus", nil, map[string]any{})
-		return map[string]string{"focus": "off"}, err
+		s.step("spotlight", "off", "")
+		_, err := s.overlay("spotlight", nil, map[string]any{})
+		return map[string]string{"spotlight": "off"}, err
 	}
 	found, err := s.resolve(request.Target)
 	if err != nil {
@@ -275,8 +275,8 @@ func (s *Session) focus(request focusRequest) (any, error) {
 	if request.Radius > 0 {
 		options["radius"] = request.Radius
 	}
-	s.step("focus", request.Target, "")
-	if _, err := s.overlay("focus", found.Box, options); err != nil {
+	s.step("spotlight", request.Target, "")
+	if _, err := s.overlay("spotlight", found.Box, options); err != nil {
 		return nil, err
 	}
 	if request.For != "" {
@@ -285,7 +285,7 @@ func (s *Session) focus(request focusRequest) (any, error) {
 			return nil, err
 		}
 		time.Sleep(duration)
-		_, _ = s.overlay("focus", nil, map[string]any{})
+		_, _ = s.overlay("spotlight", nil, map[string]any{})
 	}
 	return found, nil
 }

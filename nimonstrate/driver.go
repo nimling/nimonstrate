@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"strings"
+	"sync"
 
 	"github.com/chromedp/cdproto/browser"
 	"github.com/chromedp/cdproto/cdp"
@@ -17,6 +19,7 @@ import (
 	"github.com/chromedp/cdproto/storage"
 	"github.com/chromedp/cdproto/target"
 	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/kb"
 	"github.com/nimling/nimbody/cli"
 )
 
@@ -24,6 +27,7 @@ type handle struct {
 	object runtime.RemoteObjectID
 	node   cdp.BackendNodeID
 	shared string
+	frame  string
 }
 
 type driver interface {
@@ -33,14 +37,19 @@ type driver interface {
 	ensureWorld() error
 	eval(expression string) (json.RawMessage, error)
 	evaluate(expression string) (json.RawMessage, string, error)
-	element(target string) (handle, bool, error)
+	frameEval(frame string, expression string) (json.RawMessage, error)
+	childFrame(frame string, owner string) (string, error)
+	element(frame string, target string) (handle, bool, error)
 	callOn(target handle, function string, args ...any) (json.RawMessage, error)
 	release(target handle)
 	setFiles(target handle, files []string) error
-	mouse(kind input.MouseType, x float64, y float64, button input.MouseButton, count int64) error
-	wheel(x float64, y float64, dy float64) error
+	mouse(kind input.MouseType, x float64, y float64, button input.MouseButton, count int64, modifiers input.Modifier) error
+	wheel(x float64, y float64, dx float64, dy float64) error
+	touch(x float64, y float64) error
 	insertText(text string) error
 	key(key string, modifiers []input.Modifier) error
+	keyDown(key string, modifiers []input.Modifier) error
+	keyUp(key string, modifiers []input.Modifier) error
 	navigate(url string) error
 	history(step int64) error
 	pageInfo() (string, string)
@@ -71,7 +80,14 @@ type driver interface {
 }
 
 type chromium struct {
-	s *Session
+	s      *Session
+	mu     sync.Mutex
+	worlds map[string]frameWorld
+}
+
+type frameWorld struct {
+	ctx   context.Context
+	world runtime.ExecutionContextID
 }
 
 func (c *chromium) executor() context.Context {
@@ -194,17 +210,113 @@ func (c *chromium) evaluate(expression string) (json.RawMessage, string, error) 
 	return json.RawMessage(result.Value), "", nil
 }
 
-func (c *chromium) element(target string) (handle, bool, error) {
-	s := c.s
+func (c *chromium) frameWorld(frame string) (frameWorld, error) {
+	if frame == "" {
+		if err := c.ensureWorld(); err != nil {
+			return frameWorld{}, err
+		}
+		c.s.mu.Lock()
+		world := c.s.world
+		c.s.mu.Unlock()
+		return frameWorld{ctx: c.executor(), world: world}, nil
+	}
+	c.mu.Lock()
+	known, found := c.worlds[frame]
+	c.mu.Unlock()
+	if found {
+		if _, _, err := runtime.Evaluate("__nimonstrate.version").WithContextID(known.world).Do(known.ctx); err == nil {
+			return known, nil
+		}
+	}
+	executor := c.executor()
+	created := page.CreateIsolatedWorld(cdp.FrameID(frame)).WithWorldName(worldName).WithGrantUniveralAccess(true)
+	world, err := created.Do(executor)
+	if err != nil {
+		child, _ := chromedp.NewContext(c.s.ctx, chromedp.WithTargetID(target.ID(frame)))
+		if err := chromedp.Run(child); err != nil {
+			return frameWorld{}, &cli.Error{Code: cli.ExitFailure, Message: "could not attach to the frame", Cause: err}
+		}
+		executor = cdp.WithExecutor(child, chromedp.FromContext(child).Target)
+		if world, err = created.Do(executor); err != nil {
+			return frameWorld{}, &cli.Error{Code: cli.ExitFailure, Message: "could not create the overlay world in the frame", Cause: err}
+		}
+	}
+	_, exception, err := runtime.Evaluate(overlayBootstrap() + "__nimonstrate.show(false);").WithContextID(world).Do(executor)
+	if err != nil || exception != nil {
+		return frameWorld{}, &cli.Error{Code: cli.ExitFailure, Message: "could not inject the overlay into the frame", Cause: err}
+	}
+	known = frameWorld{ctx: executor, world: world}
+	c.mu.Lock()
+	if c.worlds == nil {
+		c.worlds = map[string]frameWorld{}
+	}
+	c.worlds[frame] = known
+	c.mu.Unlock()
+	return known, nil
+}
+
+func (c *chromium) frameEval(frame string, expression string) (json.RawMessage, error) {
+	if frame == "" {
+		return c.eval(expression)
+	}
+	world, err := c.frameWorld(frame)
+	if err != nil {
+		return nil, err
+	}
+	result, exception, err := runtime.Evaluate(expression).WithContextID(world.world).WithReturnByValue(true).WithAwaitPromise(true).Do(world.ctx)
+	if err != nil {
+		return nil, err
+	}
+	if exception != nil {
+		return nil, &cli.Error{Code: cli.ExitFailure, Message: "overlay: " + exceptionText(exception)}
+	}
+	if result == nil {
+		return nil, nil
+	}
+	return json.RawMessage(result.Value), nil
+}
+
+func (c *chromium) childFrame(frame string, owner string) (string, error) {
+	world, err := c.frameWorld(frame)
+	if err != nil {
+		return "", err
+	}
+	raw, err := json.Marshal(owner)
+	if err != nil {
+		return "", err
+	}
+	result, exception, err := runtime.Evaluate("__nimonstrate.element(" + string(raw) + ")").WithContextID(world.world).Do(world.ctx)
+	if err != nil {
+		return "", err
+	}
+	if exception != nil {
+		return "", &cli.Error{Code: cli.ExitFailure, Message: "overlay: " + exceptionText(exception)}
+	}
+	if result == nil || result.ObjectID == "" {
+		return "", cli.Refused("nothing on the page matches "+owner, "")
+	}
+	node, err := dom.DescribeNode().WithObjectID(result.ObjectID).Do(world.ctx)
+	_ = runtime.ReleaseObject(result.ObjectID).Do(world.ctx)
+	if err != nil {
+		return "", err
+	}
+	if node.FrameID == "" {
+		return "", cli.Refused(owner+" resolved to <"+strings.ToLower(node.NodeName)+">, <iframe> was expected", "")
+	}
+	return string(node.FrameID), nil
+}
+
+func (c *chromium) element(frame string, target string) (handle, bool, error) {
 	raw, err := json.Marshal(target)
 	if err != nil {
 		return handle{}, false, err
 	}
-	executor := c.executor()
-	s.mu.Lock()
-	world := s.world
-	s.mu.Unlock()
-	result, exception, err := runtime.Evaluate("__nimonstrate.element(" + string(raw) + ")").WithContextID(world).Do(executor)
+	world, err := c.frameWorld(frame)
+	if err != nil {
+		return handle{}, false, err
+	}
+	executor := world.ctx
+	result, exception, err := runtime.Evaluate("__nimonstrate.element(" + string(raw) + ")").WithContextID(world.world).Do(executor)
 	if err != nil {
 		return handle{}, false, err
 	}
@@ -223,7 +335,19 @@ func (c *chromium) element(target string) (handle, bool, error) {
 	if err != nil {
 		return handle{}, false, err
 	}
-	return handle{object: main.ObjectID, node: node.BackendNodeID}, true, nil
+	return handle{object: main.ObjectID, node: node.BackendNodeID, frame: frame}, true, nil
+}
+
+func (c *chromium) handleExecutor(target handle) context.Context {
+	if target.frame == "" {
+		return c.executor()
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if known, found := c.worlds[target.frame]; found {
+		return known.ctx
+	}
+	return c.executor()
 }
 
 func (c *chromium) callOn(target handle, function string, args ...any) (json.RawMessage, error) {
@@ -236,7 +360,7 @@ func (c *chromium) callOn(target handle, function string, args ...any) (json.Raw
 		}
 		arguments = append(arguments, &runtime.CallArgument{Value: raw})
 	}
-	result, exception, err := params.WithArguments(arguments).Do(c.executor())
+	result, exception, err := params.WithArguments(arguments).Do(c.handleExecutor(target))
 	if err != nil {
 		return nil, err
 	}
@@ -250,15 +374,15 @@ func (c *chromium) callOn(target handle, function string, args ...any) (json.Raw
 }
 
 func (c *chromium) release(target handle) {
-	_ = runtime.ReleaseObject(target.object).Do(c.executor())
+	_ = runtime.ReleaseObject(target.object).Do(c.handleExecutor(target))
 }
 
 func (c *chromium) setFiles(target handle, files []string) error {
-	return dom.SetFileInputFiles(files).WithBackendNodeID(target.node).Do(c.executor())
+	return dom.SetFileInputFiles(files).WithBackendNodeID(target.node).Do(c.handleExecutor(target))
 }
 
-func (c *chromium) mouse(kind input.MouseType, x float64, y float64, button input.MouseButton, count int64) error {
-	params := input.DispatchMouseEvent(kind, x, y).WithButton(button)
+func (c *chromium) mouse(kind input.MouseType, x float64, y float64, button input.MouseButton, count int64, modifiers input.Modifier) error {
+	params := input.DispatchMouseEvent(kind, x, y).WithButton(button).WithModifiers(modifiers)
 	if count > 0 {
 		params = params.WithClickCount(count)
 	}
@@ -268,8 +392,15 @@ func (c *chromium) mouse(kind input.MouseType, x float64, y float64, button inpu
 	return params.Do(c.executor())
 }
 
-func (c *chromium) wheel(x float64, y float64, dy float64) error {
-	return input.DispatchMouseEvent(input.MouseWheel, x, y).WithDeltaY(dy).Do(c.executor())
+func (c *chromium) wheel(x float64, y float64, dx float64, dy float64) error {
+	return input.DispatchMouseEvent(input.MouseWheel, x, y).WithDeltaX(dx).WithDeltaY(dy).Do(c.executor())
+}
+
+func (c *chromium) touch(x float64, y float64) error {
+	if err := input.DispatchTouchEvent(input.TouchStart, []*input.TouchPoint{{X: x, Y: y}}).Do(c.executor()); err != nil {
+		return err
+	}
+	return input.DispatchTouchEvent(input.TouchEnd, []*input.TouchPoint{}).Do(c.executor())
 }
 
 func (c *chromium) insertText(text string) error {
@@ -278,6 +409,31 @@ func (c *chromium) insertText(text string) error {
 
 func (c *chromium) key(key string, modifiers []input.Modifier) error {
 	return chromedp.Run(c.s.ctx, chromedp.KeyEvent(key, chromedp.KeyModifiers(modifiers...)))
+}
+
+func (c *chromium) keyPhase(key string, modifiers []input.Modifier, down bool) error {
+	for _, r := range key {
+		for _, event := range kb.Encode(r) {
+			if (event.Type == input.KeyUp) == down {
+				continue
+			}
+			for _, modifier := range modifiers {
+				event.Modifiers |= modifier
+			}
+			if err := event.Do(c.executor()); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (c *chromium) keyDown(key string, modifiers []input.Modifier) error {
+	return c.keyPhase(key, modifiers, true)
+}
+
+func (c *chromium) keyUp(key string, modifiers []input.Modifier) error {
+	return c.keyPhase(key, modifiers, false)
 }
 
 func (c *chromium) navigate(url string) error {

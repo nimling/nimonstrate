@@ -41,27 +41,27 @@ describe('locators', () => {
     expect(api.resolve('role=heading[name="Page"][exact]')).toBeNull()
   })
 
-  it('chains and filters', () => {
+  it('chains and filters', async () => {
     expect(api.count('css=li.row')).toBe(3)
     expect(api.count('css=li.row >> has-text=alerts')).toBe(1)
     expect(api.count('css=li.row >> has-not-text=alerts')).toBe(2)
     expect(api.count('css=li.row >> has=role=button[name="Open"]')).toBe(3)
     expect(api.resolve('css=li.row >> has-text=Alerts >> role=button')).toMatchObject({ name: 'Open', tag: 'button' })
     expect(api.resolve('css=nav >> text=Pages')).toMatchObject({ tag: 'a' })
-    expect(api.probe('css=li.row >> nth=1 >> css=span', 'text', '')).toEqual({ found: true, value: 'Alerts' })
-    expect(api.probe('css=li.row >> last >> role=button', 'enabled', '')).toEqual({ found: true, value: false })
-    expect(api.probe('css=li.row >> first >> role=button', 'enabled', '')).toEqual({ found: true, value: true })
+    expect(await api.probe('css=li.row >> nth=1 >> css=span', 'text', '')).toEqual({ found: true, value: 'Alerts' })
+    expect(await api.probe('css=li.row >> last >> role=button', 'enabled', '')).toEqual({ found: true, value: false })
+    expect(await api.probe('css=li.row >> first >> role=button', 'enabled', '')).toEqual({ found: true, value: true })
     expect(api.count('css=li.row >> nth=-1')).toBe(1)
     expect(api.count('css=li.row >> nth=7')).toBe(0)
     expect(api.count('css=li.row >> text=Nothing here')).toBe(0)
   })
 
-  it('reads what an assertion compares', () => {
-    expect(api.probe('css=p.note', 'attr', 'data-state')).toEqual({ found: true, value: 'open' })
-    expect(api.probe('css=p.note', 'class', '')).toEqual({ found: true, value: 'note warn' })
-    expect(api.probe('label=Live', 'checked', '')).toEqual({ found: true, value: true })
-    expect(api.probe('testid=search', 'value', '')).toEqual({ found: true, value: '' })
-    expect(api.probe('css=#missing', 'text', '')).toEqual({ found: false, value: null })
+  it('reads what an assertion compares', async () => {
+    expect(await api.probe('css=p.note', 'attr', 'data-state')).toEqual({ found: true, value: 'open' })
+    expect(await api.probe('css=p.note', 'class', '')).toEqual({ found: true, value: 'note warn' })
+    expect(await api.probe('label=Live', 'checked', '')).toEqual({ found: true, value: true })
+    expect(await api.probe('testid=search', 'value', '')).toEqual({ found: true, value: '' })
+    expect(await api.probe('css=#missing', 'text', '')).toEqual({ found: false, value: null })
   })
 
   it('writes the best locator for an element', () => {

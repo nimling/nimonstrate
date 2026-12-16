@@ -45,6 +45,48 @@ func parsePoint(target string) (float64, float64, bool) {
 	return x, y, true
 }
 
+type frameScope struct {
+	id string
+	x  float64
+	y  float64
+}
+
+type frameCrossing struct {
+	Owner string  `json:"owner"`
+	Rest  string  `json:"rest"`
+	X     float64 `json:"x"`
+	Y     float64 `json:"y"`
+}
+
+func (s *Session) frameFor(target string) (frameScope, string, error) {
+	frame := frameScope{}
+	for strings.Contains(target, frameEntry) {
+		var crossing *frameCrossing
+		if err := s.frameInto(frame, &crossing, "crossing", target); err != nil {
+			return frame, "", err
+		}
+		if crossing == nil {
+			break
+		}
+		child, err := s.driver.childFrame(frame.id, crossing.Owner)
+		if err != nil {
+			return frame, "", err
+		}
+		frame, target = frameScope{id: child, x: crossing.X, y: crossing.Y}, crossing.Rest
+	}
+	return frame, target, nil
+}
+
+func (s *Session) targetInto(result any, method string, target string, args ...any) error {
+	frame, rest, err := s.frameFor(target)
+	if err != nil {
+		return err
+	}
+	return s.frameInto(frame, result, method, append([]any{rest}, args...)...)
+}
+
+const frameEntry = "enter-frame"
+
 func (s *Session) resolve(target string) (hit, error) {
 	target = strings.TrimSpace(target)
 	if target == "" {
@@ -57,7 +99,7 @@ func (s *Session) resolve(target string) (hit, error) {
 		return hit{}, cli.Rejected("coordinates look like @640,312, got "+target, "")
 	}
 	var found *hit
-	if err := s.overlayInto(&found, "resolve", target); err != nil {
+	if err := s.targetInto(&found, "resolve", target); err != nil {
 		return hit{}, err
 	}
 	if found == nil {
@@ -249,7 +291,7 @@ func (s *Session) actionable(target string, wanted need, timeout string) (hit, e
 	why := "nothing on the page matches it"
 	for {
 		var state *targetState
-		if err := s.overlayInto(&state, "state", target); err != nil {
+		if err := s.targetInto(&state, "state", target); err != nil {
 			return hit{}, err
 		}
 		if state != nil {

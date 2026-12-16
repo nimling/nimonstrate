@@ -12,21 +12,21 @@ import (
 )
 
 const (
-	projectDirName    = ".nimon"
-	keyPrefix         = "NIMON_"
-	defaultProfile    = "default"
-	defaultViewport   = "1440x900"
-	defaultScale      = "2"
-	defaultCursorSize = "24"
-	defaultFocusDim   = "0.6"
-	defaultZoomScale  = "1.8"
-	defaultRecordFPS  = "30"
-	defaultGifFPS     = "12"
-	defaultGifWidth   = "960"
-	defaultTagPrefix  = "data-nim"
-	defaultAIMode     = "marks"
-	outputTable       = "table"
-	outputJSON        = "json"
+	projectDirName      = ".nimon"
+	keyPrefix           = "NIMON_"
+	defaultProfile      = "default"
+	defaultViewport     = "1440x900"
+	defaultScale        = "2"
+	defaultCursorSize   = "24"
+	defaultSpotlightDim = "0.6"
+	defaultZoomScale    = "1.8"
+	defaultRecordFPS    = "30"
+	defaultGifFPS       = "12"
+	defaultGifWidth     = "960"
+	defaultTagPrefix    = "data-nim"
+	defaultAIMode       = "marks"
+	outputTable         = "table"
+	outputJSON          = "json"
 )
 
 var settings = &cli.Settings{Name: "nimon", Prefix: keyPrefix, Keys: []cli.Setting{
@@ -60,9 +60,9 @@ var settings = &cli.Settings{Name: "nimon", Prefix: keyPrefix, Keys: []cli.Setti
 	{Key: "typing_delay", Env: "NIMON_TYPING_DELAY"},
 	{Key: "settle", Env: "NIMON_SETTLE"},
 	{Key: "record_hold", Env: "NIMON_RECORD_HOLD"},
-	{Key: "focus_dim", Env: "NIMON_FOCUS_DIM"},
-	{Key: "focus_pad", Env: "NIMON_FOCUS_PAD"},
-	{Key: "focus_radius", Env: "NIMON_FOCUS_RADIUS"},
+	{Key: "spotlight_dim", Env: "NIMON_SPOTLIGHT_DIM"},
+	{Key: "spotlight_pad", Env: "NIMON_SPOTLIGHT_PAD"},
+	{Key: "spotlight_radius", Env: "NIMON_SPOTLIGHT_RADIUS"},
 	{Key: "zoom_scale", Env: "NIMON_ZOOM_SCALE"},
 	{Key: "zoom_duration", Env: "NIMON_ZOOM_DURATION"},
 	{Key: "zoom_ease", Env: "NIMON_ZOOM_EASE"},
@@ -106,9 +106,9 @@ var defaults = map[string]string{
 	"NIMON_TIMEOUT":          defaultTimeout,
 	"NIMON_UPDATE_SNAPSHOTS": "false",
 	"NIMON_RECORD_HOLD":      "400ms",
-	"NIMON_FOCUS_DIM":        defaultFocusDim,
-	"NIMON_FOCUS_PAD":        "12",
-	"NIMON_FOCUS_RADIUS":     "8",
+	"NIMON_SPOTLIGHT_DIM":    defaultSpotlightDim,
+	"NIMON_SPOTLIGHT_PAD":    "12",
+	"NIMON_SPOTLIGHT_RADIUS": "8",
 	"NIMON_ZOOM_SCALE":       defaultZoomScale,
 	"NIMON_ZOOM_DURATION":    "600ms",
 	"NIMON_ZOOM_EASE":        "ease-in-out",

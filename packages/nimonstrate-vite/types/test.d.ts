@@ -71,6 +71,28 @@ export interface APIRequestContext {
   delete(url: string, options?: APIRequestOptions): Promise<APIResponse>
 }
 
+export interface ActionOptions {
+  force?: boolean
+  modifiers?: Array<'Alt' | 'Control' | 'ControlOrMeta' | 'Meta' | 'Shift'>
+  noWaitAfter?: boolean
+  position?: { x: number; y: number }
+  timeout?: number
+  trial?: boolean
+}
+
+export interface ClickOptions extends ActionOptions {
+  button?: 'left' | 'right' | 'middle'
+  clickCount?: number
+  delay?: number
+}
+
+export interface FrameLocator extends Pick<Locator, 'locator' | 'getByRole' | 'getByText' | 'getByLabel' | 'getByPlaceholder' | 'getByTestId' | 'getByAltText' | 'getByTitle' | 'frameLocator'> {
+  first(): FrameLocator
+  last(): FrameLocator
+  nth(index: number): FrameLocator
+  owner(): Locator
+}
+
 export interface Locator {
   locator(selectorOrLocator: string | Locator, options?: { has?: Locator; hasNot?: Locator; hasText?: Pattern; hasNotText?: Pattern }): Locator
   getByRole(
@@ -84,11 +106,16 @@ export interface Locator {
   getByAltText(text: string): Locator
   getByTitle(text: string): Locator
   filter(options?: { has?: Locator; hasNot?: Locator; hasText?: Pattern; hasNotText?: Pattern; visible?: boolean }): Locator
+  frameLocator(selector: string): FrameLocator
+  contentFrame(): FrameLocator
   first(): Locator
   last(): Locator
   nth(index: number): Locator
-  click(options?: { button?: 'left' | 'right' | 'middle'; clickCount?: number; timeout?: number }): Promise<void>
-  dblclick(options?: { button?: 'left' | 'right' | 'middle'; timeout?: number }): Promise<void>
+  click(options?: ClickOptions): Promise<void>
+  dblclick(options?: Omit<ClickOptions, 'clickCount'>): Promise<void>
+  tap(options?: ActionOptions): Promise<void>
+  dispatchEvent(type: string, eventInit?: { [key: string]: unknown }, options?: { timeout?: number }): Promise<void>
+  ariaSnapshot(options?: { timeout?: number }): Promise<string>
   hover(options?: { timeout?: number }): Promise<void>
   fill(value: string, options?: { timeout?: number }): Promise<void>
   clear(options?: { timeout?: number }): Promise<void>
@@ -98,7 +125,7 @@ export interface Locator {
   check(options?: { timeout?: number }): Promise<void>
   uncheck(options?: { timeout?: number }): Promise<void>
   setChecked(checked: boolean, options?: { timeout?: number }): Promise<void>
-  selectOption(values: string | { value?: string; label?: string }, options?: { timeout?: number }): Promise<void>
+  selectOption(values: null | string | { value?: string; label?: string; index?: number } | Array<string | { value?: string; label?: string; index?: number }>, options?: { force?: boolean; noWaitAfter?: boolean; timeout?: number }): Promise<string[]>
   setInputFiles(files: string | string[] | FilePayload | FilePayload[], options?: { timeout?: number }): Promise<void>
   dragTo(target: Locator, options?: { timeout?: number }): Promise<void>
   focus(options?: { timeout?: number }): Promise<void>
@@ -125,6 +152,8 @@ export interface Locator {
 }
 
 export interface Keyboard {
+  down(key: string): Promise<void>
+  up(key: string): Promise<void>
   press(key: string): Promise<void>
   type(text: string, options?: { delay?: number }): Promise<void>
 }
@@ -132,7 +161,9 @@ export interface Keyboard {
 export interface Mouse {
   click(x: number, y: number, options?: { button?: 'left' | 'right' | 'middle'; clickCount?: number }): Promise<void>
   dblclick(x: number, y: number): Promise<void>
-  move(x: number, y: number): Promise<void>
+  down(options?: { button?: 'left' | 'right' | 'middle'; clickCount?: number }): Promise<void>
+  up(options?: { button?: 'left' | 'right' | 'middle'; clickCount?: number }): Promise<void>
+  move(x: number, y: number, options?: { steps?: number }): Promise<void>
   wheel(deltaX: number, deltaY: number): Promise<void>
 }
 
@@ -141,7 +172,7 @@ export interface ConsoleMessage {
   text(): string
 }
 
-export interface Page extends Pick<Locator, 'locator' | 'getByRole' | 'getByText' | 'getByLabel' | 'getByPlaceholder' | 'getByTestId' | 'getByAltText' | 'getByTitle'> {
+export interface Page extends Pick<Locator, 'locator' | 'getByRole' | 'getByText' | 'getByLabel' | 'getByPlaceholder' | 'getByTestId' | 'getByAltText' | 'getByTitle' | 'frameLocator' | 'ariaSnapshot'> {
   keyboard: Keyboard
   mouse: Mouse
   goto(url: string, options?: { timeout?: number; waitUntil?: 'load' | 'domcontentloaded' | 'networkidle' | 'commit' }): Promise<null>
@@ -286,28 +317,48 @@ export const test: TestType<PlaywrightTestArgs & PlaywrightTestOptions, object>
 
 interface LocatorAssertions {
   toBeAttached(options?: { attached?: boolean; timeout?: number }): Promise<void>
-  toBeChecked(options?: { checked?: boolean; timeout?: number }): Promise<void>
+  toBeChecked(options?: { checked?: boolean; indeterminate?: boolean; timeout?: number }): Promise<void>
+  toBeEmpty(options?: { timeout?: number }): Promise<void>
+  toBeInViewport(options?: { ratio?: number; timeout?: number }): Promise<void>
+  toContainClass(expected: string, options?: { timeout?: number }): Promise<void>
+  toHaveAccessibleDescription(description: Pattern, options?: { ignoreCase?: boolean; timeout?: number }): Promise<void>
+  toHaveAccessibleName(name: Pattern, options?: { ignoreCase?: boolean; timeout?: number }): Promise<void>
+  toHaveJSProperty(name: string, value: unknown, options?: { timeout?: number }): Promise<void>
+  toHaveRole(role: string, options?: { timeout?: number }): Promise<void>
+  toHaveValues(values: Pattern[], options?: { timeout?: number }): Promise<void>
+  toMatchAriaSnapshot(expected: string, options?: { timeout?: number }): Promise<void>
   toBeDisabled(options?: { timeout?: number }): Promise<void>
   toBeEditable(options?: { timeout?: number }): Promise<void>
   toBeEnabled(options?: { enabled?: boolean; timeout?: number }): Promise<void>
   toBeFocused(options?: { timeout?: number }): Promise<void>
   toBeHidden(options?: { timeout?: number }): Promise<void>
   toBeVisible(options?: { visible?: boolean; timeout?: number }): Promise<void>
-  toContainText(expected: Pattern, options?: { timeout?: number }): Promise<void>
-  toHaveAttribute(name: string, value: Pattern, options?: { timeout?: number }): Promise<void>
+  toContainText(expected: Pattern | Pattern[], options?: { ignoreCase?: boolean; timeout?: number; useInnerText?: boolean }): Promise<void>
+  toHaveAttribute(name: string, value: Pattern, options?: { ignoreCase?: boolean; timeout?: number }): Promise<void>
   toHaveAttribute(name: string, options?: { timeout?: number }): Promise<void>
   toHaveClass(expected: Pattern, options?: { timeout?: number }): Promise<void>
   toHaveCount(count: number, options?: { timeout?: number }): Promise<void>
   toHaveCSS(name: string, value: Pattern, options?: { timeout?: number }): Promise<void>
   toHaveId(id: Pattern, options?: { timeout?: number }): Promise<void>
-  toHaveScreenshot(name: string, options?: { timeout?: number }): Promise<void>
-  toHaveText(expected: Pattern, options?: { timeout?: number }): Promise<void>
+  toHaveScreenshot(name: string, options?: ScreenshotAssertionOptions): Promise<void>
+  toHaveText(expected: Pattern | Pattern[], options?: { ignoreCase?: boolean; timeout?: number; useInnerText?: boolean }): Promise<void>
   toHaveValue(value: Pattern, options?: { timeout?: number }): Promise<void>
 }
 
+interface ScreenshotAssertionOptions {
+  animations?: 'disabled' | 'allow'
+  mask?: Locator[]
+  maxDiffPixelRatio?: number
+  maxDiffPixels?: number
+  threshold?: number
+  timeout?: number
+}
+
 interface PageAssertions {
+  toHaveScreenshot(name: string, options?: ScreenshotAssertionOptions): Promise<void>
   toHaveTitle(titleOrRegExp: Pattern, options?: { timeout?: number }): Promise<void>
-  toHaveURL(urlOrRegExp: Pattern, options?: { timeout?: number }): Promise<void>
+  toHaveURL(urlOrRegExp: Pattern, options?: { ignoreCase?: boolean; timeout?: number }): Promise<void>
+  toMatchAriaSnapshot(expected: string, options?: { timeout?: number }): Promise<void>
 }
 
 interface DesktopAssertions {
@@ -346,6 +397,12 @@ interface GenericAssertions<R> {
   toMatch(expected: string | RegExp): R
   toMatchObject(expected: object): R
   toHaveProperty(path: string | string[], value?: unknown): R
+  toThrow(expected?: string | RegExp | Function | Error): R
+  toThrowError(expected?: string | RegExp | Function | Error): R
+}
+
+interface AsymmetricMatcher {
+  asymmetricMatch(other: unknown): boolean
 }
 
 type Negatable<M> = M & { not: M }
@@ -362,12 +419,21 @@ type Assertions<T, R = void> = 0 extends 1 & T
           ? Negatable<ResponseAssertions>
           : T extends () => unknown
             ? { toPass(options?: { timeout?: number; intervals?: number[] }): Promise<void> }
-            : Negatable<GenericAssertions<R>>
+            : T extends PromiseLike<unknown>
+              ? Negatable<GenericAssertions<R>> & { resolves: Negatable<GenericAssertions<Promise<void>>>; rejects: Negatable<GenericAssertions<Promise<void>>> }
+              : Negatable<GenericAssertions<R>>
 
 export interface Expect {
   <T>(subject: T, message?: string): Assertions<T>
   soft: Expect
   poll<T>(probe: () => T | Promise<T>, options?: { timeout?: number; intervals?: number[]; message?: string }): Negatable<GenericAssertions<Promise<void>>>
+  any(classType: unknown): AsymmetricMatcher
+  anything(): AsymmetricMatcher
+  arrayContaining(sample: unknown[]): AsymmetricMatcher
+  objectContaining(sample: Record<string, unknown>): AsymmetricMatcher
+  stringContaining(sample: string): AsymmetricMatcher
+  stringMatching(sample: string | RegExp): AsymmetricMatcher
+  closeTo(sample: number, precision?: number): AsymmetricMatcher
 }
 
 export const expect: Expect

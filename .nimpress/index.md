@@ -38,7 +38,7 @@ The browser is the one thing nimon never installs. A Chromium based browser is d
 | Data and design | `collect page\|site`, `design system\|element` | `data/`, `design/DESIGN.md` and clipped element images with their tokens |
 | Audit | `security page\|site`, `security noauth --authorized`, `prep page\|site` | `security/` findings with a verify and fix step, `prep/` search, share, AI crawler and accessibility verdicts |
 | Review | `review page\|site`, `review read`, `bugs` | `bugs/` with a screenshot each, `reviews/<route>.md` |
-| Record | `record start\|stop`, `caption`, `zoom`, `focus`, `story start\|stop\|run`, `video edit` | `recordings/` mp4 and gif with chapters, `stories/`, an edited mp4 beside the video |
+| Record | `record start\|stop`, `caption`, `zoom`, `spotlight`, `story start\|stop\|run`, `video edit` | `recordings/` mp4 and gif with chapters, `stories/`, an edited mp4 beside the video |
 | Test | `tests list\|run`, `expect`, `network route\|wait`, `storage save\|load` | junit and json reports and a trace per test |
 | Machine | `tools`, `tools install`, `doctor`, `plugin install`, `skill install` | nothing, it reads and sets up this machine |
 

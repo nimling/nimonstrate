@@ -45,7 +45,11 @@ func (s *Session) elementObject(target string, timeout string) (handle, error) {
 	}
 	deadline := time.Now().Add(limit)
 	for {
-		found, ok, err := s.driver.element(target)
+		frame, rest, err := s.frameFor(target)
+		if err != nil {
+			return handle{}, err
+		}
+		found, ok, err := s.driver.element(frame.id, rest)
 		if err != nil {
 			return handle{}, err
 		}

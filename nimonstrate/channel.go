@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"crypto/rand"
 	_ "embed"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -589,20 +588,6 @@ func nodeCall(request nodeRequest) nodeReply {
 			env[key] = value
 		}
 		return nodeReply{Value: env}
-	}
-	if request.Op == "temp" {
-		raw, err := base64.StdEncoding.DecodeString(request.Data)
-		if err != nil {
-			return nodeReply{Error: "EINVAL: the file payload is not base64", Code: "EINVAL"}
-		}
-		dir, err := os.MkdirTemp("", "nimon-upload-")
-		if err == nil {
-			path := filepath.Join(dir, filepath.Base(request.Path))
-			if err = os.WriteFile(path, raw, 0o600); err == nil {
-				return nodeReply{Value: path}
-			}
-		}
-		return nodeReply{Error: "EIO: " + err.Error(), Code: "EIO"}
 	}
 	root := workDir()
 	path := filepath.Clean(request.Path)

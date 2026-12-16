@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect as check, it } from 'vitest'
 import { Desktop } from '../src/client/desktop'
-import { expect } from '../src/client/expect'
+import { expect, softFailures } from '../src/client/expect'
 import { Locator } from '../src/client/locator'
 import { APIRequestContext, Page } from '../src/client/page'
 import { connect, use } from '../src/client/rpc'
@@ -57,7 +57,51 @@ describe('locators', () => {
     await page.getByLabel('Email').fill('a@b.c')
     check(last().method).toBe('fill')
     check(last().params.value).toBe('a@b.c')
-    await check(page.locator('a').click({ force: true } as never)).rejects.toThrow('click option force is not supported by nimon')
+    await check(page.locator('a').click({ colour: 'red' } as never)).rejects.toThrow('click option colour is not supported by nimon')
+  })
+
+  it('sends Playwright\'s action options and the actions the daemon owns', async () => {
+    const save = page.getByRole('button', { name: 'Save' })
+    await save.click({ modifiers: ['Shift', 'ControlOrMeta'], position: { x: 4, y: 2 }, clickCount: 3, delay: 50, force: true, trial: true })
+    check(last().params).toMatchObject({ target: 'role=button[name="Save"]', modifiers: ['Shift', 'ControlOrMeta'], position: { x: 4, y: 2 }, count: 3, delay: '50ms', force: true, trial: true })
+    await save.tap({ position: { x: 1, y: 1 } })
+    check(last()).toMatchObject({ method: 'tap', params: { position: { x: 1, y: 1 } } })
+    await save.focus()
+    check(last()).toMatchObject({ method: 'focus', params: { target: 'role=button[name="Save"]' } })
+    await save.blur()
+    check(last().method).toBe('blur')
+    await save.dispatchEvent('click', { detail: 2 })
+    check(last()).toMatchObject({ method: 'dispatch', params: { type: 'click', init: '{"detail":2}' } })
+    answers.select = () => ({ selected: ['s', 'l'] })
+    check(await page.getByLabel('Sizes').selectOption(['s', { label: 'Large' }, { index: 2 }])).toEqual(['s', 'l'])
+    check(last().params.options).toEqual([{ valueOrLabel: 's' }, { label: 'Large' }, { index: 2 }])
+    await page.getByLabel('Avatar').setInputFiles([{ name: 'a.png', mimeType: 'image/png', buffer: new Uint8Array([0x89, 0x50, 0x4e, 0x47]) }, 'b.png'])
+    check(last().params).toMatchObject({ files: ['b.png'], payloads: [{ name: 'a.png', mimeType: 'image/png', buffer: 'iVBORw==' }] })
+    await page.keyboard.down('Shift')
+    check(last()).toMatchObject({ method: 'keyboard', params: { action: 'down', key: 'Shift' } })
+    await page.keyboard.up('Shift')
+    check(last().params.action).toBe('up')
+    await page.mouse.move(10, 20, { steps: 5 })
+    check(last()).toMatchObject({ method: 'mouse', params: { action: 'move', x: 10, y: 20, steps: 5 } })
+    await page.mouse.down({ button: 'right' })
+    check(last().params).toMatchObject({ action: 'down', button: 'right' })
+    await page.mouse.up()
+    await page.mouse.wheel(0, 300)
+    check(last().params).toMatchObject({ action: 'wheel', dx: 0, dy: 300 })
+  })
+
+  it('enter a frame through enter-frame', () => {
+    check(page.frameLocator('#pay').getByRole('button', { name: 'Pay' }).target).toBe('css=#pay >> enter-frame >> role=button[name="Pay"]')
+    check(page.locator('iframe').first().contentFrame().locator('input').target).toBe('css=iframe >> first >> enter-frame >> css=input')
+    check(page.frameLocator('#outer').frameLocator('#inner').getByText('Hi').target).toBe('css=#outer >> enter-frame >> css=#inner >> enter-frame >> text="Hi"i')
+    check(page.frameLocator('iframe').nth(1).owner().target).toBe('css=iframe >> nth=1')
+    check(page.locator('iframe >> internal:control=enter-frame >> h1').target).toBe('css=iframe >> enter-frame >> css=h1')
+  })
+
+  it('reads the aria snapshot', async () => {
+    answers.aria = () => '- heading "Shop" [level=1]'
+    check(await page.locator('main').ariaSnapshot()).toBe('- heading "Shop" [level=1]')
+    check(last()).toMatchObject({ method: 'aria', params: { target: 'css=main' } })
   })
 
   it('read through eval on the element and count through expect', async () => {
@@ -82,9 +126,37 @@ describe('expect', () => {
     await expect(row).toBeEnabled({ enabled: false })
     check(last().params.kind).toBe('disabled')
     await expect(row).toHaveText('Tea')
-    check(last().params).toMatchObject({ kind: 'exact', arg: 'Tea' })
+    check(last().params).toMatchObject({ kind: 'text', arg: 'Tea' })
     await expect(row).toHaveText(/te/i)
     check(last().params).toMatchObject({ kind: 'text', arg: '/te/i' })
+    await expect(row).toHaveText(['Tea', /milk/], { ignoreCase: true, useInnerText: true })
+    check(last().params).toMatchObject({ kind: 'text', arg: '["Tea","/milk/"]', ignoreCase: true, useInnerText: true })
+    await expect(row).toContainText('ea')
+    check(last().params).toMatchObject({ kind: 'contain-text', arg: 'ea' })
+    await expect(row).toBeChecked({ indeterminate: true })
+    check(last().params).toMatchObject({ kind: 'checked', arg: 'indeterminate' })
+    await expect(row).toBeEmpty()
+    check(last().params.kind).toBe('empty')
+    await expect(row).toBeInViewport({ ratio: 0.5 })
+    check(last().params).toMatchObject({ kind: 'in-viewport', arg: '0.5' })
+    await expect(row).toHaveRole('listitem')
+    check(last().params).toMatchObject({ kind: 'role', arg: 'listitem' })
+    await expect(row).toHaveAccessibleName(/tea/i)
+    check(last().params).toMatchObject({ kind: 'accessible-name', arg: '/tea/i' })
+    await expect(row).toHaveAccessibleDescription('Hot')
+    check(last().params).toMatchObject({ kind: 'accessible-description', arg: 'Hot' })
+    await expect(row).toHaveJSProperty('dataset', { state: 'open' })
+    check(last().params).toMatchObject({ kind: 'js-property', arg: 'dataset={"state":"open"}' })
+    await expect(row).toHaveValues(['s', /l/])
+    check(last().params).toMatchObject({ kind: 'values', arg: '["s","/l/"]' })
+    await expect(row).toHaveId('first')
+    check(last().params).toMatchObject({ kind: 'id', arg: 'first' })
+    await expect(row).toContainClass('row active')
+    check(last().params).toMatchObject({ kind: 'contain-class', arg: 'row active' })
+    await expect(row).toMatchAriaSnapshot('- listitem: Tea')
+    check(last().params).toMatchObject({ kind: 'aria', arg: '- listitem: Tea' })
+    await expect(row).toHaveScreenshot('row.png', { mask: [page.locator('img')], maxDiffPixels: 3, threshold: 0.1, animations: 'disabled' })
+    check(last().params).toMatchObject({ kind: 'screenshot', arg: 'row', mask: ['css=img'], maxDiffPixels: 3, threshold: 0.1, animations: 'disabled' })
     await expect(row).toHaveCount(2)
     check(last().params).toMatchObject({ kind: 'count', arg: '=2' })
     await expect(row).toHaveAttribute('href', '/x')
@@ -95,9 +167,13 @@ describe('expect', () => {
 
   it('anchors the page matchers and resolves them against the base', async () => {
     await expect(page).toHaveURL('/pages')
-    check(last().params).toMatchObject({ target: 'page', kind: 'url', arg: '/^http://app\\.test/pages$/' })
+    check(last().params).toMatchObject({ target: 'page', kind: 'url', arg: 'http://app.test/pages' })
+    await expect(page).toHaveURL(/pages/, { ignoreCase: true })
+    check(last().params).toMatchObject({ arg: '/pages/', ignoreCase: true })
     await expect(page).toHaveTitle('Shop')
-    check(last().params.arg).toBe('/^Shop$/')
+    check(last().params).toMatchObject({ kind: 'title', arg: 'Shop' })
+    await expect(page).toMatchAriaSnapshot('- heading "Shop"')
+    check(last().params).toMatchObject({ target: 'page', kind: 'aria' })
   })
 
   it('carries a failure of the engine and names what it cannot match', async () => {
@@ -106,16 +182,28 @@ describe('expect', () => {
     }
     await check(expect(row).toBeVisible()).rejects.toThrow('not on the page')
     answers.expect = () => ({})
-    await check(expect(row).toBeInViewport()).rejects.toThrow('expect(locator).toBeInViewport is not supported by nimon')
-    await check(expect(row).toHaveText(['a', 'b'] as never)).rejects.toThrow('toHaveText with an array is not supported by nimon')
+    await check(expect(row).toBeSorted()).rejects.toThrow('expect(locator).toBeSorted is not supported by nimon')
+    await check(expect(row).toContainClass(['a', 'b'] as never)).rejects.toThrow('toContainClass with an array is not supported by nimon')
   })
 
   it('compares values, softly, by polling and with toPass', async () => {
     await expect({ a: [1, 2] }).toEqual({ a: [1, 2] })
     await expect(1).not.toBe(2)
     await expect('hello').toMatch(/ell/)
-    await check(expect(1, 'the count').toBe(2)).rejects.toThrow('the count\nexpected 1 toBe 2')
-    await expect.soft(1).toBe(2)
+    check(() => expect(1, 'the count').toBe(2)).toThrow('the count\nexpected 1 toBe 2')
+    check(() => expect([1, 2]).toHaveLength(3)).toThrow('expected [1,2] toHaveLength 3')
+    expect.soft(1).toBe(2)
+    check(softFailures.at(-1)?.message).toBe('expected 1 toBe 2')
+    expect({ id: 7, name: 'Tea', tags: ['hot'] }).toEqual({ id: expect.any(Number), name: expect.stringMatching(/^T/), tags: expect.arrayContaining(['hot']) })
+    expect({ a: { b: 1 } }).toMatchObject({ a: expect.objectContaining({ b: 1 }) })
+    expect(0.1 + 0.2).toEqual(expect.closeTo(0.3, 5))
+    expect(() => {
+      throw new TypeError('bad input')
+    }).toThrow(/bad/)
+    expect(() => undefined).not.toThrow()
+    await expect(Promise.resolve(3)).resolves.toBe(3)
+    await expect(Promise.reject(new Error('gone'))).rejects.toThrow('gone')
+    await check(expect(Promise.resolve(3)).rejects.toThrow('gone')).rejects.toThrow('expected a rejection, the promise resolved to 3')
     let tries = 0
     await expect.poll(() => ++tries, { timeout: 2000, intervals: [5] }).toBeGreaterThan(3)
     check(tries).toBeGreaterThan(3)

@@ -12,13 +12,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/nimling/nimbody/cli"
 )
 
-const specBody = "---\nstory: Site home\nbase_url: http://localhost:5173\nviewport: 1440x900\nstorage: admin\ntimeout: 10s\nretries: 2\n---\n\n# Site home\n\n## Before all\n\n1. Sign in.\n   ```\n   storage load admin\n   ```\n\n## Before each\n\n```\ngo /\n```\n\n## The header names the page\n\n1. The title reads Home.\n   ```\n   expect 'role=heading[level=2]' exact:Home\n   ```\n\n## The breadcrumb opens the pages\n\n1. Click Pages.\n   ```\n   click 'css=nav >> role=link[name=\"Pages\"]'\n   network wait /api/pages --status 200\n   ```\n2. A row for Home.\n   ```\n   expect 'role=row >> has-text=Home' visible\n   ```\n\n## After each\n\n```\nstorage clear\n```\n"
+const specBody = "---\nstory: Site home\nbase_url: http://localhost:5173\nviewport: 1440x900\nstorage: admin\ntimeout: 10s\nretries: 2\n---\n\n# Site home\n\n## Before all\n\n1. Sign in.\n   ```\n   storage load admin\n   ```\n\n## Before each\n\n```\ngo /\n```\n\n## The header names the page\n\n1. The title reads Home.\n   ```\n   expect 'role=heading[level=2]' text:Home\n   ```\n\n## The breadcrumb opens the pages\n\n1. Click Pages.\n   ```\n   click 'css=nav >> role=link[name=\"Pages\"]'\n   network wait /api/pages --status 200\n   ```\n2. A row for Home.\n   ```\n   expect 'role=row >> has-text=Home' visible\n   ```\n\n## After each\n\n```\nstorage clear\n```\n"
 
 func writeSpecFile(t *testing.T) string {
 	t.Helper()
@@ -126,7 +127,10 @@ func TestTestsListAndRunFlags(t *testing.T) {
 func TestExpectGrammar(t *testing.T) {
 	for text, want := range map[string][2]string{
 		`text:Home`:                    {"text", "Home"},
-		`exact:"Pages"`:                {"exact", "Pages"},
+		`contain-text:"Pages"`:         {"contain-text", "Pages"},
+		`checked:indeterminate`:        {"checked", "indeterminate"},
+		`in-viewport:0.5`:              {"in-viewport", "0.5"},
+		`js-property:value="x"`:        {"js-property", `value="x"`},
 		`js:"a.value === 'Hom'"`:       {"js", "a.value === 'Hom'"},
 		`attr:data-state=open`:         {"attr", "data-state=open"},
 		`count>=2`:                     {"count", ">=2"},
@@ -139,16 +143,36 @@ func TestExpectGrammar(t *testing.T) {
 	}
 	for _, check := range []struct {
 		actual, wanted string
-		exact, ok      bool
+		how            textMatch
+		ok             bool
 	}{
-		{"Pages  list", "Pages list", true, true},
-		{"Pages", "Page", true, false},
-		{"Pages", "Page", false, true},
-		{"Pages", "/^pag/i", false, true},
-		{"Pages", "/^pag/", false, false},
+		{"Pages  list", "Pages list", textMatch{normalize: true}, true},
+		{"Pages  list", "Pages list", textMatch{}, false},
+		{"Pages", "Page", textMatch{normalize: true}, false},
+		{"Pages", "Page", textMatch{substring: true}, true},
+		{"Pages", "pages", textMatch{ignoreCase: true}, true},
+		{"Pages", "/^pag/i", textMatch{}, true},
+		{"Pages", "/^pag/", textMatch{}, false},
+		{"Pages", "/^pag/", textMatch{ignoreCase: true}, true},
+		{"x\u200b y", "x y", textMatch{normalize: true}, true},
+		{"/a/b", "/a/b", textMatch{}, true},
 	} {
-		if ok, err := matchText(check.actual, check.wanted, check.exact); err != nil || ok != check.ok {
-			t.Fatalf("%q against %q exact %v is %v", check.actual, check.wanted, check.exact, ok)
+		if ok, err := matchText(check.actual, check.wanted, check.how); err != nil || ok != check.ok {
+			t.Fatalf("%q against %q with %+v is %v", check.actual, check.wanted, check.how, ok)
+		}
+	}
+	for _, check := range []struct {
+		actual, wanted []string
+		how            textMatch
+		same, ok       bool
+	}{
+		{[]string{"Tea", "Milk"}, []string{"Tea", "Milk"}, textMatch{normalize: true}, true, true},
+		{[]string{"Tea", "Milk", "Jam"}, []string{"Tea", "Jam"}, textMatch{normalize: true}, true, false},
+		{[]string{"Green tea", "Milk", "Jam"}, []string{"tea", "Jam"}, textMatch{normalize: true, substring: true}, false, true},
+		{[]string{"Jam", "Tea"}, []string{"Tea", "Jam"}, textMatch{normalize: true, substring: true}, false, false},
+	} {
+		if ok, err := matchSequence(check.actual, check.wanted, check.how, check.same); err != nil || ok != check.ok {
+			t.Fatalf("%q against %q is %v", check.actual, check.wanted, ok)
 		}
 	}
 }
@@ -181,7 +205,7 @@ func encode(t *testing.T, img image.Image) []byte {
 	return out.Bytes()
 }
 
-func TestPixelDiff(t *testing.T) {
+func TestCompareImages(t *testing.T) {
 	a := image.NewRGBA(image.Rect(0, 0, 100, 10))
 	b := image.NewRGBA(image.Rect(0, 0, 100, 10))
 	for x := range 100 {
@@ -190,16 +214,29 @@ func TestPixelDiff(t *testing.T) {
 			b.Set(x, y, color.RGBA{R: 20, G: 10, B: 10, A: 255})
 		}
 	}
-	if share, _, err := pixelDiff(encode(t, a), encode(t, b)); err != nil || share != 0 {
-		t.Fatalf("a shade below the threshold counts: %v %v", share, err)
+	options := compareOptions{threshold: 0.2}
+	if problem, _, err := compareImages(encode(t, a), encode(t, b), options); err != nil || problem != "" {
+		t.Fatalf("a shade below the threshold counts: %q %v", problem, err)
 	}
-	b.Set(0, 0, color.RGBA{R: 255, A: 255})
-	b.Set(1, 0, color.RGBA{R: 255, A: 255})
-	if share, diff, err := pixelDiff(encode(t, a), encode(t, b)); err != nil || share != 0.002 || len(diff) == 0 {
-		t.Fatalf("two of a thousand pixels are %v: %v", share, err)
+	if problem, _, _ := compareImages(encode(t, a), encode(t, b), compareOptions{threshold: 0.01}); problem != "1000 pixels (ratio 1.00 of all image pixels) are different." {
+		t.Fatalf("a lower threshold counts the shade: %q", problem)
 	}
-	if _, _, err := pixelDiff(encode(t, a), encode(t, image.NewRGBA(image.Rect(0, 0, 10, 10)))); err == nil {
-		t.Fatal("a size change is not a failure")
+	for x := 40; x < 60; x++ {
+		b.Set(x, 5, color.RGBA{R: 255, G: 255, B: 255, A: 255})
+	}
+	problem, diff, err := compareImages(encode(t, a), encode(t, b), options)
+	if err != nil || problem != "20 pixels (ratio 0.02 of all image pixels) are different." || len(diff) == 0 {
+		t.Fatalf("a white line of 20 pixels is %q: %v", problem, err)
+	}
+	twenty, ratio := 20, 0.01
+	if problem, _, _ := compareImages(encode(t, a), encode(t, b), compareOptions{threshold: 0.2, maxDiffPixels: &twenty}); problem != "" {
+		t.Fatalf("max diff pixels 20 lets 20 through: %q", problem)
+	}
+	if problem, _, _ := compareImages(encode(t, a), encode(t, b), compareOptions{threshold: 0.2, maxDiffPixels: &twenty, maxDiffRatio: &ratio}); problem == "" {
+		t.Fatal("the lower of max diff pixels and the ratio holds")
+	}
+	if problem, _, _ := compareImages(encode(t, a), encode(t, image.NewRGBA(image.Rect(0, 0, 10, 10))), options); !strings.HasPrefix(problem, "Expected an image 100px by 10px, received 10px by 10px. ") {
+		t.Fatalf("a size change is %q", problem)
 	}
 }
 
@@ -508,5 +545,136 @@ func TestBeforeAllValuesReachEveryTest(t *testing.T) {
 	}
 	if _, _, err := w.line("go /${own.id}", &story{Path: "b.nimon.md"}); err == nil {
 		t.Fatal("a value of the test outlives it")
+	}
+}
+
+func TestPlaywrightMatchers(t *testing.T) {
+	probes := map[string]string{
+		`"empty",""`:                  `{"found":true,"value":true}`,
+		`"in-viewport",""`:            `{"found":true,"value":0.4}`,
+		`"indeterminate",""`:          `{"found":true,"value":true}`,
+		`"checked",""`:                `{"found":true,"value":"error"}`,
+		`"role",""`:                   `{"found":true,"value":"button"}`,
+		`"accessible-name",""`:        `{"found":true,"value":"Save  draft"}`,
+		`"accessible-description",""`: `{"found":true,"value":"Keeps it"}`,
+		`"id",""`:                     `{"found":true,"value":"save"}`,
+		`"js-property","dataset"`:     `{"found":true,"value":{"state":"open"}}`,
+		`"values",""`:                 `{"found":true,"value":["s","l"]}`,
+		`"class",""`:                  `{"found":true,"value":"btn primary big"}`,
+		`"text",""`:                   `{"found":true,"value":"  Save\n draft "}`,
+		`"text","inner"`:              `{"found":true,"value":"SAVE DRAFT"}`,
+	}
+	driven := &pageDriver{overlay: func(frame string, expression string) string {
+		for key, reply := range probes {
+			if strings.HasSuffix(expression, ","+key+")") {
+				return reply
+			}
+		}
+		if strings.Contains(expression, "__nimonstrate.texts(") {
+			return `["Tea","Green tea","Jam"]`
+		}
+		if strings.Contains(expression, "__nimonstrate.matchAria(") {
+			return `{"found":true,"matches":` + strconv.FormatBool(strings.Contains(expression, "Shop")) + `,"received":"- heading \"Shop\""}`
+		}
+		return ""
+	}}
+	s := &Session{driver: driven}
+	holds := func(kind string, arg string, change func(*expectRequest)) bool {
+		t.Helper()
+		request := expectRequest{Target: "css=#x", Kind: kind, Arg: arg}
+		if change != nil {
+			change(&request)
+		}
+		check, err := s.assertion(request)
+		if err != nil {
+			t.Fatalf("%s:%s is refused: %v", kind, arg, err)
+		}
+		ok, _, err := check()
+		if err != nil {
+			t.Fatalf("%s:%s fails: %v", kind, arg, err)
+		}
+		return ok
+	}
+	ignoreCase := func(request *expectRequest) { request.IgnoreCase = true }
+	inner := func(request *expectRequest) { request.UseInnerText = true }
+	for _, check := range []struct {
+		kind, arg string
+		change    func(*expectRequest)
+		want      bool
+	}{
+		{"empty", "", nil, true},
+		{"in-viewport", "", nil, true},
+		{"in-viewport", "0.5", nil, false},
+		{"checked", "indeterminate", nil, true},
+		{"role", "button", nil, true},
+		{"role", "link", nil, false},
+		{"accessible-name", "Save draft", nil, true},
+		{"accessible-name", "save draft", ignoreCase, true},
+		{"accessible-name", "/^Save/", nil, true},
+		{"accessible-description", "Keeps it", nil, true},
+		{"id", "save", nil, true},
+		{"js-property", `dataset={"state":"open"}`, nil, true},
+		{"js-property", `dataset={"state":"shut"}`, nil, false},
+		{"values", `["s","/^l/"]`, nil, true},
+		{"values", `["s"]`, nil, false},
+		{"contain-class", "primary btn", nil, true},
+		{"contain-class", "primary wide", nil, false},
+		{"text", "Save draft", nil, true},
+		{"text", "Save", nil, false},
+		{"contain-text", "ave dr", nil, true},
+		{"text", "save draft", inner, false},
+		{"text", "save draft", func(request *expectRequest) { request.UseInnerText, request.IgnoreCase = true, true }, true},
+		{"text", `["Tea","Green tea","Jam"]`, nil, true},
+		{"text", `["Tea","Jam"]`, nil, false},
+		{"contain-text", `["tea","Jam"]`, nil, true},
+		{"contain-text", `["Jam","Tea"]`, nil, false},
+		{"aria", `- heading "Shop"`, nil, true},
+		{"aria", `- heading "Cart"`, nil, false},
+	} {
+		if got := holds(check.kind, check.arg, check.change); got != check.want {
+			t.Errorf("%s:%s holds %v, want %v", check.kind, check.arg, got, check.want)
+		}
+	}
+	if check, err := s.assertion(expectRequest{Target: "css=#x", Kind: "checked"}); err != nil {
+		t.Fatal(err)
+	} else if _, _, err := check(); err == nil || !strings.Contains(err.Error(), "not a checkbox or radio button") {
+		t.Fatalf("checked on a button is %v", err)
+	}
+	for _, bad := range []expectRequest{{Kind: "contain-class", Arg: "/x/"}, {Kind: "js-property", Arg: "a=nope"}, {Kind: "values", Arg: "a,b"}, {Kind: "in-viewport", Arg: "2"}, {Kind: "checked", Arg: "maybe"}, {Kind: "aria"}} {
+		bad.Target = "css=#x"
+		if _, err := s.assertion(bad); err == nil {
+			t.Errorf("%s:%s is accepted", bad.Kind, bad.Arg)
+		}
+	}
+}
+
+func TestURLAndTitleMatchInFull(t *testing.T) {
+	t.Setenv("NIMON_BASE_URL", "http://localhost:5173")
+	s := &Session{driver: &channelDriver{location: "http://localhost:5173/pages/12"}}
+	for _, check := range []struct {
+		kind, arg string
+		want      bool
+	}{
+		{"url", "/pages/12", true},
+		{"url", "/pages", false},
+		{"url", "http://localhost:5173/pages/12", true},
+		{"url", "**/pages/*", true},
+		{"url", `/pages\/\d+$/`, true},
+		{"title", "Shop", true},
+		{"title", "Sho", false},
+		{"title", "/^sho/i", true},
+	} {
+		check := check
+		assert, err := s.assertion(expectRequest{Target: "page", Kind: check.kind, Arg: check.arg})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ok, _, err := assert(); err != nil || ok != check.want {
+			t.Errorf("%s:%s holds %v: %v", check.kind, check.arg, ok, err)
+		}
+	}
+	reply, err := s.expect(expectRequest{Target: "page", Kind: "title", Arg: "Cart", Timeout: "0", Message: "the shop title"})
+	if err == nil || !strings.HasPrefix(err.Error(), "the shop title\nexpected the page title:Cart") {
+		t.Fatalf("a custom message does not head the failure: %v %v", reply, err)
 	}
 }

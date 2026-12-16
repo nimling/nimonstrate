@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/chromedp/cdproto/input"
 	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
 )
@@ -73,7 +72,7 @@ func (s *Session) triggerDownload(target string) (*downloadRecord, error) {
 	s.mu.Lock()
 	s.mode = modeWrite
 	s.mu.Unlock()
-	_, err := s.click(target, input.Left, 1, "")
+	_, err := s.click(clickRequest{Target: target})
 	s.mu.Lock()
 	s.mode = was
 	s.mu.Unlock()

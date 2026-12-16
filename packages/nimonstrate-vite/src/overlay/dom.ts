@@ -27,7 +27,25 @@ export const INTERACTIVE_ROLES = new Set([
 
 export function box(el: Element): Box {
   const r = el.getBoundingClientRect()
-  return { x: r.left, y: r.top, w: r.width, h: r.height }
+  const o = frameOrigin(el.ownerDocument)
+  return { x: r.left + o.x, y: r.top + o.y, w: r.width, h: r.height }
+}
+
+export const frameOffset = { x: 0, y: 0 }
+
+function px(value: string | undefined): number {
+  return Number.parseFloat(value ?? '') || 0
+}
+
+export function contentOrigin(owner: Element): { x: number; y: number } {
+  const b = box(owner)
+  const style = owner.ownerDocument.defaultView?.getComputedStyle(owner)
+  return { x: b.x + px(style?.borderLeftWidth) + px(style?.paddingLeft), y: b.y + px(style?.borderTopWidth) + px(style?.paddingTop) }
+}
+
+export function frameOrigin(doc: Document | null): { x: number; y: number } {
+  const owner = doc && doc !== document ? doc.defaultView?.frameElement : null
+  return owner ? contentOrigin(owner) : { x: frameOffset.x, y: frameOffset.y }
 }
 
 export function inViewport(b: Box, margin = 0): boolean {
@@ -131,12 +149,12 @@ export function closestCrossShadow(element: Element | undefined, css: string): E
   return undefined
 }
 
-function getElementComputedStyle(element: Element, pseudo?: string): Style {
+export function getElementComputedStyle(element: Element, pseudo?: string): Style {
   const pick = pseudo === '::before' ? (c: Caches) => c.styleBefore : pseudo === '::after' ? (c: Caches) => c.styleAfter : (c: Caches) => c.style
   return remember(pick, element, () => element.ownerDocument?.defaultView?.getComputedStyle(element, pseudo))
 }
 
-function isElementStyleVisibilityVisible(element: Element, style?: Style): boolean {
+export function isElementStyleVisibilityVisible(element: Element, style?: Style): boolean {
   return remember(
     (c) => c.visibility,
     element,
@@ -154,7 +172,7 @@ function isElementStyleVisibilityVisible(element: Element, style?: Style): boole
   )
 }
 
-function isVisibleTextNode(node: Node): boolean {
+export function isVisibleTextNode(node: Node): boolean {
   const range = (node.ownerDocument as Document).createRange()
   range.selectNode(node)
   const rect = range.getBoundingClientRect()
@@ -531,7 +549,7 @@ function parseCSSContentPropertyAsString(element: Element, content: string, isPs
   return used.map((part) => (part.kind === 'attr' ? element.getAttribute(part.value) || '' : part.value)).join('')
 }
 
-function getCSSContent(element: Element, pseudo?: '::before' | '::after'): string | undefined {
+export function getCSSContent(element: Element, pseudo?: '::before' | '::after'): string | undefined {
   const pick = pseudo === '::before' ? (c: Caches) => c.contentBefore : pseudo === '::after' ? (c: Caches) => c.contentAfter : (c: Caches) => c.content
   return remember(pick, element, () => {
     const style = getElementComputedStyle(element, pseudo)
@@ -830,16 +848,40 @@ export function getAriaSelected(element: Element): boolean {
 
 export const kAriaCheckedRoles = ['checkbox', 'menuitemcheckbox', 'option', 'radio', 'switch', 'menuitemradio', 'treeitem']
 
-export function getAriaChecked(element: Element): boolean | 'mixed' {
+export function getChecked(element: Element, allowMixed: boolean): boolean | 'mixed' | 'error' {
   const tagName = elementSafeTagName(element)
-  if (tagName === 'INPUT' && (element as HTMLInputElement).indeterminate) return 'mixed'
+  if (allowMixed && tagName === 'INPUT' && (element as HTMLInputElement).indeterminate) return 'mixed'
   if (tagName === 'INPUT' && ['checkbox', 'radio'].includes((element as HTMLInputElement).type)) return (element as HTMLInputElement).checked
   if (kAriaCheckedRoles.includes(getAriaRole(element) || '')) {
     const checked = element.getAttribute('aria-checked')
     if (checked === 'true') return true
-    if (checked === 'mixed') return 'mixed'
+    if (allowMixed && checked === 'mixed') return 'mixed'
+    return false
   }
-  return false
+  return 'error'
+}
+
+export function getAriaChecked(element: Element): boolean | 'mixed' {
+  const result = getChecked(element, true)
+  return result === 'error' ? false : result
+}
+
+export const kAriaInvalidRoles = ['application', 'checkbox', 'columnheader', 'combobox', 'gridcell', 'listbox', 'radiogroup', 'rowheader', 'searchbox', 'slider', 'spinbutton', 'switch', 'textbox', 'tree']
+
+export function getAriaInvalid(element: Element): 'false' | 'true' | 'grammar' | 'spelling' {
+  const ariaInvalid = element.getAttribute('aria-invalid')
+  if (!ariaInvalid || ariaInvalid.trim() === '' || ariaInvalid.toLocaleLowerCase() === 'false') return 'false'
+  if (ariaInvalid === 'true' || ariaInvalid === 'grammar' || ariaInvalid === 'spelling') return ariaInvalid
+  return 'true'
+}
+
+export function getElementAccessibleDescription(element: Element, includeHidden: boolean): string {
+  if (element.hasAttribute('aria-describedby')) {
+    const describedBy = getIdRefs(element, element.getAttribute('aria-describedby'))
+    return asFlatString(describedBy.map((ref) => getTextAlternativeInternal(ref, { includeHidden, visitedElements: new Set(), embeddedInLabelledBy: { element: ref, hidden: isElementHiddenForAria(ref) } })).join(' '))
+  }
+  if (element.hasAttribute('aria-description')) return asFlatString(element.getAttribute('aria-description') || '')
+  return asFlatString(element.getAttribute('title') || '')
 }
 
 const kAriaReadonlyRoles = ['checkbox', 'combobox', 'grid', 'gridcell', 'listbox', 'radiogroup', 'slider', 'spinbutton', 'textbox', 'columnheader', 'rowheader', 'searchbox', 'switch', 'treegrid']
@@ -888,7 +930,7 @@ export function getAriaLevel(element: Element): number {
   return 0
 }
 
-const kAriaDisabledRoles = ['application', 'button', 'composite', 'gridcell', 'group', 'input', 'link', 'menuitem', 'scrollbar', 'separator', 'tab', 'checkbox', 'columnheader', 'combobox', 'grid', 'listbox', 'menu', 'menubar', 'menuitemcheckbox', 'menuitemradio', 'option', 'radio', 'radiogroup', 'row', 'rowheader', 'searchbox', 'select', 'slider', 'spinbutton', 'switch', 'tablist', 'textbox', 'toolbar', 'tree', 'treegrid', 'treeitem']
+export const kAriaDisabledRoles = ['application', 'button', 'composite', 'gridcell', 'group', 'input', 'link', 'menuitem', 'scrollbar', 'separator', 'tab', 'checkbox', 'columnheader', 'combobox', 'grid', 'listbox', 'menu', 'menubar', 'menuitemcheckbox', 'menuitemradio', 'option', 'radio', 'radiogroup', 'row', 'rowheader', 'searchbox', 'select', 'slider', 'spinbutton', 'switch', 'tablist', 'textbox', 'toolbar', 'tree', 'treegrid', 'treeitem']
 
 export function getAriaDisabled(element: Element): boolean {
   return isNativelyDisabled(element) || hasExplicitAriaDisabled(element)
@@ -1077,8 +1119,8 @@ export function uniqueSelector(el: Element): string {
   return parts.join(' > ')
 }
 
-export function roots(): (Document | ShadowRoot)[] {
-  const out: (Document | ShadowRoot)[] = [document]
+export function roots(doc: Document = document): (Document | ShadowRoot)[] {
+  const out: (Document | ShadowRoot)[] = [doc]
   for (let i = 0; i < out.length; i++) {
     for (const el of out[i].querySelectorAll('*')) {
       if (el.shadowRoot && !out.includes(el.shadowRoot)) out.push(el.shadowRoot)
@@ -1087,9 +1129,9 @@ export function roots(): (Document | ShadowRoot)[] {
   return out
 }
 
-export function queryAll(selector: string): Element[] {
+export function queryAll(selector: string, doc: Document = document): Element[] {
   const out: Element[] = []
-  for (const root of roots()) {
+  for (const root of roots(doc)) {
     try {
       for (const el of root.querySelectorAll(selector)) if (!el.closest(`[${HOST_ATTR}]`)) out.push(el)
     } catch {

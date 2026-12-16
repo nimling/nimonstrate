@@ -1,4 +1,4 @@
-import { type FilterOptions, Locator, type Pattern, type RoleOptions, type Timeout, allow, regex } from './locator'
+import { type FilterOptions, FrameLocator, Locator, type Pattern, type RoleOptions, type Timeout, allow, regex } from './locator'
 import { call, config, ms, state, unsupported } from './rpc'
 
 interface Row {
@@ -136,11 +136,11 @@ export class Keyboard {
     allow('keyboard.type', options, ['delay'])
     await call('type', { text: value, delay: options.delay === undefined ? undefined : ms(options.delay) })
   }
-  async down(): Promise<void> {
-    unsupported('keyboard.down')
+  async down(key: string): Promise<void> {
+    await call('keyboard', { action: 'down', key })
   }
-  async up(): Promise<void> {
-    unsupported('keyboard.up')
+  async up(key: string): Promise<void> {
+    await call('keyboard', { action: 'up', key })
   }
 }
 
@@ -152,11 +152,20 @@ export class Mouse {
   async dblclick(x: number, y: number): Promise<void> {
     await call('click', { target: `@${x},${y}`, count: 2 })
   }
-  async move(x: number, y: number): Promise<void> {
-    await call('hover', { target: `@${x},${y}` })
+  async move(x: number, y: number, options: { steps?: number } = {}): Promise<void> {
+    allow('mouse.move', options, ['steps'])
+    await call('mouse', { action: 'move', x, y, steps: options.steps })
   }
-  async wheel(_dx: number, dy: number): Promise<void> {
-    await call('scroll', { by: dy })
+  async down(options: { button?: 'left' | 'right' | 'middle'; clickCount?: number } = {}): Promise<void> {
+    allow('mouse.down', options, ['button', 'clickCount'])
+    await call('mouse', { action: 'down', button: options.button, count: options.clickCount })
+  }
+  async up(options: { button?: 'left' | 'right' | 'middle'; clickCount?: number } = {}): Promise<void> {
+    allow('mouse.up', options, ['button', 'clickCount'])
+    await call('mouse', { action: 'up', button: options.button, count: options.clickCount })
+  }
+  async wheel(deltaX: number, deltaY: number): Promise<void> {
+    await call('mouse', { action: 'wheel', dx: deltaX, dy: deltaY })
   }
 }
 
@@ -184,6 +193,13 @@ export class Page {
   }
   locator(query: string, options?: FilterOptions): Locator {
     return new Locator('').locator(query, options)
+  }
+  frameLocator(query: string): FrameLocator {
+    return new Locator('').frameLocator(query)
+  }
+  ariaSnapshot(options: Timeout = {}): Promise<string> {
+    allow('ariaSnapshot', options, ['timeout'])
+    return call<string>('aria', { target: 'page' })
   }
   getByRole(role: string, options?: RoleOptions): Locator {
     return new Locator('').getByRole(role, options)
