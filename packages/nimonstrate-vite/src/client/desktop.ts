@@ -9,7 +9,7 @@ export class DesktopLocator {
   }
   async click(options: Timeout = {}): Promise<void> {
     allow('click', options, ['timeout'])
-    await this.act('click', { target: this.target })
+    await this.act('click', { target: this.target, timeout: ms(options.timeout) })
   }
   async type(value: string): Promise<void> {
     await this.click()

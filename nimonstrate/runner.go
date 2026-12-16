@@ -2,6 +2,7 @@ package nimonstrate
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"encoding/xml"
 	"errors"
@@ -88,6 +89,7 @@ type runOptions struct {
 	Video    bool
 	Headed   bool
 	Update   bool
+	Port     int
 }
 
 var runFlags runOptions
@@ -169,7 +171,8 @@ func gatherSpecs(args []string) ([]string, []string, error) {
 	return slices.Compact(files), tags, nil
 }
 
-func expandSpecs(files []string, grep string) ([]specCase, error) {
+func expandSpecs(files []string, options runOptions) ([]specCase, error) {
+	grep := options.Grep
 	var pattern *regexp.Regexp
 	if grep != "" {
 		compiled, err := regexp.Compile(grep)
@@ -179,7 +182,7 @@ func expandSpecs(files []string, grep string) ([]specCase, error) {
 		pattern = compiled
 	}
 	var cases []specCase
-	listed, origin, err := collectSpecs(slices.DeleteFunc(slices.Clone(files), func(file string) bool { return !scripted(file) }))
+	listed, origin, err := collectSpecs(slices.DeleteFunc(slices.Clone(files), func(file string) bool { return !scripted(file) }), options)
 	if err != nil {
 		return nil, err
 	}
@@ -514,7 +517,7 @@ func specOrigin() (string, error) {
 	return served(), nil
 }
 
-func collectSpecs(files []string) (map[string][]specListed, string, error) {
+func collectSpecs(files []string, options runOptions) (map[string][]specListed, string, error) {
 	if len(files) == 0 {
 		return nil, "", nil
 	}
@@ -522,7 +525,7 @@ func collectSpecs(files []string) (map[string][]specListed, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	w := &worker{session: sessionName() + "-list-" + strconv.Itoa(os.Getpid())}
+	w := &worker{session: sessionName() + "-list-" + strconv.Itoa(os.Getpid()), options: options}
 	if err := w.open(false); err != nil {
 		return nil, "", err
 	}
@@ -588,9 +591,15 @@ func (w *worker) finish() {
 }
 
 func (w *worker) open(headed bool) error {
-	args := []string{"open", "--session", w.session, "--isolated", "--headless=" + strconv.FormatBool(!headed), "--owner", strconv.Itoa(os.Getpid()), "--idle", "10m"}
-	if text, err := runOwn(args...); err != nil {
-		return &cli.Error{Code: cli.ExitFailure, Message: "worker " + strconv.Itoa(w.index) + " did not open: " + text}
+	if w.options.Port != 0 {
+		if err := w.attach(); err != nil {
+			return &cli.Error{Code: cli.ExitFailure, Message: "worker " + strconv.Itoa(w.index) + " did not attach: " + err.Error()}
+		}
+	} else {
+		args := []string{"open", "--session", w.session, "--isolated", "--headless=" + strconv.FormatBool(!headed), "--owner", strconv.Itoa(os.Getpid()), "--idle", "10m"}
+		if text, err := runOwn(args...); err != nil {
+			return &cli.Error{Code: cli.ExitFailure, Message: "worker " + strconv.Itoa(w.index) + " did not open: " + text}
+		}
 	}
 	pace := []string{"pace", paceFast, "--session", w.session}
 	if text, err := runOwn(pace...); err != nil {
@@ -629,11 +638,12 @@ func runSpecs(cmd *cobra.Command, cases []specCase, options runOptions) ([]caseR
 	opening.Wait()
 	defer func() {
 		var closing sync.WaitGroup
-		for _, w := range pool {
+		for _, w := range pool[1:] {
 			closing.Add(1)
 			go func() { defer closing.Done(); w.finish() }()
 		}
 		closing.Wait()
+		pool[0].finish()
 	}()
 	if openErr != nil {
 		return nil, openErr
@@ -850,7 +860,7 @@ func runTests(cmd *cobra.Command, files []string, options runOptions) error {
 	if !slices.Contains([]string{traceOn, traceOff, traceFail}, options.Trace) {
 		return cli.Rejected("--trace is on, off or failure, got "+options.Trace, "")
 	}
-	cases, err := expandSpecs(files, options.Grep)
+	cases, err := expandSpecs(files, options)
 	if err != nil {
 		return err
 	}
@@ -914,4 +924,27 @@ func runTests(cmd *cobra.Command, files []string, options runOptions) error {
 		return &cli.Error{Code: cli.ExitFailure, Message: strconv.Itoa(summary.Failed) + " of " + strconv.Itoa(len(results)) + " tests failed"}
 	}
 	return nil
+}
+
+func (w *worker) attach() error {
+	process, err := directProcess(w.options.Port, 0)
+	if err != nil {
+		return err
+	}
+	ws := bidiURL(process.Port)
+	if kind := kindNamed(process.Name); kind == nil || !kind.BiDi {
+		if _, ws, err = processTabs(process); err != nil {
+			return err
+		}
+	}
+	width, height, err := parseViewport(Setting("NIMON_VIEWPORT"))
+	if err != nil {
+		return err
+	}
+	scale, err := strconv.ParseFloat(Setting("NIMON_BROWSER_SCALE"), 64)
+	if err != nil || scale <= 0 {
+		return cli.Rejected("NIMON_BROWSER_SCALE is "+Setting("NIMON_BROWSER_SCALE")+", which is not a number above zero", "")
+	}
+	options := serveOptions{Session: w.session, Attach: ws, Browser: process.Name, Width: width, Height: height, Scale: scale, Owner: os.Getpid(), Idle: "10m", Isolated: true, Pace: paceFast}
+	return spawnDaemon(context.Background(), options)
 }

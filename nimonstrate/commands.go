@@ -836,7 +836,7 @@ var testsListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		cases, err := expandSpecs(files, runFlags.Grep)
+		cases, err := expandSpecs(files, runFlags)
 		if err != nil {
 			return err
 		}
@@ -947,6 +947,7 @@ func init() {
 	testsRunCmd.Flags().BoolVar(&runFlags.Video, "video", false, "record each test to mp4 with the recorder")
 	testsRunCmd.Flags().BoolVar(&runFlags.Headed, "headed", false, "when no browser runs yet, launch it with a window instead of headless")
 	testsRunCmd.Flags().BoolVar(&runFlags.Update, "update-snapshots", false, "write the screenshot baselines instead of comparing")
+	testsRunCmd.Flags().IntVar(&runFlags.Port, "port", 0, "run in the browser already listening on this remote port on loopback, as attach --port takes it: each worker in a private context of its own, closed when the run ends, and the browser never launched, quit or restarted")
 	testsCmd.AddCommand(testsListCmd, testsRunCmd)
 
 	for _, cmd := range []*cobra.Command{openCmd, closeCmd, statusCmd, goCmd, clickCmd, moveCmd, dragCmd, scrollCmd, typeCmd, fillCmd, checkCmd, uncheckCmd, pressCmd, selectCmd, uploadCmd, waitCmd, expectCmd,

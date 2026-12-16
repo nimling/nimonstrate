@@ -250,6 +250,7 @@ func press(pid: Int, code: Int, flags: UInt64, text: String) -> Acted {
             event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
         }
         event.postToPid(pid_t(pid))
+        usleep(30000)
     }
     return Acted(via: "event", x: 0, y: 0)
 }

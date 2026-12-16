@@ -31,6 +31,7 @@ var desktopSource []byte
 
 const (
 	desktopStepDefault     = 4.0
+	desktopNotDelivered    = "AXError -25204"
 	desktopSpacingCeiling  = 16
 	desktopControlFloor    = 24.0
 	desktopContrastFloor   = 4.5
@@ -1043,15 +1044,29 @@ type desktopHeld struct {
 }
 
 func desktopClick(request desktopRequest) (desktopClicked, error) {
-	window, element, path, err := desktopResolve(request.App, request.Window, request.Target)
+	limit, err := patience(request.Timeout)
 	if err != nil {
 		return desktopClicked{}, err
 	}
-	var acted desktopActed
-	if err := desktopCall(&acted, "click", strconv.Itoa(window.ID), path); err != nil {
-		return desktopClicked{}, err
+	deadline := time.Now().Add(limit)
+	for {
+		window, element, path, err := desktopResolve(request.App, request.Window, request.Target)
+		if err != nil {
+			return desktopClicked{}, err
+		}
+		var acted desktopActed
+		err = desktopCall(&acted, "click", strconv.Itoa(window.ID), path)
+		if err == nil {
+			return desktopClicked{Element: element.label(), Via: acted.Via, X: acted.X, Y: acted.Y}, nil
+		}
+		if !strings.Contains(err.Error(), desktopNotDelivered) {
+			return desktopClicked{}, err
+		}
+		if time.Now().After(deadline) {
+			return desktopClicked{}, &cli.Error{Code: cli.ExitCode(err), Message: err.Error() + ": " + request.App + " did not take the press within " + limit.String()}
+		}
+		time.Sleep(200 * time.Millisecond)
 	}
-	return desktopClicked{Element: element.label(), Via: acted.Via, X: acted.X, Y: acted.Y}, nil
 }
 
 func desktopType(request desktopRequest) error {

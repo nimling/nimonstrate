@@ -287,15 +287,15 @@ func choosePage(pages []browserTab, wanted string, id string, title string, inde
 	return matches[index-1], top
 }
 
-func directProcess() (browserProcess, error) {
-	process := browserProcess{PID: attachPID, Port: attachPort}
-	if attachPID != 0 {
+func directProcess(port int, pid int) (browserProcess, error) {
+	process := browserProcess{PID: pid, Port: port}
+	if pid != 0 {
 		processes, err := browserProcesses()
 		if err != nil {
 			return process, err
 		}
 		for _, running := range processes {
-			if running.PID == attachPID {
+			if running.PID == pid {
 				process.Name, process.Path, process.DataDir = running.Name, running.Path, running.DataDir
 				if process.Port == 0 {
 					process.Port = running.Port
@@ -303,20 +303,20 @@ func directProcess() (browserProcess, error) {
 			}
 		}
 		if process.Name == "" {
-			return process, cli.Refused("process "+strconv.Itoa(attachPID)+" is not a running browser nimon knows", "nimon browsers lists them.")
+			return process, cli.Refused("process "+strconv.Itoa(pid)+" is not a running browser nimon knows", "nimon browsers lists them.")
 		}
 		if process.Port == 0 {
-			return process, cli.Refused(process.Name+" "+strconv.Itoa(attachPID)+" is running without a remote port, so nimon cannot ask it for its tabs; it must listen on a remote port on loopback, then pass --port", "")
+			return process, cli.Refused(process.Name+" "+strconv.Itoa(pid)+" is running without a remote port, so nimon cannot ask it for its tabs; it must listen on a remote port on loopback, then pass --port", "")
 		}
 		return process, nil
 	}
 	switch {
-	case bidiOpen(attachPort):
+	case bidiOpen(port):
 		process.Name = "Firefox"
-	case portOpen(attachPort):
+	case portOpen(port):
 		process.Name = "Chromium"
 	default:
-		return process, cli.Refused("nothing answers as a browser remote port on 127.0.0.1:"+strconv.Itoa(attachPort), "")
+		return process, cli.Refused("nothing answers as a browser remote port on 127.0.0.1:"+strconv.Itoa(port), "")
 	}
 	return process, nil
 }
@@ -472,7 +472,7 @@ Safari speaks no remote protocol and is named as holding the url, nothing more.`
 			return cli.Refused("a session named "+status.Session+" is already open here; close it, or pick another with --session", "")
 		}
 		if attachPort != 0 || attachPID != 0 {
-			process, err := directProcess()
+			process, err := directProcess(attachPort, attachPID)
 			if err != nil {
 				return err
 			}

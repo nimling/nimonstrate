@@ -206,9 +206,7 @@ func TestChoosePage(t *testing.T) {
 func TestAttachNamesTheBrowserDirectly(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	fake := newFakeBiDi(t)
-	attachPort, attachPID = fake.port, 0
-	t.Cleanup(func() { attachPort = 0 })
-	process, err := directProcess()
+	process, err := directProcess(fake.port, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,8 +216,7 @@ func TestAttachNamesTheBrowserDirectly(t *testing.T) {
 	if news, _, _ := fake.counts(); news != 0 {
 		t.Fatalf("naming the browser opened %d sessions", news)
 	}
-	attachPort = 1
-	if _, err := directProcess(); err == nil {
+	if _, err := directProcess(1, 0); err == nil {
 		t.Fatal("a port nothing answers on was accepted")
 	}
 }

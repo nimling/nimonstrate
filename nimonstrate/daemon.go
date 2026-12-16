@@ -166,7 +166,7 @@ func serveSession(ctx context.Context, options serveOptions) error {
 		case <-closing:
 			return nil
 		case <-ticker.C:
-			if session.gone() || (options.Owner != 0 && !alive(options.Owner)) {
+			if session.gone() || (options.Owner != 0 && !alive(options.Owner) && !session.shared()) {
 				return nil
 			}
 			quiet := server.idle()
@@ -226,7 +226,7 @@ func spawnDaemon(ctx context.Context, options serveOptions) error {
 		}
 		if _, statErr := os.Stat(path); statErr == nil {
 			var status statusReply
-			if err := call("status", nil, &status); err == nil {
+			if err := callOn(options.Session, "status", nil, &status); err == nil {
 				return nil
 			}
 		}

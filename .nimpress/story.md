@@ -101,7 +101,7 @@ test('loads the items', async ({ page, request, shop }) => {
 
 ```
 tests list [file|dir|story]... [--grep <re>]
-tests run [file|dir|story|tag-id]... [--workers N --retries N --grep <re> --reporter list,junit,json --output <dir> --trace on|off|failure --video --headed --update-snapshots]
+tests run [file|dir|story|tag-id]... [--workers N --retries N --grep <re> --reporter list,junit,json --output <dir> --trace on|off|failure --video --headed --update-snapshots --port <n>]
 story run <name>... [--strict --mp4 --gif --no-record --every <interval> --speed --typing]
 ```
 
@@ -109,6 +109,8 @@ story run <name>... [--strict --mp4 --gif --no-record --every <interval> --speed
 7. A failed test runs again up to `--retries` times, the file's `retries` by default, and passes as `flaky` when a retry passes. The run exits 1 when any test failed.
 8. Every test writes `<output>/<test>/trace.json`, each command with its section, step, time, result and output; `--trace on` adds a screenshot after every command, `failure`, the default, one at the failing command; `--video` records each test to mp4 with the recorder. `<output>` is `<store>/test-results`, ignored by git. `--reporter junit` writes `junit.xml`, `json` writes `results.json`, `list` prints the results, a table on a terminal and json in a pipe.
 9. `--grep` keeps the tests whose `title › test` or file matches. `--update-snapshots` writes every `expect ... screenshot:<name>` baseline instead of comparing.
+
+9.1. `--port <n>` runs in a browser that already listens on that remote port on loopback, the way `attach --port` takes it: WebDriver BiDi for Zen, Firefox and the browsers built on it, the DevTools protocol for a Chromium based one. Each worker opens a private context of its own, a user context over BiDi and a browser context over DevTools, and its tab and the runner tabs of `.ts` specs open inside it. nimon never launches, quits or restarts that browser; when the run ends, passes, fails or is interrupted, it closes only the contexts and tabs it made. This is how tests run in Slyb: `slyb remote create`, then `slyb remote serve --port <n>` shares its one BiDi session and `tests run --port <n>` uses it. Without `--port` a run is as above.
 10. `story run` replays one story as a recorded demo: `service up`, `open <start>`, `record start`, each step captioned and its block run, `record stop`, and `last_run`, `last_result` and `video` written back.
 
 ## Writing one

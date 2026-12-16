@@ -183,7 +183,7 @@ describe('desktop', () => {
   it('maps a window locator onto the desktop ops and its matchers onto the retried expect', async () => {
     const window = new Desktop().window('Calculator', 'Calc')
     await window.getByRole('button', { name: '5' }).click()
-    check(last()).toEqual({ guid: 'page', method: 'desktop.click', params: { app: 'Calculator', window: 'Calc', target: 'button:5' } })
+    check(last()).toEqual({ guid: 'page', method: 'desktop.click', params: { app: 'Calculator', window: 'Calc', target: 'button:5', timeout: '5000ms' } })
     await window.getByText('Hello').fill('typed')
     check(last().method).toBe('desktop.type')
     await window.press('Meta+Shift+K')

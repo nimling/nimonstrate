@@ -8,12 +8,14 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const calculatorSpec = `import { test, expect } from '@playwright/test'
 
 test('adds two numbers in Calculator', async ({ desktop }) => {
   const calc = desktop.window('Calculator')
+  await expect(calc.getByRole('button', { name: 'Equals' })).toBeEnabled()
   await calc.press('Escape')
   await calc.press('Escape')
   await calc.press('7')
@@ -22,7 +24,6 @@ test('adds two numbers in Calculator', async ({ desktop }) => {
   await calc.press('Enter')
   await expect(calc.getByRole('statictext', { name: '12' })).toBeVisible()
   await expect(calc.getByRole('statictext', { name: '12' })).toHaveText(/12$/)
-  await expect(calc.getByRole('button', { name: 'Equals' })).toBeEnabled()
   await expect(calc.getByRole('window', { name: 'Calculator' })).toHaveText('Calculator')
   await expect(calc.getByRole('window', { name: 'Calculator' })).not.toHaveText('Calc')
   await expect(calc.getByRole('window', { name: 'Calculator' })).toContainText('Calc')
@@ -54,6 +55,11 @@ func TestScriptAndStoryDriveACalculatorWindow(t *testing.T) {
 	}
 	if out, err := exec.Command("open", "-g", "-a", "Calculator").CombinedOutput(); err != nil {
 		t.Skipf("Calculator does not open: %v %s", err, out)
+	}
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
+		if _, err := desktopExpect(desktopRequest{App: "Calculator", Target: "button:Equals", Enabled: true}); err == nil {
+			break
+		}
 	}
 	project := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(project, ".git"), 0o755); err != nil {

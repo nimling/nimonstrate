@@ -10,8 +10,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gobwas/ws"
 	"github.com/gobwas/ws/wsutil"
@@ -411,4 +413,109 @@ func TestScriptSpecsRunOnTheViteDevServerWhichTestsRunBringsUp(t *testing.T) {
 	if code != 0 || summary.Passed != 4 || summary.Skipped != 1 || summary.Failed != 0 {
 		t.Fatalf("the specs do not pass on vite: exit %d, %+v\n%s", code, summary, out)
 	}
+}
+
+const homeStory = "---\nstory: Home\n---\n\n# Home\n\n## The heading names the shop\n\n```\ngo /\nexpect 'role=heading[name=\"Shop\"]' visible\n```\n"
+
+type browserInventory struct {
+	Contexts int
+	Tabs     int
+}
+
+func inventoryOf(t *testing.T, port int) browserInventory {
+	t.Helper()
+	b, err := dialBidi(context.Background(), bidiURL(port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.close()
+	var contexts struct {
+		UserContexts []json.RawMessage `json:"userContexts"`
+	}
+	if err := b.send("browser.getUserContexts", nil, &contexts); err != nil {
+		t.Fatal(err)
+	}
+	var tree struct {
+		Contexts []json.RawMessage `json:"contexts"`
+	}
+	if err := b.send("browsingContext.getTree", nil, &tree); err != nil {
+		t.Fatal(err)
+	}
+	return browserInventory{Contexts: len(contexts.UserContexts), Tabs: len(tree.Contexts)}
+}
+
+func TestRunAttachesToARunningBrowserAndLeavesItAsItWas(t *testing.T) {
+	if testing.Short() {
+		t.Skip("a browser run is skipped with -short")
+	}
+	firefox := "/Applications/Firefox.app/Contents/MacOS/firefox"
+	if _, err := os.Stat(firefox); err != nil {
+		t.Skip("Firefox is not installed")
+	}
+	binary := buildBinary(t)
+	profile := t.TempDir()
+	browser := exec.Command(firefox, "--headless", "--no-remote", "--profile", profile, "--remote-debugging-port", "0", "about:blank")
+	if err := browser.Start(); err != nil {
+		t.Fatal(err)
+	}
+	exited := make(chan struct{})
+	go func() { _ = browser.Wait(); close(exited) }()
+	t.Cleanup(func() {
+		_ = browser.Process.Kill()
+		<-exited
+	})
+	port := 0
+	for deadline := time.Now().Add(30 * time.Second); port == 0 && time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+		if server, found := bidiServerIn(profile); found {
+			port = server.Port
+		}
+	}
+	if port == 0 {
+		t.Fatal("Firefox did not open its remote port")
+	}
+	before := inventoryOf(t, port)
+
+	app := shopApp(t)
+	project := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(project, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, folder := range []string{"e2e", "fail"} {
+		if err := os.CopyFS(filepath.Join(project, folder), os.DirFS(filepath.Join(fixtureRoot(t), folder))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(project, "e2e", "home.nimon.md"), []byte(homeStory), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	env := []string{"NIMON_BASE_URL=" + app.URL}
+	left := func(run string) {
+		t.Helper()
+		select {
+		case <-exited:
+			t.Fatalf("the browser quit after %s", run)
+		default:
+		}
+		if !bidiOpen(port) {
+			t.Fatalf("the browser no longer answers on its port after %s", run)
+		}
+		if after := inventoryOf(t, port); after != before {
+			t.Fatalf("%s left contexts or tabs behind: before %+v, after %+v", run, before, after)
+		}
+	}
+
+	output := t.TempDir()
+	code, out := nimon(t, binary, project, env, "tests", "run", "e2e", "--port", strconv.Itoa(port), "--workers", "2", "--reporter", "json", "--output", output)
+	summary := summaryOf(t, output, out)
+	if code != 0 || summary.Workers != 2 || summary.Passed != 5 || summary.Skipped != 1 || summary.Failed != 0 {
+		t.Fatalf("the run in the attached browser does not pass: exit %d, %+v\n%s", code, summary, out)
+	}
+	left("a passing run")
+
+	output = t.TempDir()
+	code, out = nimon(t, binary, project, env, "tests", "run", "fail", "--port", strconv.Itoa(port), "--reporter", "json", "--output", output)
+	if summary = summaryOf(t, output, out); code != 1 || summary.Failed != 1 {
+		t.Fatalf("the broken spec does not fail in the attached browser: exit %d, %+v\n%s", code, summary, out)
+	}
+	left("a failing run")
 }
