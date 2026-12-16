@@ -1,5 +1,5 @@
 import { type Pattern, type Timeout, allow } from './locator'
-import { call, ms, unsupported } from './rpc'
+import { call, config, ms, unsupported } from './rpc'
 
 export class DesktopLocator {
   constructor(readonly window: DesktopWindow, readonly target: string) {}
@@ -22,7 +22,7 @@ export class DesktopLocator {
     return this.window.press(key)
   }
   check(not: boolean, timeout: number | undefined, params: Record<string, unknown>): Promise<unknown> {
-    return this.act('expect', { target: this.target, not, timeout: ms(timeout), ...params })
+    return this.act('expect', { target: this.target, not, timeout: ms(timeout ?? config.expect), ...params })
   }
 }
 

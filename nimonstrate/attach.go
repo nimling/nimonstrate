@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gobwas/ws"
 	"github.com/nimling/nimbody/cli"
 	"github.com/spf13/cobra"
 )
@@ -593,8 +594,18 @@ func bidiOpen(port int) bool {
 	if err != nil {
 		return false
 	}
-	defer response.Body.Close()
-	return strings.Contains(response.Header.Get("Server"), "httpd.js")
+	_ = response.Body.Close()
+	if strings.Contains(response.Header.Get("Server"), "httpd.js") {
+		return true
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	conn, _, _, err := ws.Dial(ctx, bidiURL(port)+"/session")
+	if err != nil {
+		return false
+	}
+	_ = conn.Close()
+	return true
 }
 
 func bidiPort(process browserProcess, ownProfile bool) int {

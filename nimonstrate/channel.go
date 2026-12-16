@@ -1,15 +1,20 @@
 package nimonstrate
 
 import (
+	"bytes"
 	"crypto/rand"
 	_ "embed"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
+	"io/fs"
 	"maps"
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -29,6 +34,7 @@ var clientSource []byte
 const (
 	specPath    = "/@nimonstrate/spec/"
 	clientPath  = "/@nimonstrate/test"
+	nodePath    = "/@nimonstrate/node"
 	channelPath = "/channel"
 	runnerGUID  = "runner"
 	pageGUID    = "page"
@@ -47,11 +53,12 @@ type channelMessage struct {
 }
 
 type specRun struct {
-	mu     sync.Mutex
-	steps  []traceStep
-	report json.RawMessage
-	done   chan struct{}
-	closed bool
+	mu       sync.Mutex
+	steps    []traceStep
+	attached []specAttach
+	report   json.RawMessage
+	done     chan struct{}
+	closed   bool
 }
 
 type specRunner struct {
@@ -67,7 +74,21 @@ type specReady struct {
 }
 
 type specTest struct {
-	Test int `json:"test"`
+	Test    int             `json:"test"`
+	Project string          `json:"project,omitempty"`
+	Use     json.RawMessage `json:"use,omitempty"`
+	Timeout int             `json:"timeout,omitempty"`
+	Expect  int             `json:"expect,omitempty"`
+}
+
+type specCall struct {
+	Config json.RawMessage `json:"config,omitempty"`
+}
+
+type specAttach struct {
+	Name        string `json:"name"`
+	ContentType string `json:"contentType"`
+	Body        string `json:"body"`
 }
 
 type channel struct {
@@ -79,6 +100,35 @@ type channel struct {
 	runners  map[string]*specRunner
 }
 
+type nodeRequest struct {
+	Op        string `json:"op"`
+	Path      string `json:"path,omitempty"`
+	Data      string `json:"data,omitempty"`
+	Recursive bool   `json:"recursive,omitempty"`
+}
+
+type nodeReply struct {
+	Value any    `json:"value,omitempty"`
+	Error string `json:"error,omitempty"`
+	Code  string `json:"code,omitempty"`
+}
+
+type fetchRequest struct {
+	Method  string            `json:"method"`
+	URL     string            `json:"url"`
+	Headers map[string]string `json:"headers,omitempty"`
+	Body    string            `json:"body,omitempty"`
+	Timeout string            `json:"timeout,omitempty"`
+}
+
+type fetchReply struct {
+	URL        string            `json:"url"`
+	Status     int               `json:"status"`
+	StatusText string            `json:"status_text"`
+	Headers    map[string]string `json:"headers"`
+	Body       string            `json:"body"`
+}
+
 type specStep struct {
 	Title string `json:"title"`
 	Ms    int64  `json:"ms"`
@@ -86,20 +136,24 @@ type specStep struct {
 }
 
 type specRequest struct {
-	File    string `json:"file"`
-	Origin  string `json:"origin,omitempty"`
-	Worker  int    `json:"worker"`
-	Test    int    `json:"test"`
-	List    bool   `json:"list,omitempty"`
-	Close   bool   `json:"close,omitempty"`
-	Base    string `json:"base,omitempty"`
-	Timeout string `json:"timeout,omitempty"`
-	Limit   string `json:"limit,omitempty"`
+	File    string          `json:"file"`
+	Origin  string          `json:"origin,omitempty"`
+	Worker  int             `json:"worker"`
+	Test    int             `json:"test"`
+	List    bool            `json:"list,omitempty"`
+	Close   bool            `json:"close,omitempty"`
+	Call    bool            `json:"call,omitempty"`
+	Run     specTest        `json:"run,omitempty"`
+	Global  json.RawMessage `json:"global,omitempty"`
+	Base    string          `json:"base,omitempty"`
+	Timeout string          `json:"timeout,omitempty"`
+	Limit   string          `json:"limit,omitempty"`
 }
 
 type specReply struct {
-	Report json.RawMessage `json:"report"`
-	Steps  []traceStep     `json:"steps,omitempty"`
+	Report   json.RawMessage `json:"report"`
+	Steps    []traceStep     `json:"steps,omitempty"`
+	Attached []specAttach    `json:"attached,omitempty"`
 }
 
 func (s *Session) channelOpen() (*channel, error) {
@@ -121,6 +175,7 @@ func (s *Session) channelOpen() (*channel, error) {
 	mux.HandleFunc(channelPath, c.socket)
 	mux.HandleFunc(clientPath, c.client)
 	mux.HandleFunc(specPath, c.spec)
+	mux.HandleFunc(nodePath, c.node)
 	go func() { _ = http.Serve(listener, mux) }()
 	s.channel = c
 	return c, nil
@@ -139,7 +194,7 @@ func (c *channel) client(w http.ResponseWriter, r *http.Request) {
 func (c *channel) spec(w http.ResponseWriter, r *http.Request) {
 	root := workDir()
 	rel := strings.TrimPrefix(r.URL.Path, specPath)
-	if inside, err := filepath.Rel(root, filepath.Join(root, rel)); err != nil || strings.HasPrefix(inside, "..") || !strings.HasSuffix(rel, ".ts") {
+	if inside, err := filepath.Rel(root, filepath.Join(root, rel)); err != nil || strings.HasPrefix(inside, "..") || !scriptName.MatchString(rel) {
 		http.Error(w, "not a spec of this project", http.StatusForbidden)
 		return
 	}
@@ -160,15 +215,19 @@ func (c *channel) spec(w http.ResponseWriter, r *http.Request) {
 
 func bundleSpec(root string, rel string) ([]byte, error) {
 	result := api.Build(api.BuildOptions{
-		Stdin:     &api.StdinOptions{Contents: "import " + strconv.Quote("./"+filepath.ToSlash(rel)) + ";\n", ResolveDir: root, Sourcefile: "spec.ts", Loader: api.LoaderTS},
+		Stdin:     &api.StdinOptions{Contents: "export * from " + strconv.Quote("./"+filepath.ToSlash(rel)) + ";\nimport * as spec from " + strconv.Quote("./"+filepath.ToSlash(rel)) + ";\nexport default spec.default;\n", ResolveDir: root, Sourcefile: "spec.ts", Loader: api.LoaderTS},
+		LogLevel:  api.LogLevelSilent,
 		Bundle:    true,
 		Format:    api.FormatESModule,
 		Platform:  api.PlatformBrowser,
 		Target:    api.ES2022,
 		Sourcemap: api.SourceMapInline,
 		Plugins: []api.Plugin{{Name: "nimonstrate", Setup: func(build api.PluginBuild) {
-			build.OnResolve(api.OnResolveOptions{Filter: `^(@playwright/test|node:url)$`}, func(api.OnResolveArgs) (api.OnResolveResult, error) {
+			build.OnResolve(api.OnResolveOptions{Filter: `^(@playwright/test|(node:)?(url|fs|path))$`}, func(api.OnResolveArgs) (api.OnResolveResult, error) {
 				return api.OnResolveResult{Path: clientPath, External: true}, nil
+			})
+			build.OnLoad(api.OnLoadOptions{Filter: `\.[cm]?[jt]sx?$`}, func(args api.OnLoadArgs) (api.OnLoadResult, error) {
+				return fileModule(args.Path)
 			})
 		}}},
 	})
@@ -299,13 +358,23 @@ func (c *channel) runner(message channelMessage, bound **specRunner, write func(
 		case (*bound).closed <- message.Params:
 		default:
 		}
-	case "step", "done":
+	case "step", "done", "attach":
 		run := c.current()
 		if run == nil {
 			return cli.Refused("no test is running", "")
 		}
 		if message.Method == "done" {
 			run.finish(message.Params)
+			return nil
+		}
+		if message.Method == "attach" {
+			var attached specAttach
+			if err := json.Unmarshal(message.Params, &attached); err != nil {
+				return err
+			}
+			run.mu.Lock()
+			run.attached = append(run.attached, attached)
+			run.mu.Unlock()
 			return nil
 		}
 		var step specStep
@@ -354,7 +423,7 @@ func (c *channel) open(rel string, request specRequest, limit time.Duration) (*s
 	runner := &specRunner{ready: make(chan json.RawMessage, 1), closed: make(chan json.RawMessage, 1)}
 	c.runners[rel] = runner
 	c.mu.Unlock()
-	query := url.Values{"channel": {strconv.Itoa(c.listener.Addr().(*net.TCPAddr).Port)}, "token": {c.token}, "worker": {strconv.Itoa(request.Worker)}, "base": {request.Base}, "timeout": {request.Timeout}}
+	query := url.Values{"channel": {strconv.Itoa(c.listener.Addr().(*net.TCPAddr).Port)}, "token": {c.token}, "worker": {strconv.Itoa(request.Worker)}, "base": {request.Base}, "timeout": {request.Timeout}, "root": {workDir()}}
 	tab, err := c.session.driver.openTab(orDefault(request.Origin, c.origin()) + specPath + filepath.ToSlash(rel) + "?" + query.Encode())
 	if err != nil {
 		c.drop(rel)
@@ -455,20 +524,185 @@ func init() {
 		}
 		run := c.begin()
 		defer c.end(run)
-		params, err := json.Marshal(specTest{Test: request.Test})
+		method, event := "run", any(request.Run)
+		if request.Call {
+			method, event = "call", specCall{Config: request.Global}
+			defer func() { _ = c.shut(rel, limit) }()
+		} else {
+			request.Run.Test = request.Test
+			event = request.Run
+		}
+		params, err := json.Marshal(event)
 		if err != nil {
 			return nil, err
 		}
-		if err := runner.send(channelMessage{GUID: runnerGUID, Method: "run", Params: params}); err != nil {
+		if err := runner.send(channelMessage{GUID: runnerGUID, Method: method, Params: params}); err != nil {
 			return nil, &cli.Error{Code: cli.ExitFailure, Message: "the runner of " + rel + " is gone", Cause: err}
 		}
 		select {
 		case <-run.done:
 			run.mu.Lock()
 			defer run.mu.Unlock()
-			return specReply{Report: run.report, Steps: run.steps}, nil
+			return specReply{Report: run.report, Steps: run.steps, Attached: run.attached}, nil
 		case <-time.After(limit):
 			return nil, &cli.Error{Code: cli.ExitFailure, Message: rel + " did not finish within " + limit.String()}
 		}
+	}
+}
+
+func fileModule(path string) (api.OnLoadResult, error) {
+	if strings.Contains(path, string(filepath.Separator)+"node_modules"+string(filepath.Separator)) {
+		return api.OnLoadResult{}, nil
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil || !bytes.Contains(raw, []byte("import.meta.url")) {
+		return api.OnLoadResult{}, nil
+	}
+	contents := strings.ReplaceAll(string(raw), "import.meta.url", strconv.Quote((&url.URL{Scheme: "file", Path: filepath.ToSlash(path)}).String()))
+	loader := map[string]api.Loader{".ts": api.LoaderTS, ".mts": api.LoaderTS, ".cts": api.LoaderTS, ".tsx": api.LoaderTSX, ".jsx": api.LoaderJSX}[filepath.Ext(path)]
+	if loader == api.LoaderNone {
+		loader = api.LoaderJS
+	}
+	return api.OnLoadResult{Contents: &contents, Loader: loader, ResolveDir: filepath.Dir(path)}, nil
+}
+
+func (c *channel) node(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("Content-Type", "application/json")
+	if r.URL.Query().Get("token") != c.token {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	var request nodeRequest
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		http.Error(w, "unreadable node call", http.StatusBadRequest)
+		return
+	}
+	_ = json.NewEncoder(w).Encode(nodeCall(request))
+}
+
+func nodeCall(request nodeRequest) nodeReply {
+	if request.Op == "env" {
+		env := map[string]string{}
+		for _, pair := range os.Environ() {
+			key, value, _ := strings.Cut(pair, "=")
+			env[key] = value
+		}
+		return nodeReply{Value: env}
+	}
+	if request.Op == "temp" {
+		raw, err := base64.StdEncoding.DecodeString(request.Data)
+		if err != nil {
+			return nodeReply{Error: "EINVAL: the file payload is not base64", Code: "EINVAL"}
+		}
+		dir, err := os.MkdirTemp("", "nimon-upload-")
+		if err == nil {
+			path := filepath.Join(dir, filepath.Base(request.Path))
+			if err = os.WriteFile(path, raw, 0o600); err == nil {
+				return nodeReply{Value: path}
+			}
+		}
+		return nodeReply{Error: "EIO: " + err.Error(), Code: "EIO"}
+	}
+	root := workDir()
+	path := filepath.Clean(request.Path)
+	if inside, err := filepath.Rel(root, path); !filepath.IsAbs(path) || err != nil || strings.HasPrefix(inside, "..") {
+		return nodeReply{Error: "EACCES: " + request.Path + " is outside the project " + root, Code: "EACCES"}
+	}
+	var value any
+	var err error
+	switch request.Op {
+	case "read":
+		var raw []byte
+		raw, err = os.ReadFile(path)
+		value = string(raw)
+	case "write":
+		err = os.WriteFile(path, []byte(request.Data), 0o644)
+	case "append":
+		var file *os.File
+		if file, err = os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
+			_, err = file.WriteString(request.Data)
+			err = errors.Join(err, file.Close())
+		}
+	case "mkdir":
+		if request.Recursive {
+			err = os.MkdirAll(path, 0o755)
+		} else {
+			err = os.Mkdir(path, 0o755)
+		}
+	case "exists":
+		_, statErr := os.Stat(path)
+		value = statErr == nil
+	case "readdir":
+		var entries []os.DirEntry
+		entries, err = os.ReadDir(path)
+		names := []string{}
+		for _, entry := range entries {
+			names = append(names, entry.Name())
+		}
+		value = names
+	case "rm":
+		if request.Recursive {
+			err = os.RemoveAll(path)
+		} else {
+			err = os.Remove(path)
+		}
+	default:
+		return nodeReply{Error: "fs " + request.Op + " is not supported by nimon", Code: "ENOSYS"}
+	}
+	if err != nil {
+		code := "EIO"
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			code = "ENOENT"
+		case errors.Is(err, fs.ErrExist):
+			code = "EEXIST"
+		case errors.Is(err, fs.ErrPermission):
+			code = "EACCES"
+		}
+		return nodeReply{Error: code + ": " + err.Error(), Code: code}
+	}
+	return nodeReply{Value: value}
+}
+
+func (s *Session) fetch(request fetchRequest) (fetchReply, error) {
+	limit, err := patience(request.Timeout)
+	if err != nil {
+		return fetchReply{}, err
+	}
+	var body io.Reader
+	if request.Body != "" {
+		body = strings.NewReader(request.Body)
+	}
+	outgoing, err := http.NewRequest(orDefault(request.Method, http.MethodGet), request.URL, body)
+	if err != nil {
+		return fetchReply{}, cli.Rejected("fetch "+request.URL+": "+err.Error(), "")
+	}
+	for name, value := range request.Headers {
+		outgoing.Header.Set(name, value)
+	}
+	response, err := (&http.Client{Timeout: limit}).Do(outgoing)
+	if err != nil {
+		return fetchReply{}, &cli.Error{Code: cli.ExitFailure, Message: "fetch " + request.URL + " failed", Cause: err}
+	}
+	defer response.Body.Close()
+	received, err := io.ReadAll(response.Body)
+	if err != nil {
+		return fetchReply{}, &cli.Error{Code: cli.ExitFailure, Message: "fetch " + request.URL + " broke off while answering", Cause: err}
+	}
+	headers := map[string]string{}
+	for name, values := range response.Header {
+		headers[strings.ToLower(name)] = strings.Join(values, ", ")
+	}
+	return fetchReply{URL: response.Request.URL.String(), Status: response.StatusCode, StatusText: http.StatusText(response.StatusCode), Headers: headers, Body: string(received)}, nil
+}
+
+func init() {
+	ops["fetch"] = func(s *Session, payload json.RawMessage) (any, error) {
+		request, err := decode[fetchRequest](payload)
+		if err != nil {
+			return nil, err
+		}
+		return s.fetch(request)
 	}
 }

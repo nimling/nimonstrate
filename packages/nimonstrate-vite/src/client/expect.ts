@@ -78,10 +78,10 @@ function desktopSpec(name: string, args: any[]): { params: Record<string, unknow
 function pageCheck(page: Page, name: string, args: any[], not: boolean): Promise<unknown> {
   const [first, options] = args
   if (name === 'toHaveURL' && typeof first !== 'function') {
-    return call('expect', { target: 'page', kind: 'url', arg: first instanceof RegExp ? regex(first) : exactURL(page.resolve(first)), not, timeout: ms(options?.timeout) })
+    return call('expect', { target: 'page', kind: 'url', arg: first instanceof RegExp ? regex(first) : exactURL(page.resolve(first)), not, timeout: ms(options?.timeout ?? config.expect) })
   }
   if (name === 'toHaveTitle') {
-    return call('expect', { target: 'page', kind: 'title', arg: first instanceof RegExp ? regex(first) : `/^${escaped(first)}$/`, not, timeout: ms(options?.timeout) })
+    return call('expect', { target: 'page', kind: 'title', arg: first instanceof RegExp ? regex(first) : `/^${escaped(first)}$/`, not, timeout: ms(options?.timeout ?? config.expect) })
   }
   return unsupported(`expect(page).${name}`)
 }
@@ -146,7 +146,7 @@ const generic: Record<string, (received: any, ...args: any[]) => boolean> = {
 async function check(subject: unknown, name: string, args: any[], not: boolean): Promise<void> {
   if (subject instanceof Locator) {
     const spec = locatorSpec(name, args)
-    await call('expect', { target: subject.target, kind: spec.kind, arg: spec.arg, not, timeout: ms(spec.options?.timeout) })
+    await call('expect', { target: subject.target, kind: spec.kind, arg: spec.arg, not, timeout: ms(spec.options?.timeout ?? config.expect) })
     return
   }
   if (subject instanceof DesktopLocator) {
@@ -170,7 +170,7 @@ async function check(subject: unknown, name: string, args: any[], not: boolean):
 const sleep = (wait: number) => new Promise((done) => setTimeout(done, wait))
 
 async function retry(run: () => Promise<void>, options: Options & { intervals?: number[] } = {}): Promise<void> {
-  const deadline = Date.now() + (options.timeout ?? config.timeout)
+  const deadline = Date.now() + (options.timeout ?? config.expect)
   const intervals = options.intervals ?? [100, 250, 500, 1000]
   for (let attempt = 0; ; attempt++) {
     try {

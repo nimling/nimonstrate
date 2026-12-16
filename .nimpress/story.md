@@ -95,6 +95,25 @@ test('loads the items', async ({ page, request, shop }) => {
 6. A project type checks its specs by mapping `@playwright/test` to `@nimling/nimonstrate-vite/test` in `tsconfig` `paths`; the declarations are trimmed from Playwright's own and carry what the client implements.
 7. The `desktop` fixture drives a native macOS app through the `desktop` ops: `desktop.window('Calculator').getByRole('button', { name: '7' }).click()`, `getByText`, `getByLabel`, `fill`, `type`, `press` with any key or chord `press` takes, such as `Meta+Shift+K`, `menu`, and `expect(...).toBeVisible()`, `toBeEnabled()`, `toHaveText()`, the whole title or value with whitespace folded, and `toContainText()`, a substring, both taking a RegExp, retried. A test that uses only `desktop` needs no page. In a `.nimon.md`, `desktop ...` lines run as steps.
 
+### A Playwright config
+
+With a `playwright.config.ts`, `.mts`, `.js` or `.mjs` at the project root, `tests run` reads it the way Playwright does, through a runner tab, so its imports, `process.env` and `defineConfig` and `devices` from `@playwright/test` work.
+
+8. `testDir`, `testMatch` and `testIgnore`, for the config and per project, pick the files: a glob matched as `**/<glob>` against the absolute path, or a RegExp; without a `testMatch` the default `**/*.@(spec|test).?(c|m)[jt]s?(x)`. Every script under the folders named is a candidate, so a spec that imports `./fixtures` rather than `@playwright/test` is found.
+9. `projects` run in the order their `dependencies` allow: a project waits for the ones it depends on, and when one of those failed its tests are `skipped`. Naming a file runs the projects its projects depend on in full, as Playwright does. A test of a project is listed as `[<project>] › <file> › <title>`.
+10. `timeout` is the test timeout and the action timeout, `expect.timeout` the timeout of every `expect`, `retries` the retries when `--retries` is not given, and `use` merged with a project's `use` gives `baseURL` and `viewport`. `devices` holds the desktop entries with their viewport. `use.baseURL` is the base url of the run when `NIMON_BASE_URL` is not set.
+11. `globalSetup` and `globalTeardown` are modules whose default export runs once, in a runner tab, before every project and after the last one; a teardown that fails is a failed result of its own.
+12. `webServer` is started as `service up` starts a service, from the config's folder with its `env`, when its `url` or `port` does not answer, reused when it does and `reuseExistingServer` is set, refused when it is not, and stopped when the run ends.
+
+### Node in the runner
+
+Playwright runs test code in Node and nimon in a runner tab of the browser, so the runner gives that code what it reads from Node.
+
+13. `fs` and `node:fs` (`readFileSync` and the other sync calls with the utf8 encoding), `path` and `node:path`, `url` and `node:url` resolve to the client module. `fs` reaches the daemon over a synchronous request to `/@nimonstrate/node`, held to files inside the project.
+14. `process.env` is the environment `tests run` runs with and `process.cwd()` the project root; `Buffer` decodes and encodes base64 and utf8; `import.meta.url` in a module of the test is its `file:` url.
+15. `fetch` in test code goes through the daemon's `fetch` op, with no CORS and no cookies of the page, as in Node.
+16. `page.on('request' | 'response' | 'requestfinished' | 'requestfailed')` with `headers()` and the whole body, `page.waitForFunction`, `testInfo.file`, `testInfo.attach` with a body, written beside the trace, and `setInputFiles` with `{ name, mimeType, buffer }`.
+
 `tests import <spec|dir>... [--out <dir> --base-url <url>]` converts Playwright specs into `.nimon.md` files, the cleaner form to keep, and prints per file the tests it wrote and every line that did not map. `history export <id> --as test` writes the same style from a recorded session, `--as playwright` a `.spec.ts` Playwright runs too, and `--as nimon.md` markdown, so a check an agent did is exported rather than written by hand.
 
 ## Running

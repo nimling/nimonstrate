@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import type { HtmlTagDescriptor, Plugin, ResolvedConfig, ViteDevServer } from 'vite'
 import { type Manifest, isSource, scanManifest, writeManifest } from './manifest'
 import { stripMarkup } from './markup'
@@ -21,7 +21,12 @@ export const RUNTIME_PATH = '/@nimonstrate/runtime'
 export const MANIFEST_PATH = '/@nimonstrate/manifest.json'
 export const TEST_PATH = '/@nimonstrate/test'
 export const SPEC_PATH = '/@nimonstrate/spec/'
-const TEST_SOURCES = new Set(['@playwright/test', 'node:url'])
+const NODE_SOURCES = new Set(['fs', 'node:fs', 'path', 'node:path', 'url', 'node:url'])
+
+export function specEntry(path: string): string {
+  const source = JSON.stringify(path)
+  return `export * from ${source}\nimport * as spec from ${source}\nexport default spec.default\n`
+}
 
 export function specWrapper(): string {
   return `<!doctype html><meta charset="utf-8"><script type="module">import { boot } from '${TEST_PATH}'; boot(location.pathname + location.search)</script>`
@@ -55,6 +60,7 @@ function nimonstrate(options: NimonstrateOptions = {}): Plugin {
 
   const runtime = () => readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'overlay.iife.js'), 'utf8')
   const client = () => readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'client.js'), 'utf8')
+  const runnerModules = new Set<string>()
   const rescan = () => {
     manifest = scanManifest(root, prefix)
     writeManifest(root, manifest)
@@ -82,15 +88,27 @@ function nimonstrate(options: NimonstrateOptions = {}): Plugin {
         transforms.push(transform)
       }
     },
-    resolveId(source) {
+    async resolveId(source, importer) {
       if (command !== 'serve') return null
       const path = source.split('?')[0]
-      if (TEST_SOURCES.has(path) || path === TEST_PATH) return TEST_PATH
-      return path.startsWith(SPEC_PATH) ? path : null
+      if (path === TEST_PATH || path === '@playwright/test') return TEST_PATH
+      if (path.startsWith(SPEC_PATH)) return path
+      if (!importer || !runnerModules.has(importer.split('?')[0])) return null
+      if (NODE_SOURCES.has(path)) return TEST_PATH
+      const resolved = await this.resolve(source, importer, { skipSelf: true })
+      if (resolved && !resolved.external) runnerModules.add(resolved.id.split('?')[0])
+      return resolved
     },
     load(id) {
       if (id === TEST_PATH) return client()
-      return id.startsWith(SPEC_PATH) ? `import ${JSON.stringify('/' + id.slice(SPEC_PATH.length))}\n` : null
+      if (!id.startsWith(SPEC_PATH)) return null
+      runnerModules.add(id)
+      return specEntry('/' + id.slice(SPEC_PATH.length))
+    },
+    transform(code, id) {
+      const file = id.split('?')[0]
+      if (!runnerModules.has(file) || !code.includes('import.meta.url')) return null
+      return code.replaceAll('import.meta.url', JSON.stringify(pathToFileURL(file).href))
     },
     transformIndexHtml: {
       order: 'pre',

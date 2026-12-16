@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -196,7 +197,7 @@ func TestSpecServedWithItsImportsBundled(t *testing.T) {
 	if status, _ := get(specPath+"../../etc/passwd.ts", "*/*"); status != http.StatusForbidden {
 		t.Fatalf("a path outside the project is served: %d", status)
 	}
-	if status, _ := get(specPath+"e2e/helper.js", "*/*"); status != http.StatusForbidden {
+	if status, _ := get(specPath+"e2e/notes.md", "*/*"); status != http.StatusForbidden {
 		t.Fatalf("a file that is no spec source is served: %d", status)
 	}
 	if status, client := get(clientPath, "*/*"); status == http.StatusOK && !strings.Contains(client, "boot") {
@@ -317,6 +318,17 @@ func stopBrowser(t *testing.T, binary string, dir string) {
 	session := "script-e2e-" + shortHash(t.Name())
 	nimon(t, binary, dir, nil, "open", "--session", session, "--isolated", "--headless=true")
 	nimon(t, binary, dir, nil, "close", "--browser", "--session", session)
+	profile, err := profileDir("nimon-dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
+		processes, _ := browserProcesses()
+		if !slices.ContainsFunc(processes, func(process browserProcess) bool { return process.DataDir == profile }) {
+			return
+		}
+	}
+	t.Fatalf("the browser on %s still runs after close --browser", profile)
 }
 
 func shopApp(t *testing.T) *httptest.Server {

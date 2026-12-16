@@ -1,6 +1,7 @@
 import { Desktop } from './desktop'
 import { expect, softFailures } from './expect'
 import { APIRequestContext, BrowserContext, Page } from './page'
+import { installNode } from './node'
 import { call, config, connect, send, unsupported } from './rpc'
 
 type Fn = (fixtures: any, info: TestInfo) => unknown
@@ -13,6 +14,7 @@ interface Def {
   auto?: boolean
   option?: boolean
   deps?: string[]
+  parent?: Def
 }
 
 type Table = Record<string, Def>
@@ -48,6 +50,7 @@ interface Case {
 export interface TestInfo {
   title: string
   titlePath: string[]
+  file: string
   project: { name: string }
   workerIndex: number
   parallelIndex: number
@@ -59,6 +62,15 @@ export interface TestInfo {
   fail(condition?: boolean, reason?: string): void
   slow(condition?: boolean, reason?: string): void
   setTimeout(timeout: number): void
+  attach(name: string, options: { body?: string; contentType?: string; path?: string }): Promise<void>
+}
+
+export interface Settings {
+  test?: number
+  project?: string
+  use?: Record<string, unknown>
+  timeout?: number
+  expect?: number
 }
 
 class Skipped extends Error {}
@@ -95,14 +107,14 @@ export function fixtureNames(fn: Function): string[] {
     .filter(Boolean)
 }
 
-function define(entry: unknown): Def {
+function define(entry: unknown, parent?: Def): Def {
   const [first, extra] = Array.isArray(entry) ? entry : [entry, {}]
-  const base: Def = { scope: extra.scope ?? 'test', auto: extra.auto, option: extra.option }
+  const base: Def = { scope: extra.scope ?? parent?.scope ?? 'test', auto: extra.auto, option: extra.option ?? parent?.option, parent }
   return typeof first === 'function' ? { ...base, fn: first } : { ...base, value: first }
 }
 
 interface Scope {
-  values: Map<string, Promise<unknown>>
+  values: Map<Def, Promise<unknown>>
   teardowns: (() => Promise<unknown>)[]
 }
 
@@ -125,15 +137,19 @@ async function resolve(name: string, ctx: Context): Promise<unknown> {
   if (!def) throw new Error(`Unknown fixture "${name}"`)
   if (ctx.hook && perTest.includes(name)) throw new Error(`"context" and "page" fixtures are not supported in "${ctx.hook}" since they are created on a per-test basis.`)
   if (name in ctx.use && (def.option || !def.fn)) return ctx.use[name]
-  const home = ctx.scopes[def.scope]
-  if (!home.values.has(name)) home.values.set(name, create(def, home, ctx))
-  return home.values.get(name)
+  return instance(name, def, ctx)
 }
 
-async function create(def: Def, home: Scope, ctx: Context): Promise<unknown> {
+function instance(name: string, def: Def, ctx: Context): Promise<unknown> {
+  const home = ctx.scopes[def.scope]
+  if (!home.values.has(def)) home.values.set(def, create(name, def, home, ctx))
+  return home.values.get(def)!
+}
+
+async function create(name: string, def: Def, home: Scope, ctx: Context): Promise<unknown> {
   if (!def.fn) return def.value
   const args: Record<string, unknown> = {}
-  for (const dep of def.deps ?? fixtureNames(def.fn)) args[dep] = await resolve(dep, ctx)
+  for (const dep of def.deps ?? fixtureNames(def.fn)) args[dep] = dep === name && def.parent ? await instance(name, def.parent, ctx) : await resolve(dep, ctx)
   let release!: () => void
   const released = new Promise<void>((done) => (release = done))
   let finished!: Promise<unknown>
@@ -249,7 +265,7 @@ export function makeTest(table: Table) {
     active?.info.setTimeout(timeout)
   }
   test.expect = expect
-  test.extend = (extra: Record<string, unknown>) => makeTest({ ...table, ...Object.fromEntries(Object.entries(extra).map(([name, entry]) => [name, define(entry)])) })
+  test.extend = (extra: Record<string, unknown>) => makeTest({ ...table, ...Object.fromEntries(Object.entries(extra).map(([name, entry]) => [name, define(entry, table[name])])) })
   return test
 }
 
@@ -287,14 +303,14 @@ async function hook(item: Hook, use: Record<string, unknown>, info: TestInfo): P
   }
 }
 
-export async function run(index: number): Promise<Result> {
+export async function run(index: number, settings: Settings = {}): Promise<Result> {
   const entry = cases.find((one) => one.index === index)
   if (!entry) throw new Error(`no test has the index ${index}`)
   const began = Date.now()
   const suites = chain(entry.suite)
-  const use = Object.assign({}, ...suites.map((one) => one.use))
+  const use = Object.assign({}, settings.use, ...suites.map((one) => one.use))
   const declared = entry.skip || entry.suite.skip
-  const state = { skip: declared, fail: entry.fail, slow: entry.slow, timeout: suites.map((one) => one.timeout).filter((one) => one !== undefined).pop() ?? 30000 }
+  const state = { skip: declared, fail: entry.fail, slow: entry.slow, timeout: suites.map((one) => one.timeout).filter((one) => one !== undefined).pop() ?? settings.timeout ?? 30000 }
   let timer: ReturnType<typeof setTimeout> | undefined
   let expire!: (error: Error) => void
   const expired = new Promise<never>((_, reject) => (expire = reject))
@@ -307,7 +323,8 @@ export async function run(index: number): Promise<Result> {
   const info: TestInfo = {
     title: entry.title,
     titlePath: titlePath(entry),
-    project: { name: 'nimon' },
+    file: `${config.root}/${spec.file}`,
+    project: { name: settings.project ?? '' },
     workerIndex: config.worker,
     parallelIndex: config.worker,
     retry: 0,
@@ -322,6 +339,10 @@ export async function run(index: number): Promise<Result> {
     setTimeout: (timeout: number) => {
       state.timeout = timeout
       rearm()
+    },
+    attach: async (name, options) => {
+      if (options.path !== undefined || options.body === undefined) unsupported('testInfo.attach with a path')
+      await send('runner', 'attach', { name, contentType: options.contentType ?? 'text/plain', body: options.body })
     },
   }
   lastInfo = info
@@ -390,20 +411,60 @@ function milliseconds(value: string | null): number {
   return found ? Number(found[1]) * { ms: 1, s: 1000, m: 60000 }[found[2] ?? 'ms']! : 5000
 }
 
-async function answer(method: string, params: { test?: number }): Promise<void> {
-  if (method === 'run') await send('runner', 'done', await run(params.test ?? -1).catch((error) => ({ status: 'failed', error: text(error), duration: 0 })))
+async function answer(method: string, params: Settings & { config?: unknown }): Promise<void> {
+  if (method === 'run') {
+    config.timeout = (params.use?.actionTimeout as number | undefined) || params.timeout || config.timeout
+    config.expect = params.expect ?? config.expect
+    await send('runner', 'done', await run(params.test ?? -1, params).catch((error) => ({ status: 'failed', error: text(error), duration: 0 })))
+  }
+  if (method === 'call') await send('runner', 'done', await callDefault(params.config))
   if (method === 'close') await send('runner', 'closed', await close())
 }
 
-export async function boot(spec: string): Promise<void> {
-  const query = new URL(location.href).searchParams
-  Object.assign(config, { base: query.get('base') ?? '', timeout: milliseconds(query.get('timeout')), worker: Number(query.get('worker') ?? 0) })
-  const file = decodeURIComponent(location.pathname.replace(/^\/@nimonstrate\/spec\//, ''))
-  await connect(`ws://127.0.0.1:${query.get('channel')}/channel?token=${query.get('token')}`, WebSocket, (method, params) => void answer(method, params))
+const spec = { file: '', module: {} as Record<string, unknown> }
+
+async function callDefault(config: unknown): Promise<Result> {
+  const began = Date.now()
   try {
-    await import(/* @vite-ignore */ spec)
-    await send('runner', 'ready', { file, ...list() })
+    const fn = spec.module.default
+    if (typeof fn !== 'function') throw new Error(`${spec.file} has no default export to call`)
+    await fn(config)
+    return { status: 'passed', duration: Date.now() - began }
   } catch (error) {
-    await send('runner', 'ready', { file, tests: [], error: text(error) })
+    return { status: 'failed', error: text(error), duration: Date.now() - began }
   }
+}
+
+const serialized = (_: string, value: unknown) => (value instanceof RegExp ? { regexp: value.source, flags: value.flags } : value)
+
+export async function boot(entry: string): Promise<void> {
+  const query = new URL(location.href).searchParams
+  const timeout = milliseconds(query.get('timeout'))
+  const channel = `127.0.0.1:${query.get('channel')}`
+  Object.assign(config, { base: query.get('base') ?? '', timeout, expect: timeout, worker: Number(query.get('worker') ?? 0), root: query.get('root') ?? '', node: `http://${channel}/@nimonstrate/node?token=${query.get('token')}` })
+  spec.file = decodeURIComponent(location.pathname.replace(/^\/@nimonstrate\/spec\//, ''))
+  await connect(`ws://${channel}/channel?token=${query.get('token')}`, WebSocket, (method, params) => void answer(method, params))
+  try {
+    installNode()
+    spec.module = await import(/* @vite-ignore */ entry)
+    const exported = spec.module.default
+    const loaded = exported && typeof exported === 'object' ? { config: JSON.parse(JSON.stringify(exported, serialized)) } : {}
+    await send('runner', 'ready', { file: spec.file, ...list(), ...loaded })
+  } catch (error) {
+    await send('runner', 'ready', { file: spec.file, tests: [], error: text(error) })
+  }
+}
+
+export function defineConfig<T extends object>(config: T, ...more: T[]): T {
+  if (more.length) unsupported('defineConfig with more than one config')
+  return config
+}
+
+const desktop = { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1, isMobile: false, hasTouch: false }
+
+export const devices: Record<string, typeof desktop> = {
+  'Desktop Chrome': desktop,
+  'Desktop Edge': desktop,
+  'Desktop Firefox': desktop,
+  'Desktop Safari': desktop,
 }

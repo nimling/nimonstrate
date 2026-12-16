@@ -1,6 +1,13 @@
 package nimonstrate
 
-import "testing"
+import (
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/gobwas/ws"
+)
 
 func TestURLMatches(t *testing.T) {
 	if urlMatches("https://app.example.com/settings", "https://app.example.com/settings") != 3 {
@@ -112,5 +119,25 @@ func TestPostModeGuard(t *testing.T) {
 	}
 	if err := s.guardKey("\r", nil, "Enter"); err != nil {
 		t.Fatal("post mode refuses Enter")
+	}
+}
+
+func TestBidiOpenKnowsAProxyByItsSessionUpgrade(t *testing.T) {
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/session" || r.Header.Get("Upgrade") == "" {
+			return
+		}
+		if conn, _, _, err := ws.UpgradeHTTP(r, w); err == nil {
+			_ = conn.Close()
+		}
+	}))
+	t.Cleanup(proxy.Close)
+	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	t.Cleanup(plain.Close)
+	if !bidiOpen(proxy.Listener.Addr().(*net.TCPAddr).Port) {
+		t.Fatal("a proxy that upgrades /session is not taken for BiDi")
+	}
+	if bidiOpen(plain.Listener.Addr().(*net.TCPAddr).Port) {
+		t.Fatal("a server that upgrades nothing is taken for BiDi")
 	}
 }

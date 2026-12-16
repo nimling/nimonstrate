@@ -4,7 +4,7 @@ import { expect } from '../src/client/expect'
 import { Locator } from '../src/client/locator'
 import { APIRequestContext, Page } from '../src/client/page'
 import { connect, use } from '../src/client/rpc'
-import { close, fixtureNames, list, run, test } from '../src/client/test'
+import { close, defineConfig, devices, fixtureNames, list, run, test } from '../src/client/test'
 
 interface Sent {
   guid: string
@@ -160,7 +160,7 @@ describe('page', () => {
     const page = new Page(() => '')
     await page.evaluate((n: number) => n + 1, 2)
     check(last().params.expression).toContain('(2)')
-    check(() => page.on('response' as never, () => undefined)).toThrow("page.on('response') is not supported by nimon")
+    check(() => page.on('popup' as never, () => undefined)).toThrow("page.on('popup') is not supported by nimon")
   })
 })
 
@@ -362,5 +362,74 @@ describe('server events', () => {
     await connect('ws://127.0.0.1:1/channel?token=t', Socket as never, (method, params) => heard.push([method, params]))
     socket.onmessage?.({ data: JSON.stringify({ guid: 'runner', method: 'run', params: { test: 2 } }) })
     check(heard).toEqual([['run', { test: 2 }]])
+  })
+})
+
+describe('playwright parity for the portal', () => {
+  it('lets an override of a built-in fixture build on the base one, with the run settings, file and attach', async () => {
+    const order: string[] = []
+    let seenInfo: any
+    const wrapped = test.extend({
+      page: async ({ page }: { page: Page }, use: (page: Page) => Promise<void>, info: any) => {
+        order.push(`wrap ${page instanceof Page} ${info.file}`)
+        await use(page)
+        order.push('unwrap')
+      },
+    })
+    wrapped('uses the wrapped page', async ({ page, baseURL }: { page: Page; baseURL: string }, info: any) => {
+      seenInfo = info
+      order.push(`test ${page instanceof Page} ${baseURL} ${info.project.name} ${info.timeout}`)
+      await info.attach('api-coverage', { body: '<p>ok</p>', contentType: 'text/html' })
+    })
+    const index = list().tests.find((one) => one.title === 'uses the wrapped page')!.index
+    const result = await run(index, { project: 'chromium', use: { baseURL: 'http://localhost:4201', viewport: { width: 1280, height: 720 }, trace: 'retain-on-failure' }, timeout: 90000, expect: 15000 })
+    check(result.status).toBe('passed')
+    check(order[0]).toMatch(/^wrap true \//)
+    check(order.slice(1)).toEqual(['test true http://localhost:4201 chromium 90000', 'unwrap'])
+    check(seenInfo.file.endsWith('.ts') || seenInfo.file.startsWith('/')).toBe(true)
+    check(sent.find((one) => one.method === 'resize')?.params).toEqual({ viewport: '1280x720' })
+    check(sent.find((one) => one.method === 'attach')).toEqual({ guid: 'runner', method: 'attach', params: { name: 'api-coverage', contentType: 'text/html', body: '<p>ok</p>' } })
+    await close()
+  })
+
+  it('emits request and response events from the network log, each once, with headers and the full body', async () => {
+    const page = new Page(() => 'http://localhost:4201')
+    const now = new Date().toISOString()
+    const rows = [
+      { seq: 4, at: now, method: 'GET', url: 'http://localhost:4202/api/me', status: 200, response_headers: { 'content-type': 'application/json' }, response_body: '{"data":{"id":"u1"}}' },
+      { seq: 5, at: now, method: 'PUT', url: 'http://localhost:4202/api/me', pending: true, request_body: '{"user_name":"x"}' },
+    ]
+    answers.network = () => rows
+    answers.inspect = () => []
+    const seen: string[] = []
+    page.on('request', (request: any) => seen.push(`request ${request.method()} ${request.url()}`))
+    page.on('response', async (response: any) => {
+      seen.push(`response ${response.status()} ${response.headers()['content-type']} ${JSON.stringify(await response.json())} ${response.request().method()}`)
+    })
+    await page.dispose()
+    check(sent.filter((one) => one.method === 'network').map((one) => one.params)).toEqual([{ since: 0, raw: true }])
+    check(seen).toEqual(['request GET http://localhost:4202/api/me', 'request PUT http://localhost:4202/api/me', 'response 200 application/json {"data":{"id":"u1"}} GET'])
+    rows[1] = { ...rows[1], pending: false, status: 200 } as never
+    const again = new Page(() => '')
+    const twice: string[] = []
+    again.on('response', (response: any) => twice.push(response.url()))
+    await again.dispose()
+    check(twice).toEqual(['http://localhost:4202/api/me', 'http://localhost:4202/api/me'])
+  })
+
+  it('waits for a function in the page by polling it there', async () => {
+    answers.eval = () => true
+    const page = new Page(() => '')
+    await page.waitForFunction(() => !document.querySelector('.svc-spinner'), undefined, { timeout: 4000 })
+    const expression = String(last().params.expression)
+    check(expression).toMatch(/document\.querySelector\(["']\.svc-spinner["']\)/)
+    check(expression).toContain('requestAnimationFrame(tick)')
+    check(expression).toContain('Timeout 4000ms exceeded')
+  })
+
+  it('reads a config through defineConfig and the desktop devices', () => {
+    const config = defineConfig({ use: { ...devices['Desktop Chrome'], baseURL: 'http://localhost:4201' } })
+    check(config.use.viewport).toEqual({ width: 1280, height: 720 })
+    check(() => defineConfig({}, {})).toThrow('defineConfig with more than one config is not supported by nimon')
   })
 })

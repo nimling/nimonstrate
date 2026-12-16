@@ -11,6 +11,9 @@ interface Row {
   pending?: boolean
   request_body?: unknown
   response_body?: unknown
+  request_headers?: Record<string, string>
+  response_headers?: Record<string, string>
+  failed?: string
 }
 
 const text = (body: unknown): string => (body === undefined || body === null ? '' : typeof body === 'string' ? body : JSON.stringify(body))
@@ -22,6 +25,15 @@ export class Request {
   }
   method(): string {
     return this.row.method
+  }
+  headers(): Record<string, string> {
+    return { ...this.row.request_headers }
+  }
+  async allHeaders(): Promise<Record<string, string>> {
+    return this.headers()
+  }
+  failure(): { errorText: string } | null {
+    return this.row.failed ? { errorText: this.row.failed } : null
   }
   postData(): string | null {
     return this.row.request_body === undefined ? null : text(this.row.request_body)
@@ -45,6 +57,12 @@ export class Response {
   }
   ok(): boolean {
     return this.status() >= 200 && this.status() < 300
+  }
+  headers(): Record<string, string> {
+    return { ...this.row.response_headers }
+  }
+  async allHeaders(): Promise<Record<string, string>> {
+    return this.headers()
   }
   request(): Request {
     return new Request(this.row)
@@ -153,6 +171,11 @@ export class Page {
   private listeners = new Map<string, Listener[]>()
   private polling?: ReturnType<typeof setInterval>
   private seen = ''
+  private watching = 0
+  private settled = 0
+  private requested = new Set<number>()
+  private answered = new Set<number>()
+  private draining?: Promise<void>
 
   constructor(private base: () => string) {}
 
@@ -256,7 +279,7 @@ export class Page {
     }
     const created = Date.now() - 50
     return this.poll(options.timeout, async () => {
-      const rows: Row[] = await call('network', { since: 0 })
+      const rows: Row[] = await call('network', { since: 0, raw: true })
       for (const row of rows) {
         if (Date.parse(row.at ?? '') < created || (!request && (row.pending || !row.status))) continue
         const value = make(row, false)
@@ -272,8 +295,18 @@ export class Page {
     return this.listen(match, options, true, (row) => new Request(row), 'waitForRequest')
   }
 
-  on(event: 'console' | 'pageerror', listener: Listener): this {
-    if (event !== 'console' && event !== 'pageerror') unsupported(`page.on('${event}')`)
+  async waitForFunction<R, A = undefined>(run: string | ((arg: A) => R), arg?: A, options: Timeout & { polling?: number | 'raf' } = {}): Promise<Awaited<R>> {
+    allow('waitForFunction', options, ['timeout', 'polling'])
+    const timeout = options.timeout ?? config.timeout
+    const predicate = typeof run === 'string' ? `() => (${run})` : String(run)
+    const polling = JSON.stringify(options.polling ?? 'raf')
+    const expression = `() => new Promise((resolve, reject) => { const predicate = (${predicate}); const arg = ${JSON.stringify(arg) ?? 'undefined'}; const deadline = Date.now() + ${timeout}; const tick = () => { let value; try { value = predicate(arg) } catch (error) { reject(error); return } if (value) { resolve(value); return } if (Date.now() > deadline) { reject(new Error('page.waitForFunction: Timeout ${timeout}ms exceeded.')); return } if (${polling} === 'raf' && document.visibilityState === 'visible') requestAnimationFrame(tick); else setTimeout(tick, ${polling} === 'raf' ? 16 : ${polling}) }; tick() })`
+    return call<Awaited<R>>('eval', { expression, timeout: ms() })
+  }
+
+  on(event: 'console' | 'pageerror' | 'request' | 'response' | 'requestfinished' | 'requestfailed', listener: Listener): this {
+    if (!pageEvents.includes(event)) unsupported(`page.on('${event}')`)
+    if (networkEvents.includes(event) && !this.watching) this.watching = Date.now() - 50
     this.listeners.set(event, [...(this.listeners.get(event) ?? []), listener])
     this.polling ??= setInterval(() => void this.drain(), 100)
     return this
@@ -282,13 +315,43 @@ export class Page {
     this.listeners.set(event, (this.listeners.get(event) ?? []).filter((one) => one !== listener))
     return this
   }
-  private async drain(): Promise<void> {
-    const lines: { at: string; kind: string; text: string }[] = await call('inspect', { what: 'console' }).catch(() => [])
-    for (const line of lines) {
-      if (line.at <= this.seen) continue
-      this.seen = line.at
-      if (line.kind === 'exception') for (const listener of this.listeners.get('pageerror') ?? []) listener(new Error(line.text))
-      else for (const listener of this.listeners.get('console') ?? []) listener({ type: () => line.kind, text: () => line.text })
+  private emit(event: string, value: unknown): void {
+    for (const listener of this.listeners.get(event) ?? []) listener(value)
+  }
+  private drain(): Promise<void> {
+    this.draining ??= (async () => {
+      const lines: { at: string; kind: string; text: string }[] = await call('inspect', { what: 'console' }).catch(() => [])
+      for (const line of lines) {
+        if (line.at <= this.seen) continue
+        this.seen = line.at
+        if (line.kind === 'exception') this.emit('pageerror', new Error(line.text))
+        else this.emit('console', { type: () => line.kind, text: () => line.text })
+      }
+      if (this.watching) await this.drainNetwork()
+    })().finally(() => (this.draining = undefined))
+    return this.draining
+  }
+  private async drainNetwork(): Promise<void> {
+    const rows: Row[] = await call('network', { since: this.settled, raw: true }).catch(() => [])
+    let contiguous = true
+    for (const row of rows) {
+      const seq = row.seq ?? 0
+      const finished = !row.pending && (!!row.status || !!row.failed)
+      if (contiguous && finished) this.settled = seq
+      else contiguous = false
+      if (Date.parse(row.at ?? '') < this.watching) continue
+      if (!this.requested.has(seq)) {
+        this.requested.add(seq)
+        this.emit('request', new Request(row))
+      }
+      if (!finished || this.answered.has(seq)) continue
+      this.answered.add(seq)
+      if (row.failed) {
+        this.emit('requestfailed', new Request(row))
+        continue
+      }
+      this.emit('response', new Response(row))
+      this.emit('requestfinished', new Request(row))
     }
   }
   async dispose(): Promise<void> {
@@ -297,6 +360,9 @@ export class Page {
     this.polling = undefined
   }
 }
+
+const networkEvents = ['request', 'response', 'requestfinished', 'requestfailed']
+const pageEvents = ['console', 'pageerror', ...networkEvents]
 
 export class BrowserContext {
   constructor(readonly request: APIRequestContext, private home: Page) {}

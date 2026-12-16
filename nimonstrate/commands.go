@@ -836,7 +836,10 @@ var testsListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		cases, err := expandSpecs(files, runFlags)
+		cases, config, err := expandSpecs(files, runFlags)
+		if config != nil {
+			defer config.stop()
+		}
 		if err != nil {
 			return err
 		}

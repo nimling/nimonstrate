@@ -41,17 +41,20 @@ const (
 var skippedDirs = map[string]bool{"node_modules": true, ".git": true, "dist": true, "build": true, "vendor": true, "recordings": true, "shots": true, "run": true, "test-results": true}
 
 type specCase struct {
-	ID     string
-	File   string
-	Story  *story
-	Test   string
-	Steps  []storyStep
-	Ts     bool
-	Index  int
-	Skip   bool
-	Group  string
-	Serial bool
-	Origin string
+	ID       string
+	File     string
+	Story    *story
+	Test     string
+	Steps    []storyStep
+	Ts       bool
+	Index    int
+	Skip     bool
+	Group    string
+	Serial   bool
+	Origin   string
+	Project  string
+	Needs    []string
+	Settings specTest
 }
 
 type traceStep struct {
@@ -100,8 +103,8 @@ func scripted(name string) bool {
 	return slices.ContainsFunc(tsSuffixes, func(suffix string) bool { return strings.HasSuffix(name, suffix) })
 }
 
-func discovered(path string, name string) bool {
-	if strings.HasSuffix(name, specSuffix) || strings.HasSuffix(name, playSuffix) {
+func discovered(path string, name string, configured bool) bool {
+	if strings.HasSuffix(name, specSuffix) || strings.HasSuffix(name, playSuffix) || (configured && scriptName.MatchString(name)) {
 		return true
 	}
 	if !scripted(name) {
@@ -113,6 +116,7 @@ func discovered(path string, name string) bool {
 
 func specFiles(dir string) ([]string, error) {
 	var files []string
+	configured := playwrightConfig() != ""
 	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
@@ -120,7 +124,7 @@ func specFiles(dir string) ([]string, error) {
 		if entry.IsDir() && path != dir && skippedDirs[entry.Name()] {
 			return filepath.SkipDir
 		}
-		if !entry.IsDir() && discovered(path, entry.Name()) {
+		if !entry.IsDir() && discovered(path, entry.Name(), configured) {
 			files = append(files, path)
 		}
 		return nil
@@ -157,7 +161,7 @@ func gatherSpecs(args []string) ([]string, []string, error) {
 			files = append(files, found...)
 			continue
 		}
-		if _, err := os.Stat(path); err == nil && (strings.HasSuffix(path, ".md") || scripted(path)) {
+		if _, err := os.Stat(path); err == nil && (strings.HasSuffix(path, ".md") || scripted(path) || (playwrightConfig() != "" && scriptName.MatchString(path))) {
 			files = append(files, path)
 			continue
 		}
@@ -171,36 +175,55 @@ func gatherSpecs(args []string) ([]string, []string, error) {
 	return slices.Compact(files), tags, nil
 }
 
-func expandSpecs(files []string, options runOptions) ([]specCase, error) {
+func expandSpecs(files []string, options runOptions) ([]specCase, *pwConfig, error) {
 	grep := options.Grep
 	var pattern *regexp.Regexp
 	if grep != "" {
 		compiled, err := regexp.Compile(grep)
 		if err != nil {
-			return nil, cli.Rejected("unreadable --grep "+grep+": "+err.Error(), "")
+			return nil, nil, cli.Rejected("unreadable --grep "+grep+": "+err.Error(), "")
 		}
 		pattern = compiled
 	}
 	var cases []specCase
-	listed, origin, err := collectSpecs(slices.DeleteFunc(slices.Clone(files), func(file string) bool { return !scripted(file) }), options)
+	listed, config, err := collectSpecs(slices.DeleteFunc(slices.Clone(files), func(file string) bool { return !scriptName.MatchString(file) }), options)
 	if err != nil {
-		return nil, err
+		return nil, config, err
+	}
+	for _, file := range slices.Sorted(maps.Keys(listed)) {
+		if !slices.Contains(files, file) {
+			files = append(files, file)
+		}
+	}
+	runs := []pwRun{{}}
+	if config.file != "" {
+		if runs, err = config.projects(); err != nil {
+			return nil, config, err
+		}
 	}
 	for _, file := range files {
-		if scripted(file) {
-			sc := &story{Name: relative(file), Path: file, Title: relative(file)}
-			for _, found := range listed[file] {
-				id := relative(file) + " › " + strings.Join(found.TitlePath, " › ")
-				if pattern != nil && !pattern.MatchString(id) && !pattern.MatchString(file) {
+		if scriptName.MatchString(file) {
+			for _, run := range runs {
+				if config.file != "" && !run.holds(file) {
 					continue
 				}
-				cases = append(cases, specCase{ID: id, File: file, Story: sc, Test: found.Title, Ts: true, Index: found.Index, Skip: found.Skip, Group: found.Group, Serial: found.Serial, Origin: origin})
+				sc := &story{Name: relative(file), Path: file, Title: relative(file), Retries: strconv.Itoa(run.retries)}
+				for _, found := range listed[file] {
+					id := relative(file) + " › " + strings.Join(found.TitlePath, " › ")
+					if run.name != "" {
+						id = "[" + run.name + "] › " + id
+					}
+					if pattern != nil && !pattern.MatchString(id) && !pattern.MatchString(file) {
+						continue
+					}
+					cases = append(cases, specCase{ID: id, File: file, Story: sc, Test: found.Title, Ts: true, Index: found.Index, Skip: found.Skip, Group: found.Group, Serial: found.Serial, Origin: config.origin, Project: run.name, Needs: run.needs, Settings: run.settings})
+				}
 			}
 			continue
 		}
 		parsed, err := parseStory(file)
 		if err != nil {
-			return nil, err
+			return nil, config, err
 		}
 		sc := &parsed
 		tests := sc.Tests
@@ -218,7 +241,7 @@ func expandSpecs(files []string, options runOptions) ([]specCase, error) {
 			cases = append(cases, specCase{ID: id, File: file, Story: sc, Test: test.Name, Steps: test.Steps})
 		}
 	}
-	return cases, nil
+	return cases, config, nil
 }
 
 var (
@@ -472,16 +495,20 @@ type specListed struct {
 }
 
 type specReport struct {
-	Tests  []specListed `json:"tests"`
-	Status string       `json:"status"`
-	Error  string       `json:"error"`
+	Tests  []specListed    `json:"tests"`
+	Status string          `json:"status"`
+	Error  string          `json:"error"`
+	Config json.RawMessage `json:"config"`
 }
 
 func specRequestFor(file string, origin string, worker int, index int, list bool) specRequest {
 	return specRequest{File: file, Origin: origin, Worker: worker, Test: index, List: list, Base: Setting("NIMON_BASE_URL"), Timeout: Setting("NIMON_TIMEOUT")}
 }
 
-func specOrigin() (string, error) {
+func specOrigin(config *pwConfig) (string, error) {
+	if err := config.serve(); err != nil {
+		return "", err
+	}
 	base := Setting("NIMON_BASE_URL")
 	if base == "" {
 		return "", nil
@@ -498,6 +525,9 @@ func specOrigin() (string, error) {
 			return ""
 		}
 		return parsed.Scheme + "://" + parsed.Host
+	}
+	if firstRaw(config.WebServer) != nil {
+		return served(), nil
 	}
 	if origin := served(); origin != "" {
 		return origin, nil
@@ -517,43 +547,131 @@ func specOrigin() (string, error) {
 	return served(), nil
 }
 
-func collectSpecs(files []string, options runOptions) (map[string][]specListed, string, error) {
-	if len(files) == 0 {
-		return nil, "", nil
+func loadedReport(reply specReply, file string) (specReport, error) {
+	var report specReport
+	if err := json.Unmarshal(reply.Report, &report); err != nil {
+		return report, err
 	}
-	origin, err := specOrigin()
-	if err != nil {
-		return nil, "", err
+	if report.Error != "" {
+		return report, cli.Rejected(relative(file)+" does not load: "+report.Error, "")
+	}
+	return report, nil
+}
+
+func collectSpecs(files []string, options runOptions) (map[string][]specListed, *pwConfig, error) {
+	config := &pwConfig{}
+	if len(files) == 0 {
+		return nil, config, nil
 	}
 	w := &worker{session: sessionName() + "-list-" + strconv.Itoa(os.Getpid()), options: options}
 	if err := w.open(false); err != nil {
-		return nil, "", err
+		return nil, config, err
 	}
 	defer w.finish()
+	if file := playwrightConfig(); file != "" {
+		var reply specReply
+		if err := callOn(w.session, "spec", specRequestFor(file, "", 0, -1, true), &reply); err != nil {
+			return nil, config, err
+		}
+		report, err := loadedReport(reply, file)
+		if err != nil {
+			return nil, config, err
+		}
+		if err := json.Unmarshal(report.Config, config); err != nil {
+			return nil, config, cli.Rejected(relative(file)+" exports no config Playwright reads: "+err.Error(), "")
+		}
+		config.file, config.raw = file, report.Config
+		runs, err := config.projects()
+		if err != nil {
+			return nil, config, err
+		}
+		files = slices.DeleteFunc(files, func(file string) bool {
+			return !slices.ContainsFunc(runs, func(run pwRun) bool { return run.holds(file) })
+		})
+		needed := map[string]bool{}
+		var need func(name string)
+		need = func(name string) {
+			if needed[name] {
+				return
+			}
+			needed[name] = true
+			for _, run := range runs {
+				if run.name == name {
+					for _, next := range run.needs {
+						need(next)
+					}
+				}
+			}
+		}
+		for _, run := range runs {
+			if slices.ContainsFunc(files, run.holds) {
+				for _, name := range run.needs {
+					need(name)
+				}
+			}
+		}
+		for _, run := range runs {
+			if !needed[run.name] {
+				continue
+			}
+			found, err := specFiles(run.dir)
+			if err != nil {
+				return nil, config, err
+			}
+			for _, file := range found {
+				if run.holds(file) && !slices.Contains(files, file) {
+					files = append(files, file)
+				}
+			}
+		}
+		if base := config.baseURL(); base != "" && Setting("NIMON_BASE_URL") == "" {
+			if err := os.Setenv("NIMON_BASE_URL", base); err != nil {
+				return nil, config, err
+			}
+		}
+	} else {
+		files = slices.DeleteFunc(files, func(file string) bool { return !scripted(file) })
+	}
+	origin, err := specOrigin(config)
+	if err != nil {
+		return nil, config, err
+	}
+	config.origin = origin
 	listed := map[string][]specListed{}
 	for _, file := range files {
 		var reply specReply
 		if err := callOn(w.session, "spec", specRequestFor(file, origin, 0, -1, true), &reply); err != nil {
-			return nil, "", err
+			return nil, config, err
 		}
-		var report specReport
-		if err := json.Unmarshal(reply.Report, &report); err != nil {
-			return nil, "", err
-		}
-		if report.Error != "" {
-			return nil, "", cli.Rejected(relative(file)+" does not load: "+report.Error, "")
+		report, err := loadedReport(reply, file)
+		if err != nil {
+			return nil, config, err
 		}
 		listed[file] = report.Tests
 	}
-	return listed, origin, nil
+	return listed, config, nil
 }
 
 func (w *worker) script(test specCase, attempt int, dir string, trace *[]traceStep) error {
 	var reply specReply
-	err := callOn(w.session, "spec", specRequestFor(test.File, test.Origin, w.index, test.Index, false), &reply)
+	request := specRequestFor(test.File, test.Origin, w.index, test.Index, false)
+	request.Run = test.Settings
+	err := callOn(w.session, "spec", request, &reply)
 	for _, step := range reply.Steps {
 		step.Attempt, step.Step = attempt, len(*trace)+1
 		*trace = append(*trace, step)
+	}
+	for _, attached := range reply.Attached {
+		if dir == "" {
+			break
+		}
+		name := slugify(attached.Name) + map[string]string{"text/html": ".html", "application/json": ".json"}[attached.ContentType]
+		path := filepath.Join(dir, "a"+strconv.Itoa(attempt)+"-"+name)
+		entry := traceStep{Attempt: attempt, Section: "test", Step: len(*trace) + 1, Command: "attach " + attached.Name, OK: true, Output: path}
+		if writeErr := os.WriteFile(path, []byte(attached.Body), 0o644); writeErr != nil {
+			entry.OK, entry.Output = false, writeErr.Error()
+		}
+		*trace = append(*trace, entry)
 	}
 	var report specReport
 	if err == nil {
@@ -608,7 +726,7 @@ func (w *worker) open(headed bool) error {
 	return nil
 }
 
-func runSpecs(cmd *cobra.Command, cases []specCase, options runOptions) ([]caseResult, error) {
+func runSpecs(cmd *cobra.Command, cases []specCase, config *pwConfig, options runOptions) ([]caseResult, error) {
 	if options.Update {
 		if err := os.Setenv("NIMON_UPDATE_SNAPSHOTS", "true"); err != nil {
 			return nil, err
@@ -649,53 +767,132 @@ func runSpecs(cmd *cobra.Command, cases []specCase, options runOptions) ([]caseR
 		return nil, openErr
 	}
 	results := make([]caseResult, len(cases))
-	var groups [][]int
-	grouped := map[string]int{}
-	for index, test := range cases {
-		key := test.File + "\x00" + test.Group
-		if test.Group == "" {
-			groups = append(groups, []int{index})
-			continue
-		}
-		at, found := grouped[key]
-		if !found {
-			at = len(groups)
-			grouped[key] = at
-			groups = append(groups, nil)
-		}
-		groups[at] = append(groups[at], index)
+	setups, err := config.globals(config.GlobalSetup)
+	if err != nil {
+		return nil, err
 	}
-	jobs := make(chan []int)
-	var wait sync.WaitGroup
-	for _, w := range pool {
-		wait.Add(1)
-		go func() {
-			defer wait.Done()
-			for group := range jobs {
-				for position, index := range group {
-					results[index] = w.execute(cases[index], options, report)
-					if !cases[index].Serial || results[index].Status != statusFail {
-						continue
-					}
-					for _, rest := range group[position+1:] {
-						results[rest] = caseResult{Test: cases[rest].ID, File: cases[rest].File, Worker: w.index, Status: statusSkip, Error: "an earlier test of the serial group failed"}
-					}
-					break
-				}
+	for _, file := range setups {
+		if err := pool[0].global(config, file); err != nil {
+			return nil, err
+		}
+	}
+	phase := func(indexes []int) {
+		var groups [][]int
+		grouped := map[string]int{}
+		for _, index := range indexes {
+			test := cases[index]
+			key := test.Project + "\x00" + test.File + "\x00" + test.Group
+			if test.Group == "" {
+				groups = append(groups, []int{index})
+				continue
 			}
-		}()
+			at, found := grouped[key]
+			if !found {
+				at = len(groups)
+				grouped[key] = at
+				groups = append(groups, nil)
+			}
+			groups[at] = append(groups[at], index)
+		}
+		jobs := make(chan []int)
+		var wait sync.WaitGroup
+		for _, w := range pool {
+			wait.Add(1)
+			go func() {
+				defer wait.Done()
+				for group := range jobs {
+					for position, index := range group {
+						results[index] = w.execute(cases[index], options, report)
+						if !cases[index].Serial || results[index].Status != statusFail {
+							continue
+						}
+						for _, rest := range group[position+1:] {
+							results[rest] = caseResult{Test: cases[rest].ID, File: cases[rest].File, Worker: w.index, Status: statusSkip, Error: "an earlier test of the serial group failed"}
+						}
+						break
+					}
+				}
+			}()
+		}
+	feed:
+		for _, group := range groups {
+			select {
+			case jobs <- group:
+			case <-cmd.Context().Done():
+				break feed
+			}
+		}
+		close(jobs)
+		wait.Wait()
 	}
-feed:
-	for _, group := range groups {
-		select {
-		case jobs <- group:
-		case <-cmd.Context().Done():
-			break feed
+	done, failed := map[string]bool{}, map[string]bool{}
+	pending := make([]int, len(cases))
+	for index := range pending {
+		pending[index] = index
+		for _, name := range cases[index].Needs {
+			done[name] = done[name] || !slices.ContainsFunc(cases, func(test specCase) bool { return test.Project == name })
 		}
 	}
-	close(jobs)
-	wait.Wait()
+	for len(pending) > 0 && cmd.Context().Err() == nil {
+		var ready, later, running []int
+		for _, index := range pending {
+			if slices.ContainsFunc(cases[index].Needs, func(name string) bool { return !done[name] }) {
+				later = append(later, index)
+				continue
+			}
+			ready = append(ready, index)
+		}
+		if len(ready) == 0 {
+			for _, index := range later {
+				results[index] = caseResult{Test: cases[index].ID, File: cases[index].File, Status: statusSkip, Error: "the project " + cases[index].Project + " depends on a project that never runs: " + strings.Join(cases[index].Needs, ", ")}
+			}
+			break
+		}
+		for _, index := range ready {
+			if at := slices.IndexFunc(cases[index].Needs, func(name string) bool { return failed[name] }); at >= 0 {
+				results[index] = caseResult{Test: cases[index].ID, File: cases[index].File, Status: statusSkip, Error: "the project " + cases[index].Needs[at] + " it depends on failed"}
+				failed[cases[index].Project] = true
+				continue
+			}
+			running = append(running, index)
+		}
+		phase(running)
+		for _, index := range ready {
+			done[cases[index].Project] = true
+			if results[index].Status == statusFail {
+				failed[cases[index].Project] = true
+			}
+		}
+		pending = later
+	}
+	teardowns, err := config.globals(config.GlobalTeardown)
+	if err != nil {
+		return nil, err
+	}
+	for _, file := range teardowns {
+		began := time.Now()
+		if err := pool[0].global(config, file); err != nil {
+			results = append(results, caseResult{Test: "globalTeardown " + relative(file), File: file, Status: statusFail, Attempts: 1, Ms: time.Since(began).Milliseconds(), Error: err.Error()})
+		}
+	}
 	return results, cmd.Context().Err()
+}
+
+func (w *worker) global(config *pwConfig, file string) error {
+	request := specRequestFor(file, config.origin, w.index, -1, false)
+	request.Call, request.Global = true, config.raw
+	var reply specReply
+	if err := callOn(w.session, "spec", request, &reply); err != nil {
+		return err
+	}
+	var report specReport
+	if err := json.Unmarshal(reply.Report, &report); err != nil {
+		return err
+	}
+	if report.Error != "" {
+		return &cli.Error{Code: cli.ExitFailure, Message: relative(file) + ": " + report.Error}
+	}
+	return nil
 }
 
 func (w *worker) execute(test specCase, options runOptions, report func(respond.Step)) caseResult {
@@ -860,7 +1057,10 @@ func runTests(cmd *cobra.Command, files []string, options runOptions) error {
 	if !slices.Contains([]string{traceOn, traceOff, traceFail}, options.Trace) {
 		return cli.Rejected("--trace is on, off or failure, got "+options.Trace, "")
 	}
-	cases, err := expandSpecs(files, options)
+	cases, config, err := expandSpecs(files, options)
+	if config != nil {
+		defer config.stop()
+	}
 	if err != nil {
 		return err
 	}
@@ -875,7 +1075,7 @@ func runTests(cmd *cobra.Command, files []string, options runOptions) error {
 	}
 	options.Workers = min(options.Workers, len(cases))
 	started := time.Now()
-	results, err := runSpecs(cmd, cases, options)
+	results, err := runSpecs(cmd, cases, config, options)
 	if err != nil {
 		return err
 	}

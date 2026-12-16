@@ -25,6 +25,8 @@ export interface ViewportSize {
 
 export interface Response {
   url(): string
+  headers(): { [key: string]: string }
+  allHeaders(): Promise<{ [key: string]: string }>
   status(): number
   statusText(): string
   ok(): boolean
@@ -36,6 +38,9 @@ export interface Response {
 export interface Request {
   url(): string
   method(): string
+  headers(): { [key: string]: string }
+  allHeaders(): Promise<{ [key: string]: string }>
+  failure(): { errorText: string } | null
   postData(): string | null
   postDataJSON(): any
 }
@@ -94,7 +99,7 @@ export interface Locator {
   uncheck(options?: { timeout?: number }): Promise<void>
   setChecked(checked: boolean, options?: { timeout?: number }): Promise<void>
   selectOption(values: string | { value?: string; label?: string }, options?: { timeout?: number }): Promise<void>
-  setInputFiles(files: string | string[], options?: { timeout?: number }): Promise<void>
+  setInputFiles(files: string | string[] | FilePayload | FilePayload[], options?: { timeout?: number }): Promise<void>
   dragTo(target: Locator, options?: { timeout?: number }): Promise<void>
   focus(options?: { timeout?: number }): Promise<void>
   blur(options?: { timeout?: number }): Promise<void>
@@ -152,11 +157,14 @@ export interface Page extends Pick<Locator, 'locator' | 'getByRole' | 'getByText
   waitForLoadState(): Promise<void>
   waitForTimeout(timeout: number): Promise<void>
   waitForURL(url: Pattern | ((url: URL) => boolean), options?: { timeout?: number }): Promise<void>
+  waitForFunction<R, Arg = undefined>(pageFunction: string | ((arg: Arg) => R | Promise<R>), arg?: Arg, options?: { timeout?: number; polling?: number | 'raf' }): Promise<R>
   waitForResponse(urlOrPredicate: Pattern | ((response: Response) => boolean | Promise<boolean>), options?: { timeout?: number }): Promise<Response>
   waitForRequest(urlOrPredicate: Pattern | ((request: Request) => boolean | Promise<boolean>), options?: { timeout?: number }): Promise<Request>
   on(event: 'console', listener: (message: ConsoleMessage) => void): this
   on(event: 'pageerror', listener: (error: Error) => void): this
-  off(event: 'console' | 'pageerror', listener: (value: any) => void): this
+  on(event: 'request' | 'requestfinished' | 'requestfailed', listener: (request: Request) => void): this
+  on(event: 'response', listener: (response: Response) => void): this
+  off(event: 'console' | 'pageerror' | 'request' | 'response' | 'requestfinished' | 'requestfailed', listener: (value: any) => void): this
 }
 
 export interface BrowserContext {
@@ -186,6 +194,7 @@ export interface Desktop {
 
 export interface TestInfo {
   title: string
+  file: string
   titlePath: string[]
   project: { name: string }
   workerIndex: number
@@ -198,6 +207,7 @@ export interface TestInfo {
   fail(condition?: boolean, description?: string): void
   slow(condition?: boolean, description?: string): void
   setTimeout(timeout: number): void
+  attach(name: string, options: { body: string; contentType?: string }): Promise<void>
 }
 
 export interface PlaywrightTestArgs {
@@ -219,15 +229,21 @@ export interface UseOptions {
 export type TestDetails = { tag?: string | string[]; annotation?: { type: string; description?: string } | { type: string; description?: string }[] }
 
 type Fixtures<T extends object, W extends object, PT extends object, PW extends object> = {
-  [K in keyof PW]?: [PW[K], { scope: 'worker'; auto?: boolean; option?: boolean; timeout?: number }] | PW[K]
+  [K in keyof PW]?:
+    | PW[K]
+    | ((args: W & PW, use: (r: PW[K]) => Promise<void>, workerInfo: TestInfo) => any)
+    | [PW[K] | ((args: W & PW, use: (r: PW[K]) => Promise<void>, workerInfo: TestInfo) => any), { scope: 'worker'; auto?: boolean; option?: boolean; timeout?: number }]
 } & {
-  [K in keyof PT]?: [PT[K], { scope?: 'test'; auto?: boolean; option?: boolean; timeout?: number }] | PT[K]
+  [K in keyof PT]?:
+    | PT[K]
+    | ((args: T & W & PT & PW, use: (r: PT[K]) => Promise<void>, testInfo: TestInfo) => any)
+    | [PT[K] | ((args: T & W & PT & PW, use: (r: PT[K]) => Promise<void>, testInfo: TestInfo) => any), { scope?: 'test'; auto?: boolean; option?: boolean; timeout?: number }]
 } & {
-  [K in keyof W]?:
+  [K in Exclude<keyof W, keyof PW | keyof PT>]?:
     | [(args: Record<string, never>, use: (r: W[K]) => Promise<void>, workerInfo: TestInfo) => any, { scope: 'worker'; auto?: boolean; option?: boolean; timeout?: number }]
     | ((args: Record<string, never>, use: (r: W[K]) => Promise<void>, workerInfo: TestInfo) => any)
 } & {
-  [K in keyof T]?:
+  [K in Exclude<keyof T, keyof PW | keyof PT>]?:
     | [(args: T & W & PT & PW, use: (r: T[K]) => Promise<void>, testInfo: TestInfo) => any, { scope?: 'test'; auto?: boolean; option?: boolean; timeout?: number }]
     | ((args: T & W & PT & PW, use: (r: T[K]) => Promise<void>, testInfo: TestInfo) => any)
 }
@@ -353,6 +369,51 @@ export interface Expect {
 }
 
 export const expect: Expect
+
+export interface FilePayload {
+  name: string
+  mimeType: string
+  buffer: Uint8Array
+}
+
+export interface PlaywrightTestProject {
+  name?: string
+  testDir?: string
+  testMatch?: string | RegExp | (string | RegExp)[]
+  testIgnore?: string | RegExp | (string | RegExp)[]
+  dependencies?: string[]
+  retries?: number
+  timeout?: number
+  expect?: { timeout?: number }
+  use?: UseOptions & { [key: string]: unknown }
+}
+
+export interface PlaywrightTestConfig extends PlaywrightTestProject {
+  projects?: PlaywrightTestProject[]
+  globalSetup?: string | string[]
+  globalTeardown?: string | string[]
+  webServer?: TestConfigWebServer | TestConfigWebServer[]
+}
+
+export interface TestConfigWebServer {
+  command: string
+  url?: string
+  port?: number
+  reuseExistingServer?: boolean
+  env?: { [key: string]: string }
+  cwd?: string
+  timeout?: number
+}
+
+export interface DeviceDescriptor {
+  viewport: ViewportSize
+  deviceScaleFactor: number
+  isMobile: boolean
+  hasTouch: boolean
+}
+
+export function defineConfig<T extends PlaywrightTestConfig>(config: T): T
+export const devices: { [name: string]: DeviceDescriptor }
 
 export function fileURLToPath(url: string | URL): string
 export function pathToFileURL(path: string): URL

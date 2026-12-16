@@ -57,15 +57,15 @@ func TestParseSpecSectionsAndFixtures(t *testing.T) {
 
 func TestExpandAndFilterSpecs(t *testing.T) {
 	path := writeSpecFile(t)
-	cases, err := expandSpecs([]string{path}, runOptions{})
+	cases, _, err := expandSpecs([]string{path}, runOptions{})
 	if err != nil || len(cases) != 2 || cases[0].ID != "Site home › The header names the page" {
 		t.Fatalf("the cases are wrong: %v %+v", err, cases)
 	}
-	cases, err = expandSpecs([]string{path}, runOptions{Grep: "breadcrumb"})
+	cases, _, err = expandSpecs([]string{path}, runOptions{Grep: "breadcrumb"})
 	if err != nil || len(cases) != 1 || cases[0].Test != "The breadcrumb opens the pages" {
 		t.Fatalf("--grep does not filter: %v %+v", err, cases)
 	}
-	if _, err := expandSpecs([]string{path}, runOptions{Grep: "("}); cli.ExitCode(err) != cli.ExitRejected {
+	if _, _, err := expandSpecs([]string{path}, runOptions{Grep: "("}); cli.ExitCode(err) != cli.ExitRejected {
 		t.Fatalf("an unreadable --grep is not rejected: %v", err)
 	}
 }

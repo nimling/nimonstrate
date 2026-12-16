@@ -1,6 +1,8 @@
 package nimonstrate
 
 import (
+	"bytes"
+	"encoding/json"
 	"maps"
 	"os"
 	"path/filepath"
@@ -1318,4 +1320,311 @@ func playwrightSource(lines [][]string, name string, base string) (string, []str
 	}
 	out.WriteString("})\n")
 	return out.String(), missed
+}
+
+var playwrightConfigs = []string{"playwright.config.ts", "playwright.config.mts", "playwright.config.js", "playwright.config.mjs"}
+
+const defaultTestMatch = "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+
+var scriptName = regexp.MustCompile(`\.[cm]?[jt]sx?$`)
+
+type pwExpect struct {
+	Timeout *int `json:"timeout"`
+}
+
+type pwProject struct {
+	Name         string                     `json:"name"`
+	TestDir      string                     `json:"testDir"`
+	TestMatch    json.RawMessage            `json:"testMatch"`
+	TestIgnore   json.RawMessage            `json:"testIgnore"`
+	Dependencies []string                   `json:"dependencies"`
+	Retries      *int                       `json:"retries"`
+	Timeout      *int                       `json:"timeout"`
+	Expect       pwExpect                   `json:"expect"`
+	Use          map[string]json.RawMessage `json:"use"`
+}
+
+type pwConfig struct {
+	pwProject
+	Projects       []pwProject     `json:"projects"`
+	WebServer      json.RawMessage `json:"webServer"`
+	GlobalSetup    json.RawMessage `json:"globalSetup"`
+	GlobalTeardown json.RawMessage `json:"globalTeardown"`
+	file           string
+	raw            json.RawMessage
+	origin         string
+	started        []service
+}
+
+type pwServer struct {
+	Command             string            `json:"command"`
+	URL                 string            `json:"url"`
+	Port                int               `json:"port"`
+	ReuseExistingServer bool              `json:"reuseExistingServer"`
+	Env                 map[string]string `json:"env"`
+	Cwd                 string            `json:"cwd"`
+	Timeout             int               `json:"timeout"`
+}
+
+type pwRun struct {
+	name     string
+	dir      string
+	match    []*regexp.Regexp
+	ignore   []*regexp.Regexp
+	needs    []string
+	retries  int
+	settings specTest
+}
+
+func playwrightConfig() string {
+	for _, name := range playwrightConfigs {
+		if path := filepath.Join(workDir(), name); fileExists(path) {
+			return path
+		}
+	}
+	return ""
+}
+
+func firstInt(values ...*int) int {
+	for _, value := range values {
+		if value != nil {
+			return *value
+		}
+	}
+	return 0
+}
+
+func firstRaw(values ...json.RawMessage) json.RawMessage {
+	for _, value := range values {
+		if trimmed := bytes.TrimSpace(value); len(trimmed) > 0 && string(trimmed) != "null" {
+			return value
+		}
+	}
+	return nil
+}
+
+func (c *pwConfig) resolve(path string) string {
+	if filepath.IsAbs(path) {
+		return path
+	}
+	return filepath.Join(filepath.Dir(c.file), path)
+}
+
+func listed(raw json.RawMessage) ([]json.RawMessage, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || string(trimmed) == "null" {
+		return nil, nil
+	}
+	if trimmed[0] != '[' {
+		return []json.RawMessage{raw}, nil
+	}
+	var items []json.RawMessage
+	return items, json.Unmarshal(raw, &items)
+}
+
+func globRegexp(glob string) (*regexp.Regexp, error) {
+	var out strings.Builder
+	out.WriteString("(?i)^")
+	for index := 0; index < len(glob); index++ {
+		char := glob[index]
+		switch {
+		case strings.HasPrefix(glob[index:], "**/"):
+			out.WriteString("(?:.*/)?")
+			index += 2
+		case strings.HasPrefix(glob[index:], "**"):
+			out.WriteString(".*")
+			index++
+		case strings.ContainsRune("@?+*", rune(char)) && index+1 < len(glob) && glob[index+1] == '(':
+			end := strings.IndexByte(glob[index:], ')')
+			if end < 0 {
+				return nil, cli.Rejected("unreadable glob "+glob, "")
+			}
+			var alternatives []string
+			for _, alternative := range strings.Split(glob[index+2:index+end], "|") {
+				alternatives = append(alternatives, regexp.QuoteMeta(alternative))
+			}
+			out.WriteString("(?:" + strings.Join(alternatives, "|") + ")" + map[byte]string{'@': "", '?': "?", '+': "+", '*': "*"}[char])
+			index += end
+		case char == '{':
+			end := strings.IndexByte(glob[index:], '}')
+			if end < 0 {
+				return nil, cli.Rejected("unreadable glob "+glob, "")
+			}
+			var alternatives []string
+			for _, alternative := range strings.Split(glob[index+1:index+end], ",") {
+				alternatives = append(alternatives, regexp.QuoteMeta(alternative))
+			}
+			out.WriteString("(?:" + strings.Join(alternatives, "|") + ")")
+			index += end
+		case char == '[':
+			end := strings.IndexByte(glob[index:], ']')
+			if end < 0 {
+				return nil, cli.Rejected("unreadable glob "+glob, "")
+			}
+			out.WriteString(glob[index : index+end+1])
+			index += end
+		case char == '*':
+			out.WriteString("[^/]*")
+		case char == '?':
+			out.WriteString("[^/]")
+		default:
+			out.WriteString(regexp.QuoteMeta(string(char)))
+		}
+	}
+	out.WriteString("$")
+	return regexp.Compile(out.String())
+}
+
+func patterns(raw json.RawMessage) ([]*regexp.Regexp, error) {
+	items, err := listed(raw)
+	if err != nil {
+		return nil, err
+	}
+	var compiled []*regexp.Regexp
+	for _, item := range items {
+		var glob string
+		if json.Unmarshal(item, &glob) == nil {
+			if !strings.HasPrefix(glob, "**/") {
+				glob = "**/" + glob
+			}
+			pattern, err := globRegexp(glob)
+			if err != nil {
+				return nil, err
+			}
+			compiled = append(compiled, pattern)
+			continue
+		}
+		var source struct {
+			Regexp string `json:"regexp"`
+			Flags  string `json:"flags"`
+		}
+		if err := json.Unmarshal(item, &source); err != nil || source.Regexp == "" {
+			return nil, cli.Rejected("a testMatch or testIgnore is a glob or a RegExp, got "+string(item), "")
+		}
+		prefix := ""
+		if strings.Contains(source.Flags, "i") {
+			prefix = "(?i)"
+		}
+		pattern, err := regexp.Compile(prefix + source.Regexp)
+		if err != nil {
+			return nil, cli.Rejected("the RegExp "+source.Regexp+" does not compile in nimon: "+err.Error(), "")
+		}
+		compiled = append(compiled, pattern)
+	}
+	return compiled, nil
+}
+
+func (c *pwConfig) projects() ([]pwRun, error) {
+	list := c.Projects
+	if len(list) == 0 {
+		list = []pwProject{{}}
+	}
+	var runs []pwRun
+	for _, project := range list {
+		match, err := patterns(firstRaw(project.TestMatch, c.TestMatch, json.RawMessage(strconv.Quote(defaultTestMatch))))
+		if err != nil {
+			return nil, err
+		}
+		ignore, err := patterns(firstRaw(project.TestIgnore, c.TestIgnore))
+		if err != nil {
+			return nil, err
+		}
+		use := maps.Clone(c.Use)
+		if use == nil {
+			use = map[string]json.RawMessage{}
+		}
+		maps.Copy(use, project.Use)
+		raw, err := json.Marshal(use)
+		if err != nil {
+			return nil, err
+		}
+		timeout := firstInt(project.Timeout, c.Timeout)
+		if project.Timeout == nil && c.Timeout == nil {
+			timeout = 30000
+		}
+		expect := 5000
+		if project.Expect.Timeout != nil || c.Expect.Timeout != nil {
+			expect = firstInt(project.Expect.Timeout, c.Expect.Timeout)
+		}
+		runs = append(runs, pwRun{name: project.Name, dir: c.resolve(orDefault(project.TestDir, c.TestDir)), match: match, ignore: ignore, needs: project.Dependencies, retries: firstInt(project.Retries, c.Retries), settings: specTest{Project: project.Name, Use: raw, Timeout: timeout, Expect: expect}})
+	}
+	return runs, nil
+}
+
+func (r pwRun) holds(file string) bool {
+	if inside, err := filepath.Rel(r.dir, file); err != nil || strings.HasPrefix(inside, "..") {
+		return false
+	}
+	path := filepath.ToSlash(file)
+	matches := func(list []*regexp.Regexp) bool {
+		return slices.ContainsFunc(list, func(pattern *regexp.Regexp) bool { return pattern.MatchString(path) })
+	}
+	return matches(r.match) && !matches(r.ignore)
+}
+
+func (c *pwConfig) globals(raw json.RawMessage) ([]string, error) {
+	items, err := listed(raw)
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	for _, item := range items {
+		var path string
+		if err := json.Unmarshal(item, &path); err != nil {
+			return nil, cli.Rejected("a globalSetup or globalTeardown is a file path, got "+string(item), "")
+		}
+		files = append(files, c.resolve(path))
+	}
+	return files, nil
+}
+
+func (c *pwConfig) baseURL() string {
+	var base string
+	_ = json.Unmarshal(c.Use["baseURL"], &base)
+	return base
+}
+
+func (c *pwConfig) serve() error {
+	items, err := listed(c.WebServer)
+	if err != nil {
+		return err
+	}
+	for index, item := range items {
+		var server pwServer
+		if err := json.Unmarshal(item, &server); err != nil {
+			return cli.Rejected("unreadable webServer in "+relative(c.file)+": "+err.Error(), "")
+		}
+		ready := server.URL
+		if ready == "" && server.Port != 0 {
+			ready = "http://localhost:" + strconv.Itoa(server.Port)
+		}
+		if server.Command == "" || ready == "" {
+			return cli.Rejected("a webServer in "+relative(c.file)+" needs a command and a url or a port", "")
+		}
+		limit := server.Timeout
+		if limit == 0 {
+			limit = 60000
+		}
+		entry := service{Name: "webServer", Command: server.Command, Cwd: c.resolve(server.Cwd), Env: server.Env, Ready: ready, Timeout: strconv.Itoa(limit) + "ms"}
+		if index > 0 {
+			entry.Name += "-" + strconv.Itoa(index)
+		}
+		if serviceReady(entry) {
+			if !server.ReuseExistingServer {
+				return cli.Refused(ready+" is already used, make sure that nothing is running on it or set reuseExistingServer: true in "+relative(c.file), "")
+			}
+			continue
+		}
+		c.started = append(c.started, entry)
+		if _, err := serviceUp(entry); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c *pwConfig) stop() {
+	for _, entry := range c.started {
+		serviceDown(entry)
+	}
 }

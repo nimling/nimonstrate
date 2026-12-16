@@ -1,6 +1,9 @@
+import { tempFile } from './node'
 import { call, ms, unsupported } from './rpc'
 
 export type Pattern = string | RegExp
+
+export type FileInput = string | { name: string; mimeType: string; buffer: Uint8Array }
 
 export interface Timeout {
   timeout?: number
@@ -182,9 +185,10 @@ export class Locator {
     if (typeof value !== 'string' && (Object.keys(value).length !== 1 || wanted === undefined)) unsupported('selectOption with that value')
     await call('select', { target: this.target, value: wanted, timeout: ms(options.timeout) })
   }
-  async setInputFiles(files: string | string[], options: Timeout = {}): Promise<void> {
+  async setInputFiles(files: FileInput | FileInput[], options: Timeout = {}): Promise<void> {
     allow('setInputFiles', options, ['timeout'])
-    await call('upload', { target: this.target, files: [files].flat(), timeout: ms(options.timeout) })
+    const paths = [files].flat().map((file) => (typeof file === 'string' ? file : tempFile(file.name, file.buffer)))
+    await call('upload', { target: this.target, files: paths, timeout: ms(options.timeout) })
   }
   async dragTo(to: Locator, options: Timeout = {}): Promise<void> {
     allow('dragTo', options, ['timeout'])

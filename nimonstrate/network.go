@@ -403,6 +403,7 @@ func writeNetworkIndex(dir string) error {
 type networkRequest struct {
 	Since int  `json:"since,omitempty"`
 	Clear bool `json:"clear,omitempty"`
+	Raw   bool `json:"raw,omitempty"`
 }
 
 type networkRow struct {
@@ -626,7 +627,13 @@ func init() {
 			s.mu.Unlock()
 			return map[string]bool{"cleared": true}, nil
 		}
-		return s.exchangesSince(request.Since), nil
+		rows := s.exchangesSince(request.Since)
+		if request.Raw {
+			for index := range rows {
+				rows[index].RequestBody, rows[index].ResponseBody = rows[index].rawRequest, rows[index].rawResponse
+			}
+		}
+		return rows, nil
 	}
 	networkLogCmd.Flags().IntVar(&networkSince, "since", 0, "only the requests after this sequence number")
 	networkLogCmd.Flags().StringVar(&networkMatch, "match", "", "only the requests whose url contains this, or whose method is this")

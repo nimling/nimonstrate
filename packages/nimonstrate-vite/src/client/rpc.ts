@@ -9,7 +9,7 @@ export interface Reply {
 
 export type Transport = (guid: string, method: string, params?: unknown) => Promise<unknown>
 
-export const config = { base: '', timeout: 5000, worker: 0 }
+export const config = { base: '', timeout: 5000, expect: 5000, worker: 0, root: '', node: '' }
 export const state = { url: '' }
 
 let transport: Transport = () => Promise.reject(new Error('the channel is not connected'))
