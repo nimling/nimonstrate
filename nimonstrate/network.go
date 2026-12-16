@@ -52,6 +52,8 @@ type exchange struct {
 	Pending         bool              `json:"pending,omitempty"`
 	id              network.RequestID
 	hasPost         bool
+	rawRequest      string
+	rawResponse     string
 }
 
 func captured(kind network.ResourceType) bool {
@@ -73,6 +75,7 @@ func (s *Session) onRequest(event *network.EventRequestWillBeSent) {
 			previous.Pending = false
 		}
 	}
+	sent := postEntries(event.Request.PostDataEntries)
 	s.exchangeSeq++
 	s.exchanges = append(s.exchanges, &exchange{
 		Seq:            s.exchangeSeq,
@@ -81,10 +84,11 @@ func (s *Session) onRequest(event *network.EventRequestWillBeSent) {
 		Method:         event.Request.Method,
 		URL:            event.Request.URL,
 		RequestHeaders: headerMap(event.Request.Headers),
-		RequestBody:    redactBody(postEntries(event.Request.PostDataEntries), headerValue(event.Request.Headers, "content-type")),
+		RequestBody:    redactBody(sent, headerValue(event.Request.Headers, "content-type")),
 		Pending:        true,
 		id:             event.RequestID,
 		hasPost:        event.Request.HasPostData,
+		rawRequest:     sent,
 	})
 	if len(s.exchanges) > exchangeCeiling {
 		s.exchanges = s.exchanges[len(s.exchanges)-exchangeCeiling:]
@@ -126,13 +130,16 @@ func (s *Session) onFinished(event *network.EventLoadingFinished) {
 	s.mu.Unlock()
 	go func() {
 		requestBody, responseBody := "", ""
+		sent, received := "", ""
 		if needPost {
 			if data, err := s.driver.requestBody(event.RequestID); err == nil {
+				sent = data
 				requestBody = redactBody(data, contentType)
 			}
 		}
 		if needBody {
 			if data, err := s.driver.responseBody(event.RequestID); err == nil {
+				received = data
 				responseBody = redactBody(data, mime)
 			}
 		}
@@ -140,8 +147,10 @@ func (s *Session) onFinished(event *network.EventLoadingFinished) {
 		defer s.mu.Unlock()
 		if requestBody != "" {
 			ex.RequestBody = requestBody
+			ex.rawRequest = sent
 		}
 		ex.ResponseBody = responseBody
+		ex.rawResponse = received
 		ex.Millis = time.Since(ex.At).Milliseconds()
 		ex.Pending = false
 	}()
@@ -397,12 +406,14 @@ type networkRequest struct {
 }
 
 type networkRow struct {
-	Seq    int    `json:"seq"`
-	Method string `json:"method"`
-	Status string `json:"status"`
-	Ms     int64  `json:"ms"`
-	Type   string `json:"type"`
-	URL    string `json:"url"`
+	Seq          int             `json:"seq"`
+	Method       string          `json:"method"`
+	Status       string          `json:"status"`
+	Ms           int64           `json:"ms"`
+	Type         string          `json:"type"`
+	URL          string          `json:"url"`
+	RequestBody  json.RawMessage `json:"request_body,omitempty"`
+	ResponseBody json.RawMessage `json:"response_body,omitempty"`
 }
 
 var (
@@ -630,11 +641,62 @@ func init() {
 var acting = map[string]bool{"go": true, "click": true, "drag": true, "type": true, "fill": true, "check": true, "press": true, "select": true, "upload": true}
 
 type networkWaitRequest struct {
-	URL     string `json:"url"`
-	Method  string `json:"method,omitempty"`
-	Status  int    `json:"status,omitempty"`
-	Request bool   `json:"request,omitempty"`
-	Timeout string `json:"timeout,omitempty"`
+	URL     string   `json:"url"`
+	Method  string   `json:"method,omitempty"`
+	Status  int      `json:"status,omitempty"`
+	Request bool     `json:"request,omitempty"`
+	Body    []string `json:"body,omitempty"`
+	Timeout string   `json:"timeout,omitempty"`
+}
+
+type bodyPredicate struct {
+	Path   string
+	Wanted string
+}
+
+func bodyJSON(body string) json.RawMessage {
+	if body == "" {
+		return nil
+	}
+	if json.Valid([]byte(body)) {
+		return json.RawMessage(body)
+	}
+	quoted, _ := json.Marshal(body)
+	return quoted
+}
+
+func parsePredicates(wanted []string) ([]bodyPredicate, error) {
+	predicates := make([]bodyPredicate, 0, len(wanted))
+	for _, text := range wanted {
+		path, value, found := strings.Cut(text, "=")
+		if !found || path == "" {
+			return nil, cli.Rejected("--body looks like data.id=abc, got "+text, "")
+		}
+		if _, err := matchText("", value, true); err != nil {
+			return nil, err
+		}
+		predicates = append(predicates, bodyPredicate{Path: path, Wanted: value})
+	}
+	return predicates, nil
+}
+
+func holdsBody(body string, predicates []bodyPredicate) bool {
+	decoder := json.NewDecoder(strings.NewReader(body))
+	decoder.UseNumber()
+	var parsed any
+	if err := decoder.Decode(&parsed); err != nil {
+		return false
+	}
+	for _, predicate := range predicates {
+		found, ok := jsonAt(parsed, predicate.Path)
+		if !ok {
+			return false
+		}
+		if held, err := matchText(probeText(found), predicate.Wanted, true); err != nil || !held {
+			return false
+		}
+	}
+	return true
 }
 
 type routeRule struct {
@@ -676,34 +738,58 @@ func (s *Session) networkWait(request networkWaitRequest) (networkRow, error) {
 	if err != nil {
 		return networkRow{}, cli.Rejected("unreadable url pattern "+request.URL+": "+err.Error(), "")
 	}
+	predicates, err := parsePredicates(request.Body)
+	if err != nil {
+		return networkRow{}, err
+	}
+	if request.Request && len(predicates) > 0 {
+		return networkRow{}, cli.Rejected("--body reads the response, --request waits for the request alone", "")
+	}
 	limit, err := patience(request.Timeout)
 	if err != nil {
 		return networkRow{}, err
 	}
 	deadline := time.Now().Add(limit)
+	judged := map[int]bool{}
 	for {
 		s.mu.Lock()
-		var found *exchange
+		var candidates []exchange
 		for _, ex := range s.exchanges {
 			if ex.Seq <= s.actionSeq || !match.MatchString(ex.URL) || (request.Method != "" && !strings.EqualFold(ex.Method, request.Method)) {
 				continue
 			}
 			if request.Request || !ex.Pending {
-				copied := *ex
-				found = &copied
-				break
+				candidates = append(candidates, *ex)
 			}
 		}
 		s.mu.Unlock()
+		var found *exchange
+		for index := range candidates {
+			if len(predicates) > 0 {
+				if judged[candidates[index].Seq] {
+					continue
+				}
+				if !holdsBody(candidates[index].rawResponse, predicates) {
+					judged[candidates[index].Seq] = true
+					continue
+				}
+			}
+			found = &candidates[index]
+			break
+		}
 		if found != nil {
-			row := networkRow{Seq: found.Seq, Method: found.Method, Status: found.outcome(), Ms: found.Millis, Type: found.Type, URL: found.URL}
+			row := networkRow{Seq: found.Seq, Method: found.Method, Status: found.outcome(), Ms: found.Millis, Type: found.Type, URL: found.URL, RequestBody: bodyJSON(found.rawRequest), ResponseBody: bodyJSON(found.rawResponse)}
 			if request.Status != 0 && found.Status != request.Status {
 				return row, &cli.Error{Code: cli.ExitFailure, Message: found.Method + " " + found.URL + " answered " + found.outcome() + ", expected " + strconv.Itoa(request.Status)}
 			}
 			return row, nil
 		}
 		if time.Now().After(deadline) {
-			return networkRow{}, &cli.Error{Code: cli.ExitFailure, Message: "no request to " + request.URL + " since the last action within " + limit.String(), Hint: "Run nimon network log to see what was sent."}
+			message := "no request to " + request.URL + " since the last action"
+			if len(predicates) > 0 {
+				message += " whose response body holds " + strings.Join(request.Body, " and ")
+			}
+			return networkRow{}, &cli.Error{Code: cli.ExitFailure, Message: message + " within " + limit.String(), Hint: "Run nimon network log to see what was sent."}
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
@@ -782,6 +868,7 @@ var (
 	networkWaitMethod string
 	networkWaitStatus int
 	networkWaitSent   bool
+	networkWaitBody   []string
 	routeMethod       string
 	routeStatus       int
 	routeBody         string
@@ -794,13 +881,15 @@ var (
 var networkWaitCmd = &cobra.Command{
 	Use:         "wait <url-pattern>",
 	Annotations: map[string]string{"mcp": "read"},
-	Short:       "Wait for a request since the last action to answer, and with --status assert its status",
+	Short:       "Wait for a request since the last action to answer, assert its status with --status, pick it by its response with --body, and return what was sent and received",
 	Long: `Wait for a fetch, xhr or document request made since the last action, go, click, fill, press and the like, to answer.
-The pattern is a substring, a glob with * and ** or a /regular expression/. --request waits only for it to be sent.`,
-	Example: "  nimon run 'click role=button[name=\"Save\"]' 'network wait /api/pages --method POST --status 201'",
+The pattern is a substring, a glob with * and ** or a /regular expression/. --request waits only for it to be sent.
+--body <path>=<value> keeps waiting past a request whose response body does not hold the value at the dotted path, data.id=7 or data.items.0.name=/^Ann/, repeatable, every one must hold.
+The reply carries request_body and response_body as json, whole and unredacted; what is stored on disk stays redacted and cut.`,
+	Example: "  nimon run 'click role=button[name=\"Save\"]' 'network wait /api/pages --method POST --status 201'\n  nimon network wait /api/codes --method POST --body data.name=Door --as code",
 	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		request := networkWaitRequest{URL: args[0], Method: networkWaitMethod, Status: networkWaitStatus, Request: networkWaitSent, Timeout: Setting("NIMON_TIMEOUT")}
+		request := networkWaitRequest{URL: args[0], Method: networkWaitMethod, Status: networkWaitStatus, Request: networkWaitSent, Body: networkWaitBody, Timeout: Setting("NIMON_TIMEOUT")}
 		return remote("network.wait", request)(cmd, args)
 	},
 }
@@ -877,6 +966,7 @@ func init() {
 	networkWaitCmd.Flags().StringVar(&networkWaitMethod, "method", "", "only a request with this method")
 	networkWaitCmd.Flags().IntVar(&networkWaitStatus, "status", 0, "fail unless the response has this status")
 	networkWaitCmd.Flags().BoolVar(&networkWaitSent, "request", false, "wait for the request to be sent, not answered")
+	networkWaitCmd.Flags().StringArrayVar(&networkWaitBody, "body", nil, "only a response whose json body holds <path>=<value>, a dotted path, /regex/ for the value, repeatable")
 	networkRouteCmd.Flags().StringVar(&routeMethod, "method", "", "only requests with this method")
 	networkRouteCmd.Flags().IntVar(&routeStatus, "status", 200, "the status of the mocked response")
 	networkRouteCmd.Flags().StringVar(&routeBody, "body", "", "the body of the mocked response")

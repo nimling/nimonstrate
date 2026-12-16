@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -173,21 +174,135 @@ func expandSpecs(files []string, grep string) ([]specCase, error) {
 	return cases, nil
 }
 
+var (
+	placeholder     = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)((?:\.[A-Za-z0-9_-]+)*)\}`)
+	valueName       = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	scriptAssertion = regexp.MustCompile(`(^|\s)['"]?js:`)
+)
+
+type carried map[string]any
+
+func jsonAt(value any, path string) (any, bool) {
+	if path == "" {
+		return value, true
+	}
+	for _, key := range strings.Split(path, ".") {
+		switch typed := value.(type) {
+		case map[string]any:
+			inner, found := typed[key]
+			if !found {
+				return nil, false
+			}
+			value = inner
+		case []any:
+			index, err := strconv.Atoi(key)
+			if err != nil || index < 0 || index >= len(typed) {
+				return nil, false
+			}
+			value = typed[index]
+		default:
+			return nil, false
+		}
+	}
+	return value, true
+}
+
+func scriptLine(command string) bool {
+	fields := strings.Fields(command)
+	if len(fields) == 0 {
+		return false
+	}
+	return fields[0] == "eval" || (fields[0] == "expect" && scriptAssertion.MatchString(command))
+}
+
+func (c carried) fill(line string, script bool) (string, error) {
+	var failure error
+	filled := placeholder.ReplaceAllStringFunc(line, func(found string) string {
+		parts := placeholder.FindStringSubmatch(found)
+		root, kept := c[parts[1]]
+		if !kept && script {
+			return found
+		}
+		if !kept {
+			if failure == nil {
+				failure = cli.Rejected("no value is called "+parts[1]+", an earlier line of the test keeps one with --as "+parts[1], "")
+			}
+			return found
+		}
+		value, present := jsonAt(root, strings.TrimPrefix(parts[2], "."))
+		if !present {
+			if failure == nil {
+				failure = cli.Rejected(parts[1]+" has nothing at "+strings.TrimPrefix(parts[2], "."), "")
+			}
+			return found
+		}
+		return probeText(value)
+	})
+	return filled, failure
+}
+
+func (c carried) keep(name string, command string, text string) error {
+	decoder := json.NewDecoder(strings.NewReader(text))
+	decoder.UseNumber()
+	var value any
+	if err := decoder.Decode(&value); err != nil {
+		return cli.Rejected("--as "+name+" keeps json and "+command+" printed "+clip(redactBody(text, "")), "")
+	}
+	c[name] = value
+	return nil
+}
+
+func takeAs(args []string) ([]string, string, error) {
+	var kept []string
+	name := ""
+	for index := 0; index < len(args); index++ {
+		switch arg := args[index]; {
+		case arg == "--as":
+			if index+1 == len(args) {
+				return nil, "", cli.Rejected("--as needs a name", "")
+			}
+			index++
+			name = args[index]
+		case strings.HasPrefix(arg, "--as="):
+			name = strings.TrimPrefix(arg, "--as=")
+		default:
+			kept = append(kept, arg)
+		}
+	}
+	if name != "" && !valueName.MatchString(name) {
+		return nil, "", cli.Rejected("--as takes a name of letters, digits and underscores, got "+name, "")
+	}
+	return kept, name, nil
+}
+
 type worker struct {
 	index   int
 	session string
 	options runOptions
 	seen    map[string]*story
 	failed  map[string]string
+	values  carried
+	shared  map[string]carried
 }
 
-func (w *worker) line(command string, sc *story) ([]string, error) {
+func (w *worker) line(command string, sc *story) ([]string, string, error) {
+	view := carried{}
+	maps.Copy(view, w.shared[sc.Path])
+	maps.Copy(view, w.values)
+	command, err := view.fill(command, scriptLine(command))
+	if err != nil {
+		return nil, "", err
+	}
 	args, err := splitCommand(command)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if len(args) > 0 && (args[0] == "tests" || args[0] == "story" || args[0] == "open" || args[0] == "close") {
-		return nil, cli.Rejected(args[0]+" does not run inside a test", "")
+		return nil, "", cli.Rejected(args[0]+" does not run inside a test", "")
+	}
+	args, name, err := takeAs(args)
+	if err != nil {
+		return nil, "", err
 	}
 	args = append(args, "--session", w.session)
 	if base := orDefault(sc.BaseURL, Setting("NIMON_BASE_URL")); base != "" {
@@ -196,19 +311,31 @@ func (w *worker) line(command string, sc *story) ([]string, error) {
 	if sc.Timeout != "" {
 		args = append(args, "--timeout", sc.Timeout)
 	}
-	return args, nil
+	return args, name, nil
 }
 
 func (w *worker) run(section string, steps []storyStep, sc *story, attempt int, dir string, trace *[]traceStep) error {
 	for _, step := range steps {
 		for _, command := range step.Commands {
-			args, err := w.line(command, sc)
+			args, name, err := w.line(command, sc)
 			if err != nil {
-				return err
+				return &cli.Error{Code: cli.ExitFailure, Message: section + " step " + strconv.Itoa(step.Number) + ", " + command + ": " + err.Error()}
 			}
 			started := time.Now()
 			text, err := runOwn(args...)
-			entry := traceStep{Attempt: attempt, Section: section, Step: step.Number, Prose: step.Prose, Command: command, OK: err == nil, Ms: time.Since(started).Milliseconds(), Output: clip(text)}
+			if err == nil && name != "" {
+				kept := w.values
+				if section == "before all" {
+					if w.shared[sc.Path] == nil {
+						w.shared[sc.Path] = carried{}
+					}
+					kept = w.shared[sc.Path]
+				}
+				if err = kept.keep(name, command, text); err != nil {
+					text = err.Error()
+				}
+			}
+			entry := traceStep{Attempt: attempt, Section: section, Step: step.Number, Prose: step.Prose, Command: command, OK: err == nil, Ms: time.Since(started).Milliseconds(), Output: clip(redactBody(text, ""))}
 			if dir != "" && (w.options.Trace == traceOn || (err != nil && w.options.Trace == traceFail)) {
 				shot := filepath.Join(dir, "a"+strconv.Itoa(attempt)+"-"+strconv.Itoa(len(*trace)+1)+".png")
 				if _, shotErr := runOwn("shot", "--file", shot, "--session", w.session); shotErr == nil {
@@ -226,11 +353,12 @@ func (w *worker) run(section string, steps []storyStep, sc *story, attempt int, 
 
 func (w *worker) attempt(test specCase, attempt int, dir string, trace *[]traceStep) (string, error) {
 	sc := test.Story
+	clear(w.values)
 	viewport := sc.Viewport
 	if viewport == "" {
 		viewport = Setting("NIMON_VIEWPORT")
 	}
-	setup := [][]string{{"network", "unroute"}, {"storage", "clear"}, {"resize", viewport}}
+	setup := [][]string{{"network", "unroute"}, {"inspect", "clear"}, {"storage", "clear"}, {"resize", viewport}}
 	if sc.Storage != "" {
 		setup = append(setup, []string{"storage", "load", sc.Storage})
 	}
@@ -255,7 +383,7 @@ func (w *worker) attempt(test specCase, attempt int, dir string, trace *[]traceS
 		}
 	}
 	if sc.Start != "" {
-		args, err := w.line("go "+quoteArg(sc.Start), sc)
+		args, _, err := w.line("go "+quoteArg(sc.Start), sc)
 		if err != nil {
 			return "", err
 		}
@@ -311,7 +439,7 @@ func runSpecs(cmd *cobra.Command, cases []specCase, options runOptions) ([]caseR
 	report := stream.Report(cmd.ErrOrStderr())
 	pool := make([]*worker, options.Workers)
 	for index := range pool {
-		pool[index] = &worker{index: index, session: sessionName() + "-test-" + strconv.Itoa(os.Getpid()) + "-" + strconv.Itoa(index), options: options, seen: map[string]*story{}, failed: map[string]string{}}
+		pool[index] = &worker{index: index, session: sessionName() + "-test-" + strconv.Itoa(os.Getpid()) + "-" + strconv.Itoa(index), options: options, seen: map[string]*story{}, failed: map[string]string{}, values: carried{}, shared: map[string]carried{}}
 	}
 	var openErr error
 	var once sync.Once

@@ -579,9 +579,11 @@ var expectCmd = &cobra.Command{
   url:<str>       the page url contains it      title:<str>   the page title contains it
   js:<expr>       a page expression is truthy, such as js:"document.documentElement.scrollWidth <= innerWidth"
   screenshot:<name>   the target or the page looks like <store>/snapshots/<name>.png, written on the first run
+  console:<str>   a console line or page error the page printed since the console was last cleared matches it, page only
 
-A string in /slashes/ is a regular expression, /i ignores case. --not inverts any assertion.`,
-	Example: "  nimon expect 'role=heading[level=1]' text:Pages\n  nimon expect page title:Checkout\n  nimon expect 'css=li.row' count>=3\n  nimon expect --not 'text=Error' visible",
+A string in /slashes/ is a regular expression, /i ignores case. --not inverts any assertion.
+A test run clears the console at the start of every test, so console:<str> reads only the lines of that test; outside a test, inspect clear empties it.`,
+	Example: "  nimon expect 'role=heading[level=1]' text:Pages\n  nimon expect page title:Checkout\n  nimon expect 'css=li.row' count>=3\n  nimon expect --not 'text=Error' visible\n  nimon expect page 'console:/\\[Vue warn\\]|\\[intlify\\]/' --not",
 	GroupID: groupBrowser,
 	Args:    cobra.RangeArgs(1, 2),
 	RunE: func(cmd *cobra.Command, args []string) error {

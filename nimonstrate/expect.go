@@ -234,10 +234,33 @@ func (s *Session) assertion(request expectRequest) (assertion, error) {
 			}
 			return raw != "false" && raw != "null" && raw != "0" && raw != `""` && raw != "undefined", raw, nil
 		}, nil
+	case "console":
+		if !whole {
+			return nil, cli.Rejected("console reads the page, expect page console:<str>", "")
+		}
+		if _, err := matchText("", arg, false); err != nil {
+			return nil, err
+		}
+		return func() (bool, string, error) {
+			s.mu.Lock()
+			lines := append([]logLine{}, s.console...)
+			s.mu.Unlock()
+			for _, line := range lines {
+				ok, err := matchText(line.Text, arg, false)
+				if err != nil {
+					return false, "", err
+				}
+				if ok {
+					first, _, _ := strings.Cut(line.Text, "\n")
+					return true, strconv.Quote(first), nil
+				}
+			}
+			return false, strconv.Itoa(len(lines)) + " console lines, none match", nil
+		}, nil
 	case "screenshot":
 		return s.screenshotAssertion(target, arg, request.Update), nil
 	}
-	return nil, cli.Rejected("expect visible, hidden, enabled, disabled, editable, checked, unchecked, focused, text:, exact:, value:, attr:, class:, css:, count<op><n>, url:, title:, js: or screenshot:", "")
+	return nil, cli.Rejected("expect visible, hidden, enabled, disabled, editable, checked, unchecked, focused, text:, exact:, value:, attr:, class:, css:, count<op><n>, url:, title:, js:, console: or screenshot:", "")
 }
 
 func (s *Session) expect(request expectRequest) (any, error) {

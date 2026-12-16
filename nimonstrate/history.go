@@ -83,8 +83,41 @@ func recordable(cmd *cobra.Command) bool {
 	return !cli.Tooling[top.Name()] && !unrecorded[top.Name()]
 }
 
+func maskRequest(value string, header bool) string {
+	if header {
+		name, _, found := strings.Cut(value, ":")
+		if found && sensitiveHeader.MatchString(strings.ToLower(strings.TrimSpace(name))) {
+			return strings.TrimSpace(name) + ":" + redacted
+		}
+		return value
+	}
+	var parsed any
+	if json.Unmarshal([]byte(value), &parsed) != nil {
+		return value
+	}
+	var out strings.Builder
+	encoder := json.NewEncoder(&out)
+	encoder.SetEscapeHTML(false)
+	if encoder.Encode(redactValue(parsed)) != nil {
+		return value
+	}
+	return strings.TrimSpace(out.String())
+}
+
 func maskSecrets(args []string, secret bool) []string {
 	masked := append([]string{}, args...)
+	if len(masked) > 0 && masked[0] == "request" {
+		for index := 1; index < len(masked); index++ {
+			flag, value, joined := strings.Cut(masked[index], "=")
+			switch {
+			case (flag == "--data" || flag == "--header") && joined:
+				masked[index] = flag + "=" + maskRequest(value, flag == "--header")
+			case (flag == "--data" || flag == "--header") && index+1 < len(masked):
+				masked[index+1] = maskRequest(masked[index+1], flag == "--header")
+			}
+		}
+		return masked
+	}
 	if len(masked) < 2 || (masked[0] != "fill" && masked[0] != "type") {
 		return masked
 	}

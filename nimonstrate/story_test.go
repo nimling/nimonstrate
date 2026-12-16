@@ -4,6 +4,7 @@ import (
 	"image"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -157,5 +158,37 @@ func TestQuoteArg(t *testing.T) {
 		if err != nil || len(parts) != 1 || parts[0] != arg {
 			t.Fatalf("%q quoted as %q splits back to %q %v", arg, quoteArg(arg), parts, err)
 		}
+	}
+}
+
+func TestParseSpecCarriedLines(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "codes.nimon.md")
+	body := "---\nstory: Codes\n---\n\n# Codes\n\n## Reads what it made\n\n1. Make a code and read it back.\n   ```\n   request post /api/code --data '{\"name\":\"Door\"}' --status 201 --as code\n   request get /api/code/${code.response_body.data.id} --status 200\n   network wait /api/code --json data.name=Door --as seen\n   expect page 'console:/\\[Vue warn\\]|\\[intlify\\]/' --not\n   ```\n"
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sc, err := parseStory(path)
+	if err != nil || len(sc.Tests) != 1 || len(sc.Tests[0].Steps) != 1 || len(sc.Tests[0].Steps[0].Commands) != 4 {
+		t.Fatalf("the lines are not read: %v %+v", err, sc.Tests)
+	}
+	commands := sc.Tests[0].Steps[0].Commands
+	if commands[1] != "request get /api/code/${code.response_body.data.id} --status 200" {
+		t.Fatalf("a placeholder is changed while reading: %s", commands[1])
+	}
+	args, err := splitCommand(commands[0])
+	if err != nil || len(args) != 9 || args[4] != `{"name":"Door"}` || args[8] != "code" {
+		t.Fatalf("a request line does not split: %v %q", err, args)
+	}
+	args, err = splitCommand(commands[3])
+	if err != nil || len(args) != 4 || args[2] != `console:/\[Vue warn\]|\[intlify\]/` {
+		t.Fatalf("a console line does not split as a shell would: %v %q", err, args)
+	}
+	sc.Path = filepath.Join(filepath.Dir(path), "again.nimon.md")
+	if err := writeStory(sc); err != nil {
+		t.Fatal(err)
+	}
+	again, err := parseStory(sc.Path)
+	if err != nil || len(again.Tests) != 1 || strings.Join(again.Tests[0].Steps[0].Commands, "\n") != strings.Join(commands, "\n") {
+		t.Fatalf("the lines do not read back: %v %+v", err, again.Tests)
 	}
 }

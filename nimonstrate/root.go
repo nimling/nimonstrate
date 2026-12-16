@@ -32,6 +32,9 @@ var rootCmd = &cobra.Command{
 	SilenceErrors: true,
 	Args:          cobra.NoArgs,
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+		if flag := cmd.Flags().Lookup("as"); flag != nil && flag.Changed && flag == rootFlags.Lookup("as") {
+			return cli.Rejected("--as keeps a result for the lines after it in a test, so it works in a line of a test run by nimon tests run", "")
+		}
 		if err := settings.Load(cmd); err != nil {
 			return err
 		}
@@ -142,6 +145,7 @@ func init() {
 	flags.BoolVar(&verboseFlag, "verbose", false, "print the call chain to stderr, NIMON_VERBOSE")
 	flags.String("timeout", "", "how long an action waits for its target and an expect for its assertion, NIMON_TIMEOUT, "+defaultTimeout+" by default")
 	flags.String("base-url", "", "the base a route resolves against, NIMON_BASE_URL")
+	flags.String("as", "", "in a test, keep the json this line prints under this name for ${name.path} in the lines after it, until the test ends")
 
 	rootCmd.Version = Version()
 	rootCmd.SetVersionTemplate("{{.Name}} {{.Version}}\n")

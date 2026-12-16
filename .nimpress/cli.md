@@ -25,10 +25,12 @@ nimon
   type [target] <text> [--delay]   press <keys>                  without a target type goes into whatever has focus; keys e.g. "Meta+K", "Enter"
   select <target> <value>   upload <target> <file>...   dialog [text] [--text --dismiss]
   wait <target|--text|--url|--idle|--gone> [--timeout]
-  expect <target|page> [assertion] [--not --timeout]               retried until it holds: visible, hidden, enabled, disabled, editable, checked, unchecked, focused, text:, exact:, value:, attr:<n>[=<v>], class:, css:<p>=<v>, count<op><n>, url:, title:, js:<expr>, screenshot:<name>; /regex/ for any string
+  expect <target|page> [assertion] [--not --timeout]               retried until it holds: visible, hidden, enabled, disabled, editable, checked, unchecked, focused, text:, exact:, value:, attr:<n>[=<v>], class:, css:<p>=<v>, count<op><n>, url:, title:, js:<expr>, console:<s>, screenshot:<name>; /regex/ for any string; console: is true when a console line or page error since the console was cleared matches, a test run clears it at the start of every test
   eval <expression|function> [--on <target>]                       javascript in the page, or a function called with the element
   storage save <name> | load <name> | clear                       cookies and local storage in ~/.nimon/storage/<name>.json, a signed in state for tests
-  network wait <url-pattern> [--method --status --request]        a request since the last action, its status asserted
+  network wait <url-pattern> [--method --status --request --body <path>=<value>]   a request since the last action, its status asserted, its request_body and response_body returned whole as json; --body keeps waiting past a response whose body does not hold the value at the dotted path, repeatable
+  request get|post|put|patch|delete <url> [--data <json> --header <k:v> --status]   send the request from the session with its cookies and the page origin, keep the cookies the answer sets, follow redirects; prints method, url, status and response_body, --status fails unless it matches
+  --as <name>                                                      in a test, on any line that prints json: keep the result for the rest of the test, read it in later lines as ${name.path}, a dotted path into the json; reset per test but for those set in ## Before all, which every test of the file reads; an unbound ${x} fails the step except in eval and js:, where it is left for the page; refused outside a test
   network route <url-pattern> [--status --body --file --content-type --header --method --abort] | unroute [pattern]   mock or fail matching requests
   focus <target> [--dim --pad --radius --for] | focus off | --off   spotlight dimming
   zoom <target|x,y,w,h> [--scale --duration] | zoom reset | --reset   a camera move on the recording timeline, applied when the video is composed
