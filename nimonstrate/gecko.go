@@ -6,6 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"net/http"
+	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -20,8 +23,9 @@ import (
 )
 
 const (
-	geckoChannel = "nimonstrate"
-	geckoFrames  = 12
+	geckoChannel       = "nimonstrate"
+	geckoExposeChannel = "nimonstrate-expose"
+	geckoFrames        = 12
 )
 
 var geckoEvents = []string{
@@ -38,6 +42,8 @@ var geckoEvents = []string{
 	"network.fetchError",
 	"script.message",
 }
+
+var geckoOptionalEvents = []string{"network.authRequired", "input.fileDialogOpened", "script.realmCreated", "script.realmDestroyed"}
 
 var geckoKeys = map[string]string{
 	"Enter":      "\ue007",
@@ -92,6 +98,9 @@ type gecko struct {
 	blocking  string
 	collector string
 	casting   chan struct{}
+	exposed   string
+	granted   map[string]bool
+	helpers   map[string]bool
 }
 
 type geckoTarget struct {
@@ -406,9 +415,10 @@ type geckoLog struct {
 }
 
 type geckoPromptEvent struct {
-	Context string `json:"context"`
-	Type    string `json:"type"`
-	Message string `json:"message"`
+	Context      string `json:"context"`
+	Type         string `json:"type"`
+	Message      string `json:"message"`
+	DefaultValue string `json:"defaultValue"`
 }
 
 type geckoMessage struct {
@@ -418,6 +428,103 @@ type geckoMessage struct {
 
 type geckoChannelValue struct {
 	Channel string `json:"channel"`
+}
+
+type geckoContinue struct {
+	Request string        `json:"request"`
+	URL     string        `json:"url,omitempty"`
+	Method  string        `json:"method,omitempty"`
+	Headers []geckoHeader `json:"headers,omitempty"`
+	Body    *geckoText    `json:"body,omitempty"`
+}
+
+type geckoAuthEvent struct {
+	Context string       `json:"context"`
+	Request geckoRequest `json:"request"`
+}
+
+type geckoCredentials struct {
+	Type     string `json:"type"`
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
+
+type geckoAuth struct {
+	Request     string            `json:"request"`
+	Action      string            `json:"action"`
+	Credentials *geckoCredentials `json:"credentials,omitempty"`
+}
+
+type geckoFileDialog struct {
+	Context  string       `json:"context"`
+	Element  *geckoShared `json:"element"`
+	Multiple bool         `json:"multiple"`
+}
+
+type geckoRealm struct {
+	Realm  string `json:"realm"`
+	Type   string `json:"type"`
+	Origin string `json:"origin"`
+}
+
+type geckoLoaded struct {
+	Context string `json:"context"`
+	URL     string `json:"url"`
+}
+
+type geckoUserAgentOverride struct {
+	UserAgent *string  `json:"userAgent"`
+	Contexts  []string `json:"contexts"`
+}
+
+type geckoLocaleOverride struct {
+	Locale   *string  `json:"locale"`
+	Contexts []string `json:"contexts"`
+}
+
+type geckoTimezoneOverride struct {
+	Timezone *string  `json:"timezone"`
+	Contexts []string `json:"contexts"`
+}
+
+type geckoGeolocationOverride struct {
+	Coordinates *geolocation `json:"coordinates"`
+	Contexts    []string     `json:"contexts"`
+}
+
+type geckoNetworkType struct {
+	Type string `json:"type"`
+}
+
+type geckoNetworkConditions struct {
+	NetworkConditions *geckoNetworkType `json:"networkConditions"`
+	Contexts          []string          `json:"contexts"`
+}
+
+type geckoExtraHeaders struct {
+	Headers  []geckoHeader `json:"headers"`
+	Contexts []string      `json:"contexts"`
+}
+
+type geckoScripting struct {
+	Enabled  *bool    `json:"enabled"`
+	Contexts []string `json:"contexts"`
+}
+
+type geckoTouch struct {
+	MaxTouchPoints *int     `json:"maxTouchPoints"`
+	Contexts       []string `json:"contexts"`
+}
+
+type geckoDescriptor struct {
+	Name string `json:"name"`
+}
+
+type geckoPermission struct {
+	Descriptor  geckoDescriptor `json:"descriptor"`
+	State       string          `json:"state"`
+	Origin      string          `json:"origin"`
+	UserContext string          `json:"userContext,omitempty"`
 }
 
 func geckoPlain(value geckoValue) any {
@@ -528,6 +635,9 @@ func newGecko(parent context.Context, s *Session, wsURL string, options serveOpt
 		connection.close()
 		return nil, &cli.Error{Code: cli.ExitFailure, Message: "could not listen to the browser", Cause: err}
 	}
+	for _, event := range geckoOptionalEvents {
+		_ = connection.send("session.subscribe", geckoSubscribe{Events: []string{event}}, nil)
+	}
 	if options.Focus {
 		_ = connection.send("browsingContext.activate", geckoContextParams{Context: chosen}, nil)
 	}
@@ -636,7 +746,10 @@ func (g *gecko) onEvent(method string, params json.RawMessage) {
 	switch method {
 	case "browsingContext.contextCreated":
 		var created geckoContext
-		if json.Unmarshal(params, &created) == nil && created.Parent != "" {
+		if json.Unmarshal(params, &created) == nil && created.Parent == "" && created.OriginalOpener != "" && created.OriginalOpener == g.current() {
+			s.emit("popup", socketEvent{ID: created.Context, URL: created.URL})
+		}
+		if created.Parent != "" {
 			g.mu.Lock()
 			if created.Parent == g.context || g.frames[created.Parent] {
 				g.frames[created.Context] = true
@@ -651,12 +764,13 @@ func (g *gecko) onEvent(method string, params json.RawMessage) {
 			g.mu.Unlock()
 		}
 	case "browsingContext.load":
-		var loaded geckoContextParams
+		var loaded geckoLoaded
 		if json.Unmarshal(params, &loaded) == nil && loaded.Context == g.current() {
 			select {
 			case s.loaded <- struct{}{}:
 			default:
 			}
+			go g.grant(originOf(loaded.URL))
 		}
 	case "browsingContext.userPromptOpened":
 		var prompt geckoPromptEvent
@@ -664,6 +778,7 @@ func (g *gecko) onEvent(method string, params json.RawMessage) {
 			s.mu.Lock()
 			s.dialog = prompt.Type + ": " + prompt.Message
 			s.mu.Unlock()
+			go s.onDialog(dialogEvent{Type: prompt.Type, Message: prompt.Message, DefaultValue: prompt.DefaultValue})
 		}
 	case "browsingContext.userPromptClosed":
 		var prompt geckoPromptEvent
@@ -702,11 +817,18 @@ func (g *gecko) onEvent(method string, params json.RawMessage) {
 		}
 	case "network.beforeRequestSent":
 		var event geckoNetwork
-		if json.Unmarshal(params, &event) != nil || !g.inTab(event.Context) {
+		if json.Unmarshal(params, &event) != nil {
+			return
+		}
+		if event.IsBlocked && g.helper(event.Context) {
+			go g.fulfillRequest(fetch.RequestID(event.Request.Request), 200, []*fetch.HeaderEntry{{Name: "Content-Type", Value: "text/html"}}, []byte("<html></html>"))
+			return
+		}
+		if !g.inTab(event.Context) {
 			return
 		}
 		if event.IsBlocked {
-			go s.onPaused(&fetch.EventRequestPaused{RequestID: fetch.RequestID(event.Request.Request), Request: &network.Request{URL: event.Request.URL, Method: event.Request.Method}})
+			go s.onPaused(&fetch.EventRequestPaused{RequestID: fetch.RequestID(event.Request.Request), ResourceType: geckoResource(event.Request), Request: &network.Request{URL: event.Request.URL, Method: event.Request.Method, Headers: geckoHeaders(event.Request.Headers)}})
 			return
 		}
 		s.onRequest(&network.EventRequestWillBeSent{
@@ -737,10 +859,34 @@ func (g *gecko) onEvent(method string, params json.RawMessage) {
 		s.remember(&s.requests, logLine{At: time.Now(), Kind: "failed", Text: event.ErrorText})
 	case "script.message":
 		var message geckoMessage
-		if json.Unmarshal(params, &message) == nil && message.Channel == geckoChannel {
-			if payload, ok := geckoPlain(message.Data).(string); ok {
-				go s.onCodegen(payload)
-			}
+		if json.Unmarshal(params, &message) != nil {
+			return
+		}
+		if payload, ok := geckoPlain(message.Data).(string); ok && message.Channel == geckoChannel {
+			go s.onCodegen(payload)
+		}
+		if payload, ok := geckoPlain(message.Data).(string); ok && message.Channel == geckoExposeChannel {
+			go s.onExpose(payload)
+		}
+	case "network.authRequired":
+		var event geckoAuthEvent
+		if json.Unmarshal(params, &event) == nil && g.inTab(event.Context) {
+			go g.auth(event.Request.Request, event.Request.URL)
+		}
+	case "input.fileDialogOpened":
+		var opened geckoFileDialog
+		if json.Unmarshal(params, &opened) == nil && opened.Element != nil && g.inTab(opened.Context) {
+			go s.onChooser(opened.Element.SharedID, handle{shared: opened.Element.SharedID}, opened.Multiple)
+		}
+	case "script.realmCreated":
+		var realm geckoRealm
+		if json.Unmarshal(params, &realm) == nil && realm.Type == "dedicated-worker" {
+			s.emit("worker", socketEvent{ID: realm.Realm, URL: realm.Origin})
+		}
+	case "script.realmDestroyed":
+		var realm geckoRealm
+		if json.Unmarshal(params, &realm) == nil {
+			s.emit("worker.close", socketEvent{ID: realm.Realm})
 		}
 	}
 }
@@ -1256,8 +1402,17 @@ func (g *gecko) intercept(on bool) error {
 	if !on {
 		return nil
 	}
+	g.s.mu.Lock()
+	var phases []string
+	if len(g.s.routes) > 0 {
+		phases = append(phases, "beforeRequestSent")
+	}
+	if g.s.emulated.HTTPCredentials != nil {
+		phases = append(phases, "authRequired")
+	}
+	g.s.mu.Unlock()
 	var added geckoIntercepted
-	if err := g.b.send("network.addIntercept", geckoIntercept{Phases: []string{"beforeRequestSent"}, Contexts: []string{g.current()}}, &added); err != nil {
+	if err := g.b.send("network.addIntercept", geckoIntercept{Phases: phases, Contexts: []string{g.current()}}, &added); err != nil {
 		return err
 	}
 	g.mu.Lock()
@@ -1266,20 +1421,210 @@ func (g *gecko) intercept(on bool) error {
 	return nil
 }
 
-func (g *gecko) continueRequest(id fetch.RequestID) {
-	_ = g.b.send("network.continueRequest", geckoRequestParams{Request: string(id)}, nil)
+func (g *gecko) continueRequest(id fetch.RequestID, override requestOverrides) {
+	params := geckoContinue{Request: string(id), URL: override.URL, Method: override.Method}
+	for name, value := range override.Headers {
+		params.Headers = append(params.Headers, geckoHeader{Name: name, Value: geckoText{Type: "string", Value: value}})
+	}
+	if override.PostData != nil {
+		params.Body = &geckoText{Type: "string", Value: *override.PostData}
+	}
+	_ = g.b.send("network.continueRequest", params, nil)
 }
 
-func (g *gecko) failRequest(id fetch.RequestID) {
+func (g *gecko) failRequest(id fetch.RequestID, reason network.ErrorReason) {
 	_ = g.b.send("network.failRequest", geckoRequestParams{Request: string(id)}, nil)
 }
 
-func (g *gecko) fulfillRequest(id fetch.RequestID, status int, headers []*fetch.HeaderEntry, body string) {
+func (g *gecko) fulfillRequest(id fetch.RequestID, status int, headers []*fetch.HeaderEntry, body []byte) {
 	list := make([]geckoHeader, 0, len(headers))
 	for _, header := range headers {
 		list = append(list, geckoHeader{Name: header.Name, Value: geckoText{Type: "string", Value: header.Value}})
 	}
-	_ = g.b.send("network.provideResponse", geckoProvide{Request: string(id), StatusCode: status, ReasonPhrase: "OK", Headers: list, Body: geckoText{Type: "string", Value: body}}, nil)
+	_ = g.b.send("network.provideResponse", geckoProvide{Request: string(id), StatusCode: status, ReasonPhrase: http.StatusText(status), Headers: list, Body: geckoText{Type: "base64", Value: base64.StdEncoding.EncodeToString(body)}}, nil)
+}
+
+func (g *gecko) auth(request string, address string) {
+	answer, username, password := g.s.authAnswer(request, address)
+	params := geckoAuth{Request: request, Action: "cancel"}
+	if answer == authProvide {
+		params.Action = "provideCredentials"
+		params.Credentials = &geckoCredentials{Type: "password", Username: username, Password: password}
+	}
+	_ = g.b.send("network.continueWithAuth", params, nil)
+}
+
+func (g *gecko) chooser(on bool) error {
+	return nil
+}
+
+func (g *gecko) expose() error {
+	channel, err := json.Marshal(geckoChannelValue{Channel: geckoExposeChannel})
+	if err != nil {
+		return err
+	}
+	declaration := "(send) => { globalThis." + exposeBinding + " = (payload) => send(payload); }"
+	arguments := []geckoValue{{Type: "channel", Value: channel}}
+	var added geckoScript
+	if err := g.b.send("script.addPreloadScript", geckoPreload{FunctionDeclaration: declaration, Arguments: arguments, Contexts: []string{g.current()}}, &added); err != nil {
+		return err
+	}
+	g.mu.Lock()
+	g.exposed = added.Script
+	g.mu.Unlock()
+	var result geckoResult
+	return g.b.send("script.callFunction", geckoCall{FunctionDeclaration: declaration, Target: geckoTarget{Context: g.current()}, Arguments: arguments, ResultOwnership: "none"}, &result)
+}
+
+func (g *gecko) helper(context string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.helpers[context]
+}
+
+func (g *gecko) visit(origin string, expression string) (json.RawMessage, error) {
+	var created geckoContextParams
+	if err := g.b.send("browsingContext.create", geckoCreate{Type: "tab", Background: true, UserContext: g.user}, &created); err != nil {
+		return nil, err
+	}
+	g.mu.Lock()
+	if g.helpers == nil {
+		g.helpers = map[string]bool{}
+	}
+	g.helpers[created.Context] = true
+	g.mu.Unlock()
+	var intercepted geckoIntercepted
+	err := g.b.send("network.addIntercept", geckoIntercept{Phases: []string{"beforeRequestSent"}, Contexts: []string{created.Context}}, &intercepted)
+	defer func() {
+		if intercepted.Intercept != "" {
+			_ = g.b.send("network.removeIntercept", intercepted, nil)
+		}
+		_ = g.closeTab(created.Context)
+		g.mu.Lock()
+		delete(g.helpers, created.Context)
+		g.mu.Unlock()
+	}()
+	if err != nil {
+		return nil, err
+	}
+	if err := g.b.send("browsingContext.navigate", geckoNavigate{Context: created.Context, URL: origin, Wait: "interactive"}, nil); err != nil {
+		return nil, err
+	}
+	var result geckoResult
+	if err := g.b.send("script.evaluate", geckoEvaluate{Expression: expression, Target: geckoTarget{Context: created.Context}, AwaitPromise: true, ResultOwnership: "none"}, &result); err != nil {
+		return nil, err
+	}
+	if result.Type == "exception" {
+		return nil, &cli.Error{Code: cli.ExitFailure, Message: origin + ": " + result.Exception.Text}
+	}
+	return geckoJSON(result.Result)
+}
+
+func (g *gecko) grant(origin string) {
+	g.s.mu.Lock()
+	permissions := slices.Clone(g.s.emulated.Permissions)
+	g.s.mu.Unlock()
+	if origin == "" || len(permissions) == 0 {
+		return
+	}
+	g.mu.Lock()
+	if g.granted == nil {
+		g.granted = map[string]bool{}
+	}
+	fresh := !g.granted[origin]
+	g.granted[origin] = true
+	g.mu.Unlock()
+	if fresh {
+		for _, name := range permissions {
+			_ = g.b.send("permissions.setPermission", geckoPermission{Descriptor: geckoDescriptor{Name: name}, State: "granted", Origin: origin, UserContext: g.user}, nil)
+		}
+	}
+}
+
+func (g *gecko) emulate(next emulateRequest, previous emulateRequest) error {
+	contexts := []string{g.current()}
+	text := func(value string) *string {
+		if value == "" {
+			return nil
+		}
+		return &value
+	}
+	type command struct {
+		method string
+		params any
+	}
+	var commands []command
+	changed := func(pick func(emulateRequest) any) bool {
+		return !reflect.DeepEqual(pick(next), pick(previous))
+	}
+	if flagOf(next.IsMobile) {
+		return cli.Refused(g.s.browser+" has no BiDi command for isMobile, a mobile viewport with the meta viewport tag honoured", "Run this in a Chromium browser.")
+	}
+	if changed(func(r emulateRequest) any { return r.UserAgent }) {
+		commands = append(commands, command{"emulation.setUserAgentOverride", geckoUserAgentOverride{UserAgent: text(next.UserAgent), Contexts: contexts}})
+	}
+	if changed(func(r emulateRequest) any { return r.Locale }) {
+		commands = append(commands, command{"emulation.setLocaleOverride", geckoLocaleOverride{Locale: text(next.Locale), Contexts: contexts}})
+	}
+	if changed(func(r emulateRequest) any { return r.TimezoneID }) {
+		commands = append(commands, command{"emulation.setTimezoneOverride", geckoTimezoneOverride{Timezone: text(next.TimezoneID), Contexts: contexts}})
+	}
+	if changed(func(r emulateRequest) any { return r.Geolocation }) {
+		commands = append(commands, command{"emulation.setGeolocationOverride", geckoGeolocationOverride{Coordinates: next.Geolocation, Contexts: contexts}})
+	}
+	if changed(func(r emulateRequest) any { return flagOf(r.Offline) }) {
+		conditions := geckoNetworkConditions{Contexts: contexts}
+		if flagOf(next.Offline) {
+			conditions.NetworkConditions = &geckoNetworkType{Type: "offline"}
+		}
+		commands = append(commands, command{"emulation.setNetworkConditions", conditions})
+	}
+	if changed(func(r emulateRequest) any { return r.ExtraHTTPHeaders }) {
+		headers := geckoExtraHeaders{Headers: []geckoHeader{}, Contexts: contexts}
+		for name, value := range next.ExtraHTTPHeaders {
+			headers.Headers = append(headers.Headers, geckoHeader{Name: name, Value: geckoText{Type: "string", Value: value}})
+		}
+		commands = append(commands, command{"network.setExtraHeaders", headers})
+	}
+	if changed(func(r emulateRequest) any { return r.JavaScriptEnabled == nil || *r.JavaScriptEnabled }) {
+		scripting := geckoScripting{Contexts: contexts}
+		if next.JavaScriptEnabled != nil && !*next.JavaScriptEnabled {
+			off := false
+			scripting.Enabled = &off
+		}
+		commands = append(commands, command{"emulation.setScriptingEnabled", scripting})
+	}
+	if changed(func(r emulateRequest) any { return flagOf(r.HasTouch) }) {
+		touch := geckoTouch{Contexts: contexts}
+		if flagOf(next.HasTouch) {
+			points := 1
+			touch.MaxTouchPoints = &points
+		}
+		commands = append(commands, command{"emulation.setTouchOverride", touch})
+	}
+	if changed(func(r emulateRequest) any { return r.Permissions }) {
+		location, _ := g.pageInfo()
+		origin := originOf(location)
+		for _, name := range previous.Permissions {
+			if origin != "" && !slices.Contains(next.Permissions, name) {
+				commands = append(commands, command{"permissions.setPermission", geckoPermission{Descriptor: geckoDescriptor{Name: name}, State: "prompt", Origin: origin, UserContext: g.user}})
+			}
+		}
+		for _, name := range next.Permissions {
+			if origin != "" {
+				commands = append(commands, command{"permissions.setPermission", geckoPermission{Descriptor: geckoDescriptor{Name: name}, State: "granted", Origin: origin, UserContext: g.user}})
+			}
+		}
+		g.mu.Lock()
+		g.granted = map[string]bool{origin: true}
+		g.mu.Unlock()
+	}
+	for _, one := range commands {
+		if err := g.b.send(one.method, one.params, nil); err != nil {
+			return cli.Refused(g.s.browser+" has no BiDi "+one.method+": "+err.Error(), "Run this in a Chromium browser.")
+		}
+	}
+	return nil
 }
 
 func (g *gecko) partition() geckoPartition {
@@ -1328,16 +1673,8 @@ func (g *gecko) clearCookies() error {
 }
 
 func (g *gecko) clearOrigin(origin string) error {
-	var created geckoContextParams
-	if err := g.b.send("browsingContext.create", geckoCreate{Type: "tab", Background: true, UserContext: g.user}, &created); err != nil {
-		return err
-	}
-	defer func() { _ = g.closeTab(created.Context) }()
-	if err := g.b.send("browsingContext.navigate", geckoNavigate{Context: created.Context, URL: origin, Wait: "interactive"}, nil); err != nil {
-		return err
-	}
-	var result geckoResult
-	return g.b.send("script.evaluate", geckoEvaluate{Expression: "localStorage.clear(); sessionStorage.clear(); indexedDB.databases().then(list => Promise.all(list.map(one => new Promise(done => { const request = indexedDB.deleteDatabase(one.name); request.onsuccess = request.onerror = request.onblocked = () => done(true); }))))", Target: geckoTarget{Context: created.Context}, AwaitPromise: true, ResultOwnership: "none"}, &result)
+	_, err := g.visit(origin, "localStorage.clear(); sessionStorage.clear(); indexedDB.databases().then(list => Promise.all(list.map(one => new Promise(done => { const request = indexedDB.deleteDatabase(one.name); request.onsuccess = request.onerror = request.onblocked = () => done(true); }))))")
+	return err
 }
 
 func (g *gecko) addScript(source string) (string, error) {

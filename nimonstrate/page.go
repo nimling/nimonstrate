@@ -103,6 +103,7 @@ type waitRequest struct {
 	URL     string `json:"url,omitempty"`
 	Idle    bool   `json:"idle,omitempty"`
 	Gone    string `json:"gone,omitempty"`
+	Event   string `json:"event,omitempty"`
 	Timeout string `json:"timeout,omitempty"`
 }
 
@@ -153,8 +154,10 @@ func (s *Session) wait(request waitRequest) (any, error) {
 	case request.Idle:
 		s.settle(700 * time.Millisecond)
 		return map[string]bool{"idle": true}, nil
+	case request.Event != "":
+		return s.eventWait(eventWaitRequest{Name: request.Event, Timeout: request.Timeout})
 	}
-	return nil, cli.Rejected("wait needs a target, --text, --url, --gone or --idle", "")
+	return nil, cli.Rejected("wait needs a target, --text, --url, --gone, --idle or --event", "")
 }
 
 func (s *Session) screenshot(file string, hideOverlay bool) (string, error) {

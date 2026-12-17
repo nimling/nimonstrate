@@ -70,3 +70,19 @@ export function connect(url: string, Socket: typeof WebSocket = WebSocket, liste
 export function unsupported(name: string): never {
   throw new Error(`${name} is not supported by nimon`)
 }
+
+const bus = new Map<string, Set<(params: any) => void>>()
+
+export function subscribe(name: string, handler: (params: any) => void): () => void {
+  const handlers = bus.get(name) ?? new Set()
+  handlers.add(handler)
+  bus.set(name, handlers)
+  return () => handlers.delete(handler)
+}
+
+export function publish(name: string, params: unknown): boolean {
+  const handlers = bus.get(name)
+  if (!handlers?.size) return false
+  for (const handler of [...handlers]) handler(params)
+  return true
+}

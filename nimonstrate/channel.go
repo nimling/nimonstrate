@@ -91,12 +91,14 @@ type specAttach struct {
 }
 
 type channel struct {
-	session  *Session
-	listener net.Listener
-	token    string
-	mu       sync.Mutex
-	run      *specRun
-	runners  map[string]*specRunner
+	session   *Session
+	listener  net.Listener
+	token     string
+	mu        sync.Mutex
+	run       *specRun
+	runners   map[string]*specRunner
+	sockets   map[int]func(channelMessage) error
+	socketSeq int
 }
 
 type nodeRequest struct {
@@ -169,7 +171,7 @@ func (s *Session) channelOpen() (*channel, error) {
 	if _, err := rand.Read(secret); err != nil {
 		return nil, err
 	}
-	c := &channel{session: s, listener: listener, token: hex.EncodeToString(secret), runners: map[string]*specRunner{}}
+	c := &channel{session: s, listener: listener, token: hex.EncodeToString(secret), runners: map[string]*specRunner{}, sockets: map[int]func(channelMessage) error{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc(channelPath, c.socket)
 	mux.HandleFunc(clientPath, c.client)
@@ -273,6 +275,16 @@ func (c *channel) socket(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = write(reply)
 	}
+	c.mu.Lock()
+	c.socketSeq++
+	socketID := c.socketSeq
+	c.sockets[socketID] = write
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		delete(c.sockets, socketID)
+		c.mu.Unlock()
+	}()
 	var bound *specRunner
 	for {
 		raw, err := wsutil.ReadClientText(conn)
@@ -690,4 +702,17 @@ func init() {
 		}
 		return s.fetch(request)
 	}
+}
+
+func (c *channel) push(message channelMessage) bool {
+	c.mu.Lock()
+	writers := make([]func(channelMessage) error, 0, len(c.sockets))
+	for _, write := range c.sockets {
+		writers = append(writers, write)
+	}
+	c.mu.Unlock()
+	for _, write := range writers {
+		_ = write(message)
+	}
+	return len(writers) > 0
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"reflect"
 	"strings"
 	"sync"
 
@@ -57,6 +58,7 @@ type driver interface {
 	dialog(accept bool, text string) error
 	metrics(width int, height int, scale float64) error
 	media(features []*emulation.MediaFeature) error
+	emulate(next emulateRequest, previous emulateRequest) error
 	tabs() ([]tab, error)
 	useTab(id string) error
 	openTab(url string) (string, error)
@@ -64,9 +66,12 @@ type driver interface {
 	requestBody(id network.RequestID) (string, error)
 	responseBody(id network.RequestID) (string, error)
 	intercept(on bool) error
-	continueRequest(id fetch.RequestID)
-	failRequest(id fetch.RequestID)
-	fulfillRequest(id fetch.RequestID, status int, headers []*fetch.HeaderEntry, body string)
+	continueRequest(id fetch.RequestID, override requestOverrides)
+	failRequest(id fetch.RequestID, reason network.ErrorReason)
+	fulfillRequest(id fetch.RequestID, status int, headers []*fetch.HeaderEntry, body []byte)
+	chooser(on bool) error
+	expose() error
+	visit(origin string, expression string) (json.RawMessage, error)
 	cookies() ([]*network.Cookie, error)
 	setCookies(params []*network.CookieParam) error
 	clearCookies() error
@@ -486,11 +491,102 @@ func (c *chromium) metrics(width int, height int, scale float64) error {
 	if width == 0 {
 		return chromedp.Run(c.s.ctx, emulation.ClearDeviceMetricsOverride())
 	}
-	return emulation.SetDeviceMetricsOverride(int64(width), int64(height), scale, false).Do(c.executor())
+	c.s.mu.Lock()
+	mobile, screen := c.s.mobile, c.s.screen
+	c.s.mu.Unlock()
+	params := emulation.SetDeviceMetricsOverride(int64(width), int64(height), scale, mobile)
+	orientation := &emulation.ScreenOrientation{Type: emulation.OrientationTypeLandscapePrimary}
+	if screen != nil {
+		params = params.WithScreenWidth(int64(screen.Width)).WithScreenHeight(int64(screen.Height))
+		if mobile && screen.Width <= screen.Height {
+			orientation = &emulation.ScreenOrientation{Type: emulation.OrientationTypePortraitPrimary}
+		}
+		if mobile && screen.Width > screen.Height {
+			orientation = &emulation.ScreenOrientation{Type: emulation.OrientationTypeLandscapePrimary, Angle: 90}
+		}
+	}
+	return params.WithScreenOrientation(orientation).Do(c.executor())
 }
 
 func (c *chromium) media(features []*emulation.MediaFeature) error {
 	return chromedp.Run(c.s.ctx, emulation.SetEmulatedMedia().WithFeatures(features))
+}
+
+func (c *chromium) emulate(next emulateRequest, previous emulateRequest) error {
+	executor := c.executor()
+	changed := func(pick func(emulateRequest) any) bool {
+		return !reflect.DeepEqual(pick(next), pick(previous))
+	}
+	var steps []func() error
+	if changed(func(r emulateRequest) any { return [2]string{r.UserAgent, r.Locale} }) {
+		steps = append(steps, func() error {
+			return emulation.SetUserAgentOverride(next.UserAgent).WithAcceptLanguage(next.Locale).Do(executor)
+		})
+	}
+	if changed(func(r emulateRequest) any { return r.Locale }) {
+		steps = append(steps, func() error {
+			params := emulation.SetLocaleOverride()
+			if next.Locale != "" {
+				params = params.WithLocale(next.Locale)
+			}
+			return params.Do(executor)
+		})
+	}
+	if changed(func(r emulateRequest) any { return r.TimezoneID }) {
+		steps = append(steps, func() error { return emulation.SetTimezoneOverride(next.TimezoneID).Do(executor) })
+	}
+	if changed(func(r emulateRequest) any { return r.Geolocation }) {
+		steps = append(steps, func() error {
+			if next.Geolocation == nil {
+				return emulation.ClearGeolocationOverride().Do(executor)
+			}
+			return emulation.SetGeolocationOverride().WithLatitude(next.Geolocation.Latitude).WithLongitude(next.Geolocation.Longitude).WithAccuracy(next.Geolocation.Accuracy).Do(executor)
+		})
+	}
+	if changed(func(r emulateRequest) any { return r.Permissions }) {
+		steps = append(steps, func() error {
+			if err := browser.ResetPermissions().WithBrowserContextID(c.s.context).Do(c.browserExecutor()); err != nil {
+				return err
+			}
+			mapped, err := protocolPermissions(next.Permissions)
+			if err != nil || len(mapped) == 0 {
+				return err
+			}
+			permissions := make([]browser.PermissionType, 0, len(mapped))
+			for _, one := range mapped {
+				permissions = append(permissions, browser.PermissionType(one))
+			}
+			return browser.GrantPermissions(permissions).WithBrowserContextID(c.s.context).Do(c.browserExecutor())
+		})
+	}
+	if changed(func(r emulateRequest) any { return flagOf(r.Offline) }) {
+		steps = append(steps, func() error {
+			return network.EmulateNetworkConditions(flagOf(next.Offline), 0, -1, -1).Do(executor)
+		})
+	}
+	if changed(func(r emulateRequest) any { return r.ExtraHTTPHeaders }) {
+		steps = append(steps, func() error {
+			headers := network.Headers{}
+			for name, value := range next.ExtraHTTPHeaders {
+				headers[name] = value
+			}
+			return network.SetExtraHTTPHeaders(headers).Do(executor)
+		})
+	}
+	if changed(func(r emulateRequest) any { return r.JavaScriptEnabled == nil || *r.JavaScriptEnabled }) {
+		steps = append(steps, func() error {
+			return emulation.SetScriptExecutionDisabled(next.JavaScriptEnabled != nil && !*next.JavaScriptEnabled).Do(executor)
+		})
+	}
+	if changed(func(r emulateRequest) any { return flagOf(r.HasTouch) }) {
+		steps = append(steps, func() error { return emulation.SetTouchEmulationEnabled(flagOf(next.HasTouch)).Do(executor) })
+	}
+	for _, step := range steps {
+		if err := step(); err != nil {
+			return &cli.Error{Code: cli.ExitFailure, Message: "could not emulate the context options", Cause: err}
+		}
+	}
+	return nil
 }
 
 func (c *chromium) tabs() ([]tab, error) {
@@ -570,19 +666,91 @@ func (c *chromium) intercept(on bool) error {
 	if !on {
 		return fetch.Disable().Do(c.executor())
 	}
-	return fetch.Enable().WithPatterns([]*fetch.RequestPattern{{URLPattern: "*", RequestStage: fetch.RequestStageRequest}}).Do(c.executor())
+	c.s.mu.Lock()
+	auth := c.s.emulated.HTTPCredentials != nil
+	c.s.mu.Unlock()
+	return fetch.Enable().WithHandleAuthRequests(auth).WithPatterns([]*fetch.RequestPattern{{URLPattern: "*", RequestStage: fetch.RequestStageRequest}}).Do(c.executor())
 }
 
-func (c *chromium) continueRequest(id fetch.RequestID) {
-	_ = fetch.ContinueRequest(id).Do(c.executor())
+func (c *chromium) continueRequest(id fetch.RequestID, override requestOverrides) {
+	params := fetch.ContinueRequest(id)
+	if override.URL != "" {
+		params = params.WithURL(override.URL)
+	}
+	if override.Method != "" {
+		params = params.WithMethod(override.Method)
+	}
+	if override.Headers != nil {
+		params = params.WithHeaders(headerEntries(override.Headers))
+	}
+	if override.PostData != nil {
+		params = params.WithPostData(base64.StdEncoding.EncodeToString([]byte(*override.PostData)))
+	}
+	_ = params.Do(c.executor())
 }
 
-func (c *chromium) failRequest(id fetch.RequestID) {
-	_ = fetch.FailRequest(id, network.ErrorReasonFailed).Do(c.executor())
+func (c *chromium) failRequest(id fetch.RequestID, reason network.ErrorReason) {
+	_ = fetch.FailRequest(id, reason).Do(c.executor())
 }
 
-func (c *chromium) fulfillRequest(id fetch.RequestID, status int, headers []*fetch.HeaderEntry, body string) {
-	_ = fetch.FulfillRequest(id, int64(status)).WithResponseHeaders(headers).WithBody(base64.StdEncoding.EncodeToString([]byte(body))).Do(c.executor())
+func (c *chromium) fulfillRequest(id fetch.RequestID, status int, headers []*fetch.HeaderEntry, body []byte) {
+	_ = fetch.FulfillRequest(id, int64(status)).WithResponseHeaders(headers).WithBody(base64.StdEncoding.EncodeToString(body)).Do(c.executor())
+}
+
+func (c *chromium) auth(id fetch.RequestID, answer string, username string, password string) {
+	response := &fetch.AuthChallengeResponse{Response: fetch.AuthChallengeResponseResponse(answer)}
+	if answer == authProvide {
+		response.Username, response.Password = username, password
+	}
+	_ = fetch.ContinueWithAuth(id, response).Do(c.executor())
+}
+
+func (c *chromium) chooser(on bool) error {
+	return page.SetInterceptFileChooserDialog(on).Do(c.executor())
+}
+
+func (c *chromium) expose() error {
+	return runtime.AddBinding(exposeBinding).Do(c.executor())
+}
+
+func (c *chromium) visit(origin string, expression string) (json.RawMessage, error) {
+	create := target.CreateTarget("about:blank").WithBackground(true)
+	if c.s.context != "" {
+		create = create.WithBrowserContextID(c.s.context)
+	}
+	id, err := create.Do(c.browserExecutor())
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = target.CloseTarget(id).Do(c.browserExecutor()) }()
+	helper, cancel := chromedp.NewContext(c.s.ctx, chromedp.WithTargetID(id))
+	defer cancel()
+	chromedp.ListenTarget(helper, func(ev any) {
+		if paused, ok := ev.(*fetch.EventRequestPaused); ok {
+			go func() {
+				_ = fetch.FulfillRequest(paused.RequestID, 200).WithResponseHeaders([]*fetch.HeaderEntry{{Name: "Content-Type", Value: "text/html"}}).WithBody(base64.StdEncoding.EncodeToString([]byte("<html></html>"))).Do(cdp.WithExecutor(helper, chromedp.FromContext(helper).Target))
+			}()
+		}
+	})
+	var raw json.RawMessage
+	err = chromedp.Run(helper,
+		fetch.Enable().WithPatterns([]*fetch.RequestPattern{{URLPattern: "*", ResourceType: network.ResourceTypeDocument, RequestStage: fetch.RequestStageRequest}}),
+		chromedp.Navigate(origin),
+		chromedp.ActionFunc(func(ctx context.Context) error {
+			result, exception, err := runtime.Evaluate(expression).WithReturnByValue(true).WithAwaitPromise(true).Do(ctx)
+			if err != nil {
+				return err
+			}
+			if exception != nil {
+				return &cli.Error{Code: cli.ExitFailure, Message: origin + ": " + exceptionText(exception)}
+			}
+			if result != nil {
+				raw = json.RawMessage(result.Value)
+			}
+			return nil
+		}),
+	)
+	return raw, err
 }
 
 func (c *chromium) cookies() ([]*network.Cookie, error) {

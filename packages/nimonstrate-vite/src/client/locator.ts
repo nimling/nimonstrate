@@ -274,10 +274,7 @@ export class Locator {
   }
   async setInputFiles(files: FileInput | FileInput[], options: Timeout = {}): Promise<void> {
     allow('setInputFiles', options, ['timeout'])
-    const list = [files].flat()
-    const paths = list.filter((file): file is string => typeof file === 'string')
-    const payloads = list.filter((file) => typeof file !== 'string').map((file) => ({ name: file.name, mimeType: file.mimeType, buffer: btoa(Array.from(file.buffer, (byte) => String.fromCharCode(byte)).join('')) }))
-    await call('upload', { target: this.target, files: paths, payloads, timeout: ms(options.timeout) })
+    await call('upload', { target: this.target, ...filePayloads(files), timeout: ms(options.timeout) })
   }
   async dragTo(to: Locator, options: Timeout = {}): Promise<void> {
     allow('dragTo', options, ['timeout'])
@@ -369,5 +366,17 @@ export class Locator {
   }
   isEditable(): Promise<boolean> {
     return this.holds('editable')
+  }
+}
+
+export function base64(bytes: Uint8Array): string {
+  return btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''))
+}
+
+export function filePayloads(files: FileInput | FileInput[]): { files: string[]; payloads: { name: string; mimeType: string; buffer: string }[] } {
+  const list = [files].flat()
+  return {
+    files: list.filter((file): file is string => typeof file === 'string'),
+    payloads: list.filter((file) => typeof file !== 'string').map((file) => ({ name: file.name, mimeType: file.mimeType, buffer: base64(file.buffer) })),
   }
 }

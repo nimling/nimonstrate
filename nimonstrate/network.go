@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -61,10 +62,13 @@ func captured(kind network.ResourceType) bool {
 }
 
 func (s *Session) onRequest(event *network.EventRequestWillBeSent) {
+	s.harRequest(event)
 	if !captured(event.Type) || event.Request == nil {
 		return
 	}
-	s.seeOrigin(event.Request.URL)
+	if event.Type == network.ResourceTypeDocument {
+		s.seeOrigin(event.Request.URL)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if event.RedirectResponse != nil {
@@ -105,6 +109,7 @@ func (s *Session) pendingExchange(id network.RequestID) *exchange {
 }
 
 func (s *Session) onResponse(event *network.EventResponseReceived) {
+	s.harResponse(event)
 	if event.Response == nil {
 		return
 	}
@@ -117,6 +122,7 @@ func (s *Session) onResponse(event *network.EventResponseReceived) {
 }
 
 func (s *Session) onFinished(event *network.EventLoadingFinished) {
+	s.harFinished(event)
 	s.mu.Lock()
 	ex := s.pendingExchange(event.RequestID)
 	if ex == nil {
@@ -157,6 +163,7 @@ func (s *Session) onFinished(event *network.EventLoadingFinished) {
 }
 
 func (s *Session) onFailed(event *network.EventLoadingFailed) {
+	s.harFailed(event)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if ex := s.pendingExchange(event.RequestID); ex != nil {
@@ -706,37 +713,13 @@ func holdsBody(body string, predicates []bodyPredicate) bool {
 	return true
 }
 
-type routeRule struct {
-	URL         string            `json:"url"`
-	Method      string            `json:"method,omitempty"`
-	Status      int               `json:"status"`
-	Body        string            `json:"body,omitempty"`
-	ContentType string            `json:"content_type,omitempty"`
-	Headers     map[string]string `json:"headers,omitempty"`
-	Abort       bool              `json:"abort,omitempty"`
-	Hits        int               `json:"hits"`
-}
-
-func urlMatcher(pattern string) (*regexp.Regexp, error) {
-	if len(pattern) > 1 && strings.HasPrefix(pattern, "/") && strings.HasSuffix(pattern, "/") {
-		return regexp.Compile(pattern[1 : len(pattern)-1])
-	}
-	if !strings.ContainsAny(pattern, "*?") {
-		return regexp.Compile(regexp.QuoteMeta(pattern))
-	}
-	quoted := regexp.QuoteMeta(pattern)
-	quoted = strings.ReplaceAll(quoted, `\*\*`, ".*")
-	quoted = strings.ReplaceAll(quoted, `\*`, "[^/]*")
-	quoted = strings.ReplaceAll(quoted, `\?`, ".")
-	return regexp.Compile("^" + quoted + "$")
-}
-
 func (s *Session) markAction(kind string) {
 	if !acting[kind] {
 		return
 	}
 	s.mu.Lock()
 	s.actionSeq = s.exchangeSeq
+	s.eventMark = s.eventSeq
 	s.mu.Unlock()
 }
 
@@ -802,87 +785,28 @@ func (s *Session) networkWait(request networkWaitRequest) (networkRow, error) {
 	}
 }
 
-func (s *Session) route(rule routeRule) ([]routeRule, error) {
-	if _, err := urlMatcher(rule.URL); err != nil {
-		return nil, cli.Rejected("unreadable url pattern "+rule.URL+": "+err.Error(), "")
-	}
-	s.mu.Lock()
-	s.routes = append(s.routes, rule)
-	start := !s.fetching
-	s.fetching = true
-	rules := append([]routeRule{}, s.routes...)
-	s.mu.Unlock()
-	if start {
-		if err := s.driver.intercept(true); err != nil {
-			return nil, err
-		}
-	}
-	return rules, nil
-}
-
-func (s *Session) unroute(pattern string) ([]routeRule, error) {
-	s.mu.Lock()
-	var kept []routeRule
-	for _, rule := range s.routes {
-		if pattern != "" && rule.URL != pattern {
-			kept = append(kept, rule)
-		}
-	}
-	s.routes = kept
-	stop := len(kept) == 0 && s.fetching
-	if stop {
-		s.fetching = false
-	}
-	rules := append([]routeRule{}, kept...)
-	s.mu.Unlock()
-	if stop {
-		if err := s.driver.intercept(false); err != nil {
-			return nil, err
-		}
-	}
-	return rules, nil
-}
-
-func (s *Session) onPaused(event *fetch.EventRequestPaused) {
-	s.mu.Lock()
-	var rule *routeRule
-	for index := len(s.routes) - 1; index >= 0; index-- {
-		candidate := &s.routes[index]
-		match, err := urlMatcher(candidate.URL)
-		if err == nil && match.MatchString(event.Request.URL) && (candidate.Method == "" || strings.EqualFold(candidate.Method, event.Request.Method)) {
-			candidate.Hits++
-			copied := *candidate
-			rule = &copied
-			break
-		}
-	}
-	s.mu.Unlock()
-	switch {
-	case rule == nil:
-		s.driver.continueRequest(event.RequestID)
-	case rule.Abort:
-		s.driver.failRequest(event.RequestID)
-	default:
-		headers := []*fetch.HeaderEntry{{Name: "Content-Type", Value: rule.ContentType}, {Name: "Access-Control-Allow-Origin", Value: "*"}}
-		for name, value := range rule.Headers {
-			headers = append(headers, &fetch.HeaderEntry{Name: name, Value: value})
-		}
-		s.driver.fulfillRequest(event.RequestID, rule.Status, headers, rule.Body)
-	}
-}
-
 var (
-	networkWaitMethod string
-	networkWaitStatus int
-	networkWaitSent   bool
-	networkWaitBody   []string
-	routeMethod       string
-	routeStatus       int
-	routeBody         string
-	routeFile         string
-	routeType         string
-	routeHeaders      []string
-	routeAbort        bool
+	networkWaitMethod     string
+	networkWaitStatus     int
+	networkWaitSent       bool
+	networkWaitBody       []string
+	routeMethod           string
+	routeStatus           int
+	routeBody             string
+	routeFile             string
+	routeType             string
+	routeHeaders          []string
+	routeAbort            bool
+	routeErrorCode        string
+	routeContinue         bool
+	routeFetch            bool
+	routeTimes            int
+	routeHAR              string
+	routeNotFound         string
+	routeOverrideURL      string
+	routeOverrideMethod   string
+	routeOverrideHeaders  []string
+	routeOverridePostData string
 )
 
 var networkWaitCmd = &cobra.Command{
@@ -903,23 +827,43 @@ The reply carries request_body and response_body as json, whole and unredacted; 
 
 var networkRouteCmd = &cobra.Command{
 	Use:   "route <url-pattern>",
-	Short: "Answer every matching request with a mocked response, or fail it with --abort, until unrouted or the session ends",
+	Short: "Answer every matching request with a mocked response, continue it with a changed url, method, headers or post data, fetch it and change the real response, replay it from a HAR, or fail it with --abort, until unrouted or the session ends",
 	Long: `Answer every request whose url matches with --status, --body or --file, --content-type and --header name=value,
-or fail it with --abort. The newest matching route wins. The pattern is a substring, a glob with * and ** or a /regular expression/.`,
-	Example: "  nimon network route '**/api/pages' --body '[{\"id\":1,\"title\":\"Ingest\"}]'\n  nimon network route '**/api/metrics*' --status 500\n  nimon network route '*.png' --abort",
+or fail it with --abort and an optional --error-code, or let it go on with --continue and --override-url, --override-method, --override-header name=value and --override-post-data,
+or send it on with --fetch and change the real response by --status, --body, --file, --content-type and --header, or answer it from a recorded --har file with --not-found abort or fallback.
+--times answers that many requests and then lets the route go. The newest matching route wins. The pattern is a substring, a glob with * and ** or a /regular expression/.`,
+	Example: "  nimon network route '**/api/pages' --body '[{\"id\":1,\"title\":\"Ingest\"}]'\n  nimon network route '**/api/metrics*' --status 500\n  nimon network route '**/*.png' --abort\n  nimon network route '**/api/**' --continue --override-header x-tenant=acme\n  nimon network route '**/api/pages' --fetch --header x-seen=1\n  nimon network route '**' --har traffic.har",
 	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		rule := routeRule{URL: args[0], Method: routeMethod, Status: routeStatus, Body: routeBody, ContentType: routeType, Abort: routeAbort, Headers: map[string]string{}}
+		rule := routeRule{URL: args[0], Method: routeMethod, Status: routeStatus, Body: []byte(routeBody), ContentType: routeType, Abort: routeAbort, ErrorCode: routeErrorCode, Continue: routeContinue, Fetch: routeFetch, Times: routeTimes, HAR: routeHAR, NotFound: routeNotFound, Headers: map[string]string{}}
+		modes := 0
+		for _, on := range []bool{routeAbort, routeContinue, routeFetch, routeHAR != ""} {
+			if on {
+				modes++
+			}
+		}
+		if modes > 1 {
+			return cli.Rejected("--abort, --continue, --fetch and --har are one or the other", "")
+		}
+		if routeNotFound != "" && routeNotFound != "abort" && routeNotFound != "fallback" {
+			return cli.Rejected("--not-found is abort or fallback", "")
+		}
 		if routeFile != "" {
 			raw, err := os.ReadFile(routeFile)
 			if err != nil {
 				return cli.Rejected("cannot read "+routeFile+": "+err.Error(), "")
 			}
-			rule.Body = string(raw)
+			rule.Body = raw
 		}
-		if rule.ContentType == "" {
+		if routeHAR != "" {
+			rule.HAR = routeHAR
+			if !filepath.IsAbs(rule.HAR) {
+				rule.HAR = filepath.Join(workDir(), rule.HAR)
+			}
+		}
+		if rule.ContentType == "" && !rule.Fetch && !rule.Continue && rule.HAR == "" {
 			rule.ContentType = "text/plain"
-			if json.Valid([]byte(rule.Body)) && strings.TrimSpace(rule.Body) != "" {
+			if json.Valid(rule.Body) && strings.TrimSpace(string(rule.Body)) != "" {
 				rule.ContentType = "application/json"
 			}
 		}
@@ -929,6 +873,25 @@ or fail it with --abort. The newest matching route wins. The pattern is a substr
 				return cli.Rejected("a header looks like name=value, got "+header, "")
 			}
 			rule.Headers[name] = value
+		}
+		if routeOverrideURL != "" || routeOverrideMethod != "" || len(routeOverrideHeaders) > 0 || cmd.Flags().Changed("override-post-data") {
+			rule.Override = &requestOverrides{URL: routeOverrideURL, Method: strings.ToUpper(routeOverrideMethod)}
+			if len(routeOverrideHeaders) > 0 {
+				rule.Override.Headers = map[string]string{}
+			}
+			for _, header := range routeOverrideHeaders {
+				name, value, found := strings.Cut(header, "=")
+				if !found {
+					return cli.Rejected("an override header looks like name=value, got "+header, "")
+				}
+				rule.Override.Headers[name] = value
+			}
+			if cmd.Flags().Changed("override-post-data") {
+				rule.Override.PostData = &routeOverridePostData
+			}
+		}
+		if rule.Override != nil && !rule.Continue && !rule.Fetch {
+			return cli.Rejected("--override-url, --override-method, --override-header and --override-post-data go with --continue or --fetch", "")
 		}
 		return remote("network.route", rule)(cmd, args)
 	},
@@ -968,17 +931,591 @@ func init() {
 		if err != nil {
 			return nil, err
 		}
-		return s.unroute(rule.URL)
+		return s.unroute(rule.URL, rule.Handler)
 	}
 	networkWaitCmd.Flags().StringVar(&networkWaitMethod, "method", "", "only a request with this method")
 	networkWaitCmd.Flags().IntVar(&networkWaitStatus, "status", 0, "fail unless the response has this status")
 	networkWaitCmd.Flags().BoolVar(&networkWaitSent, "request", false, "wait for the request to be sent, not answered")
 	networkWaitCmd.Flags().StringArrayVar(&networkWaitBody, "body", nil, "only a response whose json body holds <path>=<value>, a dotted path, /regex/ for the value, repeatable")
 	networkRouteCmd.Flags().StringVar(&routeMethod, "method", "", "only requests with this method")
-	networkRouteCmd.Flags().IntVar(&routeStatus, "status", 200, "the status of the mocked response")
+	networkRouteCmd.Flags().IntVar(&routeStatus, "status", 0, "the status of the mocked response, 200 unless --fetch keeps the real one")
 	networkRouteCmd.Flags().StringVar(&routeBody, "body", "", "the body of the mocked response")
 	networkRouteCmd.Flags().StringVar(&routeFile, "file", "", "read the body from this file")
 	networkRouteCmd.Flags().StringVar(&routeType, "content-type", "", "the content type, application/json when the body is json, else text/plain")
 	networkRouteCmd.Flags().StringArrayVar(&routeHeaders, "header", nil, "a response header as name=value, repeatable")
 	networkRouteCmd.Flags().BoolVar(&routeAbort, "abort", false, "fail the request instead of answering it")
+	networkRouteCmd.Flags().StringVar(&routeErrorCode, "error-code", "", "with --abort the reason the request fails with: failed, aborted, timedout, accessdenied, connectionrefused, connectionreset, internetdisconnected, namenotresolved and the other codes of Playwright")
+	networkRouteCmd.Flags().BoolVar(&routeContinue, "continue", false, "let the request go on to the network, with the --override flags applied")
+	networkRouteCmd.Flags().BoolVar(&routeFetch, "fetch", false, "send the request on from here and answer with the real response, changed by --status, --body, --file, --content-type and --header")
+	networkRouteCmd.Flags().IntVar(&routeTimes, "times", 0, "answer this many requests, then drop the route; 0 answers every one")
+	networkRouteCmd.Flags().StringVar(&routeHAR, "har", "", "answer from this HAR file, recorded by nimon network har record or by Playwright")
+	networkRouteCmd.Flags().StringVar(&routeNotFound, "not-found", "", "with --har what a request the file lacks does: abort, the default, or fallback to the next route")
+	networkRouteCmd.Flags().StringVar(&routeOverrideURL, "override-url", "", "with --continue or --fetch the url to send the request to, on the same protocol")
+	networkRouteCmd.Flags().StringVar(&routeOverrideMethod, "override-method", "", "with --continue or --fetch the method to send")
+	networkRouteCmd.Flags().StringArrayVar(&routeOverrideHeaders, "override-header", nil, "with --continue or --fetch a request header as name=value, repeatable; the headers sent are these alone")
+	networkRouteCmd.Flags().StringVar(&routeOverridePostData, "override-post-data", "", "with --continue or --fetch the body to send")
+}
+
+type requestOverrides struct {
+	URL      string            `json:"url,omitempty"`
+	Method   string            `json:"method,omitempty"`
+	Headers  map[string]string `json:"headers,omitempty"`
+	PostData *string           `json:"postData,omitempty"`
+}
+
+type routeRule struct {
+	URL         string            `json:"url"`
+	Method      string            `json:"method,omitempty"`
+	Status      int               `json:"status,omitempty"`
+	Body        []byte            `json:"body,omitempty"`
+	ContentType string            `json:"content_type,omitempty"`
+	Headers     map[string]string `json:"headers,omitempty"`
+	Abort       bool              `json:"abort,omitempty"`
+	ErrorCode   string            `json:"error_code,omitempty"`
+	Continue    bool              `json:"continue,omitempty"`
+	Override    *requestOverrides `json:"override,omitempty"`
+	Fetch       bool              `json:"fetch,omitempty"`
+	Handler     string            `json:"handler,omitempty"`
+	Times       int               `json:"times,omitempty"`
+	HAR         string            `json:"har,omitempty"`
+	NotFound    string            `json:"not_found,omitempty"`
+	Hits        int               `json:"hits"`
+}
+
+type pausedRequest struct {
+	ID        string
+	URL       string
+	Method    string
+	Type      string
+	Headers   map[string]string
+	PostData  string
+	Next      int
+	Overrides requestOverrides
+}
+
+type routeFulfill struct {
+	ID          string            `json:"id"`
+	Status      int               `json:"status,omitempty"`
+	Headers     map[string]string `json:"headers,omitempty"`
+	Body        []byte            `json:"body,omitempty"`
+	ContentType string            `json:"contentType,omitempty"`
+	Fetched     string            `json:"response,omitempty"`
+}
+
+type routeAnswer struct {
+	ID        string            `json:"id"`
+	Overrides requestOverrides  `json:"overrides"`
+	ErrorCode string            `json:"errorCode,omitempty"`
+	Fetch     routeFetchOptions `json:"fetch"`
+}
+
+type routeFetchOptions struct {
+	MaxRedirects *int   `json:"maxRedirects,omitempty"`
+	Timeout      string `json:"timeout,omitempty"`
+}
+
+type fetchedResponse struct {
+	URL        string
+	Status     int
+	StatusText string
+	Headers    map[string]string
+	Body       []byte
+}
+
+type fetchedReply struct {
+	ID         string            `json:"id"`
+	URL        string            `json:"url"`
+	Status     int               `json:"status"`
+	StatusText string            `json:"statusText"`
+	Headers    map[string]string `json:"headers"`
+	Body       []byte            `json:"body"`
+}
+
+var abortReasons = map[string]network.ErrorReason{
+	"aborted":              network.ErrorReasonAborted,
+	"accessdenied":         network.ErrorReasonAccessDenied,
+	"addressunreachable":   network.ErrorReasonAddressUnreachable,
+	"blockedbyclient":      network.ErrorReasonBlockedByClient,
+	"blockedbyresponse":    network.ErrorReasonBlockedByResponse,
+	"connectionaborted":    network.ErrorReasonConnectionAborted,
+	"connectionclosed":     network.ErrorReasonConnectionClosed,
+	"connectionfailed":     network.ErrorReasonConnectionFailed,
+	"connectionrefused":    network.ErrorReasonConnectionRefused,
+	"connectionreset":      network.ErrorReasonConnectionReset,
+	"internetdisconnected": network.ErrorReasonInternetDisconnected,
+	"namenotresolved":      network.ErrorReasonNameNotResolved,
+	"timedout":             network.ErrorReasonTimedOut,
+	"failed":               network.ErrorReasonFailed,
+}
+
+func abortReason(code string) (network.ErrorReason, error) {
+	if code == "" {
+		return network.ErrorReasonFailed, nil
+	}
+	reason, found := abortReasons[strings.ToLower(code)]
+	if !found {
+		return "", cli.Rejected("Unknown error code: "+code, "")
+	}
+	return reason, nil
+}
+
+func headerEntries(headers map[string]string) []*fetch.HeaderEntry {
+	names := make([]string, 0, len(headers))
+	for name := range headers {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	entries := make([]*fetch.HeaderEntry, 0, len(names))
+	for _, name := range names {
+		for _, value := range strings.Split(headers[name], "\n") {
+			entries = append(entries, &fetch.HeaderEntry{Name: name, Value: value})
+		}
+	}
+	return entries
+}
+
+func plainHeaders(headers network.Headers) map[string]string {
+	out := make(map[string]string, len(headers))
+	for name, value := range headers {
+		out[name] = fmt.Sprint(value)
+	}
+	return out
+}
+
+func (o requestOverrides) over(next *requestOverrides) requestOverrides {
+	if next == nil {
+		return o
+	}
+	if next.URL != "" {
+		o.URL = next.URL
+	}
+	if next.Method != "" {
+		o.Method = next.Method
+	}
+	if next.Headers != nil {
+		o.Headers = next.Headers
+	}
+	if next.PostData != nil {
+		o.PostData = next.PostData
+	}
+	return o
+}
+
+func (r pausedRequest) url() string {
+	if r.Overrides.URL != "" {
+		return r.Overrides.URL
+	}
+	return r.URL
+}
+
+func (r pausedRequest) method() string {
+	if r.Overrides.Method != "" {
+		return r.Overrides.Method
+	}
+	return r.Method
+}
+
+func (r pausedRequest) headers() map[string]string {
+	if r.Overrides.Headers != nil {
+		return r.Overrides.Headers
+	}
+	return r.Headers
+}
+
+func (r pausedRequest) postData() string {
+	if r.Overrides.PostData != nil {
+		return *r.Overrides.PostData
+	}
+	return r.PostData
+}
+
+func (r pausedRequest) header(name string) string {
+	for key, value := range r.headers() {
+		if strings.EqualFold(key, name) {
+			return value
+		}
+	}
+	return ""
+}
+
+func urlMatcher(pattern string) (*regexp.Regexp, error) {
+	if len(pattern) > 1 && strings.HasPrefix(pattern, "/") && strings.HasSuffix(pattern, "/") {
+		return regexp.Compile(pattern[1 : len(pattern)-1])
+	}
+	if !strings.ContainsAny(pattern, "*?") {
+		return regexp.Compile(regexp.QuoteMeta(pattern))
+	}
+	quoted := regexp.QuoteMeta(pattern)
+	quoted = strings.ReplaceAll(quoted, `\*\*`, ".*")
+	quoted = strings.ReplaceAll(quoted, `\*`, "[^/]*")
+	quoted = strings.ReplaceAll(quoted, `\?`, ".")
+	return regexp.Compile("^" + quoted + "$")
+}
+func (s *Session) route(rule routeRule) ([]routeRule, error) {
+	if _, err := urlMatcher(rule.URL); err != nil {
+		return nil, cli.Rejected("unreadable url pattern "+rule.URL+": "+err.Error(), "")
+	}
+	if _, err := abortReason(rule.ErrorCode); err != nil {
+		return nil, err
+	}
+	if rule.HAR != "" {
+		if err := s.loadHAR(rule.HAR); err != nil {
+			return nil, err
+		}
+	}
+	s.mu.Lock()
+	s.routes = append(s.routes, rule)
+	rules := append([]routeRule{}, s.routes...)
+	s.mu.Unlock()
+	return rules, s.syncFetch()
+}
+
+func (s *Session) unroute(pattern string, handler string) ([]routeRule, error) {
+	s.mu.Lock()
+	var kept []routeRule
+	for _, rule := range s.routes {
+		if (pattern != "" && rule.URL != pattern) || (handler != "" && rule.Handler != handler) {
+			kept = append(kept, rule)
+		}
+	}
+	s.routes = kept
+	rules := append([]routeRule{}, kept...)
+	s.mu.Unlock()
+	return rules, s.syncFetch()
+}
+
+func (s *Session) onPaused(event *fetch.EventRequestPaused) {
+	request := pausedRequest{ID: string(event.RequestID), URL: event.Request.URL, Method: event.Request.Method, Type: string(event.ResourceType), Headers: plainHeaders(event.Request.Headers)}
+	if len(event.Request.PostDataEntries) > 0 {
+		request.PostData = postEntries(event.Request.PostDataEntries)
+	}
+	s.mu.Lock()
+	if s.paused == nil {
+		s.paused = map[string]pausedRequest{}
+	}
+	request.Next = len(s.routes)
+	s.paused[request.ID] = request
+	s.mu.Unlock()
+	s.dispatchPaused(request.ID)
+}
+
+func (s *Session) finishPaused(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.paused, id)
+	for key := range s.fetched {
+		if strings.HasPrefix(key, id+"#") {
+			delete(s.fetched, key)
+		}
+	}
+}
+
+func (s *Session) dispatchPaused(id string) {
+	s.mu.Lock()
+	request, found := s.paused[id]
+	if !found {
+		s.mu.Unlock()
+		return
+	}
+	var rule *routeRule
+	for index := request.Next - 1; index >= 0; index-- {
+		candidate := &s.routes[index]
+		match, err := urlMatcher(candidate.URL)
+		if err != nil || !match.MatchString(request.url()) || (candidate.Method != "" && !strings.EqualFold(candidate.Method, request.method())) {
+			continue
+		}
+		if candidate.Times > 0 && candidate.Hits >= candidate.Times {
+			continue
+		}
+		candidate.Hits++
+		copied := *candidate
+		rule = &copied
+		request.Next = index
+		s.paused[id] = request
+		break
+	}
+	s.mu.Unlock()
+	if rule == nil {
+		s.finishPaused(id)
+		s.driver.continueRequest(fetch.RequestID(id), request.Overrides)
+		return
+	}
+	if err := s.answerRoute(request, *rule); err != nil {
+		s.finishPaused(id)
+		s.driver.failRequest(fetch.RequestID(id), network.ErrorReasonFailed)
+	}
+}
+
+func (s *Session) answerRoute(request pausedRequest, rule routeRule) error {
+	switch {
+	case rule.Handler != "":
+		channel := s.channelOrNil()
+		if channel == nil || !channel.push(channelMessage{GUID: pageGUID, Method: "route", Params: routeEvent(request, rule.Handler)}) {
+			s.finishPaused(request.ID)
+			s.driver.continueRequest(fetch.RequestID(request.ID), request.Overrides)
+		}
+		return nil
+	case rule.HAR != "":
+		return s.replayHAR(request, rule)
+	case rule.Abort:
+		reason, err := abortReason(rule.ErrorCode)
+		if err != nil {
+			return err
+		}
+		s.finishPaused(request.ID)
+		s.driver.failRequest(fetch.RequestID(request.ID), reason)
+	case rule.Continue:
+		merged := request.Overrides.over(rule.Override)
+		s.finishPaused(request.ID)
+		s.driver.continueRequest(fetch.RequestID(request.ID), merged)
+	case rule.Fetch:
+		fetched, err := s.fetchRoute(request, requestOverrides{}.over(rule.Override), routeFetchOptions{})
+		if err != nil {
+			return err
+		}
+		return s.fulfillRoute(request, routeFulfill{ID: request.ID, Status: rule.Status, Headers: rule.Headers, Body: rule.Body, ContentType: rule.ContentType, Fetched: fetched.ID})
+	default:
+		status := rule.Status
+		if status == 0 {
+			status = http.StatusOK
+		}
+		return s.fulfillRoute(request, routeFulfill{ID: request.ID, Status: status, Headers: rule.Headers, Body: rule.Body, ContentType: rule.ContentType})
+	}
+	return nil
+}
+
+func (s *Session) channelOrNil() *channel {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.channel
+}
+
+type routeEventParams struct {
+	Handler      string            `json:"handler"`
+	ID           string            `json:"id"`
+	URL          string            `json:"url"`
+	Method       string            `json:"method"`
+	Headers      map[string]string `json:"headers"`
+	PostData     string            `json:"postData,omitempty"`
+	ResourceType string            `json:"resourceType"`
+}
+
+func routeEvent(request pausedRequest, handler string) json.RawMessage {
+	raw, _ := json.Marshal(routeEventParams{Handler: handler, ID: request.ID, URL: request.url(), Method: request.method(), Headers: request.headers(), PostData: request.postData(), ResourceType: strings.ToLower(request.Type)})
+	return raw
+}
+
+func (s *Session) pausedOf(id string) (pausedRequest, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	request, found := s.paused[id]
+	if !found {
+		return request, cli.Refused("Route is already handled!", "")
+	}
+	return request, nil
+}
+
+func (s *Session) routeContinue(answer routeAnswer, fallback bool) error {
+	request, err := s.pausedOf(answer.ID)
+	if err != nil {
+		return err
+	}
+	if answer.Overrides.URL != "" {
+		next, nextErr := url.Parse(answer.Overrides.URL)
+		current, currentErr := url.Parse(request.url())
+		if nextErr != nil || currentErr != nil || next.Scheme != current.Scheme {
+			return cli.Rejected("New URL must have same protocol as overridden URL", "")
+		}
+	}
+	merged := request.Overrides.over(&answer.Overrides)
+	if fallback {
+		request.Overrides = merged
+		s.mu.Lock()
+		s.paused[answer.ID] = request
+		s.mu.Unlock()
+		s.dispatchPaused(answer.ID)
+		return nil
+	}
+	s.finishPaused(answer.ID)
+	s.driver.continueRequest(fetch.RequestID(answer.ID), merged)
+	return nil
+}
+
+func (s *Session) routeAbort(answer routeAnswer) error {
+	if _, err := s.pausedOf(answer.ID); err != nil {
+		return err
+	}
+	reason, err := abortReason(answer.ErrorCode)
+	if err != nil {
+		return err
+	}
+	s.finishPaused(answer.ID)
+	s.driver.failRequest(fetch.RequestID(answer.ID), reason)
+	return nil
+}
+
+func setHeader(headers map[string]string, name string, value string) {
+	for key := range headers {
+		if strings.EqualFold(key, name) {
+			delete(headers, key)
+		}
+	}
+	headers[name] = value
+}
+
+func (s *Session) fulfillRoute(request pausedRequest, answer routeFulfill) error {
+	status, body, headers := answer.Status, answer.Body, map[string]string{}
+	source := answer.Headers
+	if answer.Fetched != "" {
+		s.mu.Lock()
+		fetched, found := s.fetched[answer.Fetched]
+		s.mu.Unlock()
+		if !found {
+			return cli.Refused("Fetch response has been disposed", "")
+		}
+		if len(body) == 0 {
+			body = fetched.Body
+		}
+		if status == 0 {
+			status = fetched.Status
+		}
+		if source == nil {
+			source = fetched.Headers
+		}
+	}
+	if status == 0 {
+		status = http.StatusOK
+	}
+	for name, value := range source {
+		headers[name] = value
+	}
+	if answer.ContentType != "" {
+		setHeader(headers, "content-type", answer.ContentType)
+	}
+	setHeader(headers, "content-length", strconv.Itoa(len(body)))
+	if origin := strings.TrimSpace(request.header("origin")); origin != "" {
+		if target, err := url.Parse(request.url()); err == nil && strings.HasPrefix(target.Scheme, "http") && originOf(request.url()) != origin {
+			present := false
+			for name := range headers {
+				present = present || name == "access-control-allow-origin"
+			}
+			if !present {
+				headers["access-control-allow-origin"] = origin
+				headers["access-control-allow-credentials"] = "true"
+				headers["vary"] = "Origin"
+			}
+		}
+	}
+	s.finishPaused(request.ID)
+	s.driver.fulfillRequest(fetch.RequestID(request.ID), status, headerEntries(headers), body)
+	return nil
+}
+
+func (s *Session) routeFulfill(answer routeFulfill) error {
+	request, err := s.pausedOf(answer.ID)
+	if err != nil {
+		return err
+	}
+	return s.fulfillRoute(request, answer)
+}
+
+func (s *Session) fetchRoute(request pausedRequest, overrides requestOverrides, options routeFetchOptions) (fetchedReply, error) {
+	merged := request.Overrides.over(&overrides)
+	request.Overrides = merged
+	target, err := url.Parse(request.url())
+	if err != nil || (target.Scheme != "http" && target.Scheme != "https") || target.Host == "" {
+		return fetchedReply{}, cli.Rejected("a fetch needs a full http or https url, got "+request.url(), "")
+	}
+	limit, err := patience(options.Timeout)
+	if err != nil {
+		return fetchedReply{}, err
+	}
+	redirects := redirectCeiling
+	if options.MaxRedirects != nil {
+		redirects = *options.MaxRedirects
+	}
+	headers := http.Header{}
+	for name, value := range request.headers() {
+		if strings.HasPrefix(name, ":") || strings.EqualFold(name, "content-length") || strings.EqualFold(name, "host") {
+			continue
+		}
+		headers.Set(name, value)
+	}
+	var body []byte
+	if data := request.postData(); data != "" {
+		body = []byte(data)
+	}
+	done, err := s.transfer(request.method(), target, headers, body, limit, redirects)
+	if err != nil {
+		return fetchedReply{}, err
+	}
+	s.mu.Lock()
+	if s.fetched == nil {
+		s.fetched = map[string]fetchedResponse{}
+	}
+	s.fetchSeq++
+	key := request.ID + "#" + strconv.Itoa(s.fetchSeq)
+	flat := flattenHeaders(done.Header)
+	s.fetched[key] = fetchedResponse{URL: done.URL.String(), Status: done.Status, StatusText: done.StatusText, Headers: flat, Body: done.Body}
+	s.mu.Unlock()
+	return fetchedReply{ID: key, URL: done.URL.String(), Status: done.Status, StatusText: done.StatusText, Headers: flat, Body: done.Body}, nil
+}
+
+func flattenHeaders(header http.Header) map[string]string {
+	out := make(map[string]string, len(header))
+	for name, values := range header {
+		lower := strings.ToLower(name)
+		if lower == "set-cookie" {
+			out[lower] = strings.Join(values, "\n")
+			continue
+		}
+		out[lower] = strings.Join(values, ", ")
+	}
+	return out
+}
+
+func (s *Session) routeFetch(answer routeAnswer) (fetchedReply, error) {
+	request, err := s.pausedOf(answer.ID)
+	if err != nil {
+		return fetchedReply{}, err
+	}
+	return s.fetchRoute(request, answer.Overrides, answer.Fetch)
+}
+
+func init() {
+	ops["route.continue"] = func(s *Session, payload json.RawMessage) (any, error) {
+		answer, err := decode[routeAnswer](payload)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]bool{"continued": true}, s.routeContinue(answer, false)
+	}
+	ops["route.fallback"] = func(s *Session, payload json.RawMessage) (any, error) {
+		answer, err := decode[routeAnswer](payload)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]bool{"fallback": true}, s.routeContinue(answer, true)
+	}
+	ops["route.abort"] = func(s *Session, payload json.RawMessage) (any, error) {
+		answer, err := decode[routeAnswer](payload)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]bool{"aborted": true}, s.routeAbort(answer)
+	}
+	ops["route.fulfill"] = func(s *Session, payload json.RawMessage) (any, error) {
+		answer, err := decode[routeFulfill](payload)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]bool{"fulfilled": true}, s.routeFulfill(answer)
+	}
+	ops["route.fetch"] = func(s *Session, payload json.RawMessage) (any, error) {
+		answer, err := decode[routeAnswer](payload)
+		if err != nil {
+			return nil, err
+		}
+		return s.routeFetch(answer)
+	}
 }

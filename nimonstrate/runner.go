@@ -428,7 +428,7 @@ func (w *worker) attempt(test specCase, attempt int, dir string, trace *[]traceS
 	if viewport == "" {
 		viewport = Setting("NIMON_VIEWPORT")
 	}
-	setup := [][]string{{"network", "unroute"}, {"inspect", "clear"}, {"storage", "clear"}, {"resize", viewport}}
+	setup := [][]string{{"network", "unroute"}, {"emulate", "--clear"}, {"init-script", "--clear"}, {"clock", "uninstall"}, {"inspect", "clear"}, {"storage", "clear"}, {"resize", viewport}}
 	if sc.Storage != "" {
 		setup = append(setup, []string{"storage", "load", sc.Storage})
 	}

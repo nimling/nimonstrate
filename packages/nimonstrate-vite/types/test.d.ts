@@ -42,6 +42,10 @@ export interface Request {
   allHeaders(): Promise<{ [key: string]: string }>
   failure(): { errorText: string } | null
   postData(): string | null
+  resourceType(): string
+  isNavigationRequest(): boolean
+  headerValue(name: string): Promise<string | null>
+  postDataBuffer(): Uint8Array | null
   postDataJSON(): any
 }
 
@@ -52,6 +56,110 @@ export interface APIResponse {
   ok(): boolean
   text(): Promise<string>
   json(): Promise<any>
+}
+
+export interface FetchedResponse extends APIResponse {
+  headers(): { [key: string]: string }
+  body(): Promise<Uint8Array>
+}
+
+export interface RouteOverrides {
+  url?: string
+  method?: string
+  headers?: { [key: string]: string }
+  postData?: string | Uint8Array | object
+}
+
+export interface Route {
+  request(): Request
+  fulfill(options?: { status?: number; headers?: { [key: string]: string }; contentType?: string; body?: string | Uint8Array; json?: unknown; response?: FetchedResponse }): Promise<void>
+  continue(options?: RouteOverrides): Promise<void>
+  fallback(options?: RouteOverrides): Promise<void>
+  abort(errorCode?: string): Promise<void>
+  fetch(options?: RouteOverrides & { maxRedirects?: number; timeout?: number }): Promise<FetchedResponse>
+}
+
+export type RouteHandler = (route: Route, request: Request) => unknown
+export type RouteMatch = string | RegExp | ((url: URL) => boolean)
+
+export interface HarOptions {
+  url?: string | RegExp
+  notFound?: 'abort' | 'fallback'
+  update?: boolean
+  updateContent?: 'embed' | 'attach'
+  updateMode?: 'full' | 'minimal'
+}
+
+export interface Dialog {
+  type(): string
+  message(): string
+  defaultValue(): string
+  accept(promptText?: string): Promise<void>
+  dismiss(): Promise<void>
+}
+
+export interface FileChooser {
+  isMultiple(): boolean
+  setFiles(files: string | string[] | FilePayload | FilePayload[], options?: { timeout?: number }): Promise<void>
+}
+
+export interface WebSocket {
+  url(): string
+  isClosed(): boolean
+  on(event: 'framesent' | 'framereceived', listener: (frame: { payload: string | Uint8Array }) => void): this
+  on(event: 'close', listener: (socket: WebSocket) => void): this
+  waitForEvent(event: 'framesent' | 'framereceived' | 'close', options?: { timeout?: number } | ((value: any) => boolean)): Promise<any>
+}
+
+export interface Worker {
+  url(): string
+  isClosed(): boolean
+  on(event: 'close', listener: () => void): this
+}
+
+export interface Clock {
+  install(options?: { time?: number | string | Date }): Promise<void>
+  fastForward(ticks: number | string): Promise<void>
+  runFor(ticks: number | string): Promise<void>
+  pauseAt(time: number | string | Date): Promise<void>
+  resume(): Promise<void>
+  setFixedTime(time: number | string | Date): Promise<void>
+  setSystemTime(time: number | string | Date): Promise<void>
+}
+
+export interface Cookie {
+  name: string
+  value: string
+  url?: string
+  domain?: string
+  path?: string
+  expires?: number
+  httpOnly?: boolean
+  secure?: boolean
+  sameSite?: 'Strict' | 'Lax' | 'None'
+}
+
+export interface StorageState {
+  cookies: Cookie[]
+  origins: { origin: string; localStorage: { name: string; value: string }[]; indexedDB?: unknown[] }[]
+}
+
+export interface Geolocation {
+  latitude: number
+  longitude: number
+  accuracy?: number
+}
+
+export interface HTTPCredentials {
+  username: string
+  password: string
+  origin?: string
+}
+
+export interface BindingSource {
+  page: Page
+  context: BrowserContext
+  frame: undefined
 }
 
 export interface APIRequestOptions {
@@ -196,12 +304,64 @@ export interface Page extends Pick<Locator, 'locator' | 'getByRole' | 'getByText
   on(event: 'pageerror', listener: (error: Error) => void): this
   on(event: 'request' | 'requestfinished' | 'requestfailed', listener: (request: Request) => void): this
   on(event: 'response', listener: (response: Response) => void): this
-  off(event: 'console' | 'pageerror' | 'request' | 'response' | 'requestfinished' | 'requestfailed', listener: (value: any) => void): this
+  clock: Clock
+  context(): BrowserContext
+  route(url: RouteMatch, handler: RouteHandler, options?: { times?: number }): Promise<void>
+  unroute(url: RouteMatch, handler?: RouteHandler): Promise<void>
+  unrouteAll(): Promise<void>
+  routeFromHAR(har: string, options?: HarOptions): Promise<void>
+  addInitScript(script: string | ((arg?: any) => unknown) | { content?: string }, arg?: unknown): Promise<void>
+  exposeFunction(name: string, callback: (...args: any[]) => unknown): Promise<void>
+  exposeBinding(name: string, callback: (source: BindingSource, ...args: any[]) => unknown): Promise<void>
+  emulateMedia(options?: { colorScheme?: 'light' | 'dark'; reducedMotion?: 'reduce' | 'no-preference'; forcedColors?: 'active' | 'none' }): Promise<void>
+  setExtraHTTPHeaders(headers: { [key: string]: string }): Promise<void>
+  waitForEvent(event: 'dialog', options?: { timeout?: number; predicate?: (dialog: Dialog) => boolean | Promise<boolean> } | ((dialog: Dialog) => boolean | Promise<boolean>)): Promise<Dialog>
+  waitForEvent(event: 'filechooser', options?: { timeout?: number; predicate?: (chooser: FileChooser) => boolean | Promise<boolean> } | ((chooser: FileChooser) => boolean | Promise<boolean>)): Promise<FileChooser>
+  waitForEvent(event: 'popup', options?: { timeout?: number; predicate?: (popup: Popup) => boolean | Promise<boolean> } | ((popup: Popup) => boolean | Promise<boolean>)): Promise<Popup>
+  waitForEvent(event: 'websocket', options?: { timeout?: number; predicate?: (socket: WebSocket) => boolean | Promise<boolean> } | ((socket: WebSocket) => boolean | Promise<boolean>)): Promise<WebSocket>
+  waitForEvent(event: 'worker', options?: { timeout?: number; predicate?: (worker: Worker) => boolean | Promise<boolean> } | ((worker: Worker) => boolean | Promise<boolean>)): Promise<Worker>
+  waitForEvent(event: 'console' | 'pageerror' | 'request' | 'response' | 'requestfinished' | 'requestfailed', options?: { timeout?: number; predicate?: (value: any) => boolean | Promise<boolean> } | ((value: any) => boolean | Promise<boolean>)): Promise<any>
+  on(event: 'dialog', listener: (dialog: Dialog) => void): this
+  on(event: 'filechooser', listener: (chooser: FileChooser) => void): this
+  on(event: 'popup', listener: (popup: Popup) => void): this
+  on(event: 'websocket', listener: (socket: WebSocket) => void): this
+  on(event: 'worker', listener: (worker: Worker) => void): this
+  once(event: 'dialog' | 'filechooser' | 'popup' | 'websocket' | 'worker' | 'console' | 'pageerror' | 'request' | 'response' | 'requestfinished' | 'requestfailed', listener: (value: any) => void): this
+  off(event: string, listener: (value: any) => void): this
+}
+
+export interface Popup extends Page {
+  openedURL(): string
+  bringToFront(): Promise<void>
+  close(): Promise<void>
 }
 
 export interface BrowserContext {
   request: APIRequestContext
   pages(): Page[]
+  clock: Clock
+  route(url: RouteMatch, handler: RouteHandler, options?: { times?: number }): Promise<void>
+  unroute(url: RouteMatch, handler?: RouteHandler): Promise<void>
+  unrouteAll(): Promise<void>
+  routeFromHAR(har: string, options?: HarOptions): Promise<void>
+  addInitScript(script: string | ((arg?: any) => unknown) | { content?: string }, arg?: unknown): Promise<void>
+  exposeFunction(name: string, callback: (...args: any[]) => unknown): Promise<void>
+  exposeBinding(name: string, callback: (source: BindingSource, ...args: any[]) => unknown): Promise<void>
+  cookies(urls?: string | string[]): Promise<Cookie[]>
+  addCookies(cookies: Cookie[]): Promise<void>
+  clearCookies(options?: { name?: string | RegExp; domain?: string | RegExp; path?: string | RegExp }): Promise<void>
+  storageState(options?: { path?: string; indexedDB?: boolean }): Promise<StorageState>
+  setStorageState(state: string | StorageState): Promise<void>
+  grantPermissions(permissions: string[], options?: {}): Promise<void>
+  clearPermissions(): Promise<void>
+  setGeolocation(geolocation: Geolocation): Promise<void>
+  setExtraHTTPHeaders(headers: { [key: string]: string }): Promise<void>
+  setOffline(offline: boolean): Promise<void>
+  setHTTPCredentials(httpCredentials: HTTPCredentials): Promise<void>
+  waitForEvent(event: string, options?: { timeout?: number; predicate?: (value: any) => boolean | Promise<boolean> } | ((value: any) => boolean | Promise<boolean>)): Promise<any>
+  on(event: string, listener: (value: any) => void): this
+  once(event: string, listener: (value: any) => void): this
+  off(event: string, listener: (value: any) => void): this
 }
 
 export interface DesktopLocator {
@@ -257,6 +417,24 @@ export interface PlaywrightTestOptions {
 export interface UseOptions {
   baseURL?: string
   viewport?: ViewportSize
+  screen?: ViewportSize
+  userAgent?: string
+  locale?: string
+  timezoneId?: string
+  geolocation?: Geolocation
+  permissions?: string[]
+  offline?: boolean
+  httpCredentials?: HTTPCredentials
+  extraHTTPHeaders?: { [key: string]: string }
+  javaScriptEnabled?: boolean
+  isMobile?: boolean
+  hasTouch?: boolean
+  deviceScaleFactor?: number
+  colorScheme?: 'light' | 'dark'
+  reducedMotion?: 'reduce' | 'no-preference'
+  forcedColors?: 'active' | 'none'
+  storageState?: string | StorageState
+  defaultBrowserType?: 'chromium' | 'firefox' | 'webkit'
 }
 
 export type TestDetails = { tag?: string | string[]; annotation?: { type: string; description?: string } | { type: string; description?: string }[] }
@@ -474,10 +652,13 @@ export interface TestConfigWebServer {
 }
 
 export interface DeviceDescriptor {
+  userAgent: string
+  screen?: ViewportSize
   viewport: ViewportSize
   deviceScaleFactor: number
   isMobile: boolean
   hasTouch: boolean
+  defaultBrowserType: 'chromium' | 'firefox' | 'webkit'
 }
 
 export function defineConfig<T extends PlaywrightTestConfig>(config: T): T

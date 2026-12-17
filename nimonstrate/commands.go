@@ -82,6 +82,7 @@ type selectRequest struct {
 
 type uploadRequest struct {
 	Target   string        `json:"target"`
+	Chooser  string        `json:"chooser,omitempty"`
 	Files    []string      `json:"files,omitempty"`
 	Payloads []filePayload `json:"payloads,omitempty"`
 	Timeout  string        `json:"timeout,omitempty"`
@@ -324,6 +325,9 @@ func init() {
 			names = append(names, payload.Name)
 		}
 		s.step("upload", request.Target, strings.Join(names, ","))
+		if request.Target == "" && request.Chooser != "" {
+			return map[string][]string{"uploaded": names}, s.answerChooser(request.Chooser, request.Files, request.Payloads)
+		}
 		return map[string][]string{"uploaded": names}, s.upload(request.Target, request.Files, request.Payloads, request.Timeout)
 	}
 	ops["wait"] = func(s *Session, payload json.RawMessage) (any, error) {
@@ -408,6 +412,15 @@ func init() {
 		if err != nil {
 			return nil, err
 		}
+		s.mu.Lock()
+		open := s.dialog != ""
+		if !open {
+			s.dialogPlan = &request
+		}
+		s.mu.Unlock()
+		if !open {
+			return map[string]bool{"accepted": request.Accept, "armed": true}, nil
+		}
 		return map[string]bool{"accepted": request.Accept}, s.handleDialog(request.Accept, request.Text)
 	}
 	ops["record.start"] = func(s *Session, payload json.RawMessage) (any, error) {
@@ -478,6 +491,7 @@ var (
 	waitText        string
 	waitURL         string
 	waitIdle        bool
+	waitEvent       string
 	waitGone        string
 	spotlightOff    bool
 	spotlightDim    float64
@@ -496,6 +510,7 @@ var (
 	shotFile        string
 	shotPad         int
 	dialogDismiss   bool
+	dialogAccept    bool
 	dialogText      string
 	testsRoute      string
 	testsCheck      bool
@@ -769,12 +784,23 @@ var selectCmd = &cobra.Command{
 	},
 }
 
+var uploadChooser bool
+
 var uploadCmd = &cobra.Command{
-	Use:     "upload <target> <file>...",
-	Short:   "Set the files of a file input",
+	Use:     "upload <target> <file>... | --chooser <file>...",
+	Short:   "Set the files of a file input, or with --chooser answer the next file chooser the page opens, or the one open now",
 	GroupID: groupBrowser,
-	Args:    cobra.MinimumNArgs(2),
+	Args:    cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		target := ""
+		if !uploadChooser {
+			if len(args) < 2 {
+				return cli.Rejected("upload needs a target and a file, or --chooser and a file", "")
+			}
+			target, args = args[0], args[1:]
+		} else {
+			args = append([]string{""}, args...)
+		}
 		files := make([]string, 0, len(args)-1)
 		for _, file := range args[1:] {
 			if !filepath.IsAbs(file) {
@@ -782,18 +808,18 @@ var uploadCmd = &cobra.Command{
 			}
 			files = append(files, file)
 		}
-		return remote("upload", uploadRequest{Target: args[0], Files: files, Timeout: Setting("NIMON_TIMEOUT")})(cmd, args)
+		return remote("upload", uploadRequest{Target: target, Files: files, Timeout: Setting("NIMON_TIMEOUT")})(cmd, args)
 	},
 }
 
 var waitCmd = &cobra.Command{
 	Use:         "wait [target]",
 	Annotations: map[string]string{"mcp": "read"},
-	Short:       "Wait for a target, --text, --url, --gone or --idle",
+	Short:       "Wait for a target, --text, --url, --gone, --idle or an --event the page raises",
 	GroupID:     groupBrowser,
 	Args:        cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		request := waitRequest{Text: waitText, URL: waitURL, Idle: waitIdle, Gone: waitGone, Timeout: Setting("NIMON_TIMEOUT")}
+		request := waitRequest{Text: waitText, URL: waitURL, Idle: waitIdle, Gone: waitGone, Event: waitEvent, Timeout: Setting("NIMON_TIMEOUT")}
 		if len(args) == 1 {
 			request.Target = args[0]
 		}
@@ -1094,13 +1120,16 @@ var inspectCmd = &cobra.Command{
 
 var dialogCmd = &cobra.Command{
 	Use:     "dialog [text]",
-	Short:   "Accept the open alert, confirm or prompt, with --dismiss to cancel it",
+	Short:   "Accept the open alert, confirm or prompt, with --dismiss to cancel it; with none open, --accept or --dismiss answers the next one the page opens",
 	GroupID: groupBrowser,
 	Args:    cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		text := dialogText
 		if len(args) == 1 {
 			text = args[0]
+		}
+		if dialogAccept && dialogDismiss {
+			return cli.Rejected("--accept and --dismiss are one or the other", "")
 		}
 		return remote("dialog", dialogRequest{Accept: !dialogDismiss, Text: text})(cmd, args)
 	},
@@ -1210,6 +1239,7 @@ func init() {
 	waitCmd.Flags().StringVar(&waitURL, "url", "", "wait until the url contains this")
 	waitCmd.Flags().BoolVar(&waitIdle, "idle", false, "wait until the network is quiet")
 	waitCmd.Flags().StringVar(&waitGone, "gone", "", "wait until this target is gone")
+	waitCmd.Flags().StringVar(&waitEvent, "event", "", "wait for the page to raise this event since the last action: popup, dialog, filechooser, websocket, websocket.frame, websocket.close, worker, worker.close")
 	spotlightCmd.Flags().BoolVar(&spotlightOff, "off", false, "clear the dimming")
 	spotlightCmd.Flags().Float64Var(&spotlightDim, "dim", 0, "dim opacity, NIMON_SPOTLIGHT_DIM")
 	spotlightCmd.Flags().IntVar(&spotlightPad, "pad", 0, "padding around the target in px, NIMON_SPOTLIGHT_PAD")
@@ -1257,6 +1287,8 @@ func init() {
 	expectCmd.Flags().Float64Var(&expectMaxDiffRatio, "max-diff-ratio", 0, "the share of pixels that may differ, 0 to 1")
 	expectCmd.Flags().StringVar(&expectAnimations, "animations", "", "disabled finishes finite css animations and transitions and cancels infinite ones before a screenshot")
 	dialogCmd.Flags().BoolVar(&dialogDismiss, "dismiss", false, "cancel the dialog instead of accepting it")
+	dialogCmd.Flags().BoolVar(&dialogAccept, "accept", false, "accept the dialog, the default; with no dialog open, answer the next one the page opens")
+	uploadCmd.Flags().BoolVar(&uploadChooser, "chooser", false, "answer the next file chooser the page opens, or the one open now, instead of setting a file input")
 	dialogCmd.Flags().StringVar(&dialogText, "text", "", "the text to answer a prompt with")
 	testsListCmd.Flags().BoolVar(&testsTags, "tags", false, "list the data-nim tests tagged on the open page")
 	testsListCmd.Flags().StringVar(&testsRoute, "route", "", "with --tags, open this route first")

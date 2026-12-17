@@ -782,9 +782,50 @@ const setFilesScript = `function(payloads) {
 	return '';
 }`
 
+func (s *Session) fillFiles(object handle, files []string, payloads []filePayload) ([]string, error) {
+	if len(payloads) > 0 {
+		raw, err := json.Marshal(payloads)
+		if err != nil {
+			return nil, err
+		}
+		var refused string
+		reply, err := s.callOn(object, setFilesScript, string(raw))
+		if err == nil {
+			err = json.Unmarshal(reply, &refused)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if refused != "" {
+			return nil, cli.Refused(refused, "")
+		}
+		for _, payload := range payloads {
+			files = append(files, payload.Name)
+		}
+		return files, nil
+	}
+	if err := s.driver.setFiles(object, files); err != nil {
+		return nil, cli.Refused("the files were not set: "+err.Error(), "")
+	}
+	return files, nil
+}
+
 func (s *Session) upload(target string, files []string, payloads []filePayload, timeout string) error {
 	if err := s.guardInput("upload"); err != nil {
 		return err
+	}
+	if target == "" {
+		if id, found := s.pendingChooser(); found {
+			if err := s.answerChooser(id, files, payloads); err != nil {
+				return err
+			}
+			s.afterAction()
+			return nil
+		}
+		s.mu.Lock()
+		s.uploadPlan = &uploadRequest{Files: files, Payloads: payloads}
+		s.mu.Unlock()
+		return nil
 	}
 	object, err := s.elementObject(target, timeout)
 	if err != nil {
@@ -799,27 +840,9 @@ func (s *Session) upload(target string, files []string, payloads []filePayload, 
 			return cli.Refused(target+" is not a file input and holds none", "")
 		}
 	}
-	if len(payloads) > 0 {
-		raw, err := json.Marshal(payloads)
-		if err != nil {
-			return err
-		}
-		var refused string
-		reply, err := s.callOn(object, setFilesScript, string(raw))
-		if err == nil {
-			err = json.Unmarshal(reply, &refused)
-		}
-		if err != nil {
-			return err
-		}
-		if refused != "" {
-			return cli.Refused(refused, "")
-		}
-		for _, payload := range payloads {
-			files = append(files, payload.Name)
-		}
-	} else if err := s.driver.setFiles(object, files); err != nil {
-		return cli.Refused("the files were not set: "+err.Error(), "")
+	files, err = s.fillFiles(object, files, payloads)
+	if err != nil {
+		return err
 	}
 	_, _ = s.overlay("caption", strings.Join(files, ", "), 1200)
 	s.afterAction()

@@ -1,7 +1,8 @@
 export { boot, close, defineConfig, devices, test, list, run, fixtureNames } from './test'
 export { expect } from './expect'
 export { Locator } from './locator'
-export { APIRequestContext, APIResponse, BrowserContext, Page, Request, Response } from './page'
+export { APIRequestContext, APIResponse, BrowserContext, Dialog, FetchedResponse, FileChooser, Page, Popup, Request, Response, Route } from './page'
+export { Clock } from './clock'
 export { Desktop, DesktopLocator, DesktopWindow } from './desktop'
 export {
   appendFileSync,

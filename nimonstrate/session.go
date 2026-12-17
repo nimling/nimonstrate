@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/chromedp/cdproto/browser"
 	"github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/cdproto/dom"
 	"github.com/chromedp/cdproto/fetch"
 	"github.com/chromedp/cdproto/input"
 	"github.com/chromedp/cdproto/network"
@@ -59,36 +61,54 @@ type Session struct {
 	context    cdp.BrowserContextID
 	browserPID int
 
-	mu          sync.Mutex
-	world       runtime.ExecutionContextID
-	frame       cdp.FrameID
-	cursorX     float64
-	cursorY     float64
-	held        input.Modifier
-	button      input.MouseButton
-	console     []logLine
-	requests    []logLine
-	apis        []apiCall
-	exchanges   []*exchange
-	exchangeSeq int
-	postSteps   []string
-	actionSeq   int
-	routes      []routeRule
-	fetching    bool
-	origins     map[string]bool
-	codegen     bool
-	injected    []string
-	downloads   []downloadRecord
-	owned       map[target.ID]bool
-	beganDL     map[string]downloadRecord
-	dialog      string
-	recorder    *recorder
-	channel     *channel
-	refs        int
-	lastSnap    string
-	snapHits    []hit
-	loaded      chan struct{}
-	driver      driver
+	mu           sync.Mutex
+	world        runtime.ExecutionContextID
+	frame        cdp.FrameID
+	cursorX      float64
+	cursorY      float64
+	held         input.Modifier
+	button       input.MouseButton
+	console      []logLine
+	requests     []logLine
+	apis         []apiCall
+	exchanges    []*exchange
+	exchangeSeq  int
+	postSteps    []string
+	actionSeq    int
+	routes       []routeRule
+	fetching     bool
+	origins      map[string]bool
+	codegen      bool
+	emulated     emulateRequest
+	mobile       bool
+	screen       *size
+	paused       map[string]pausedRequest
+	fetched      map[string]fetchedResponse
+	fetchSeq     int
+	attempted    map[string]bool
+	dialogPlan   *dialogRequest
+	choosers     map[string]handle
+	scripts      []string
+	clockScripts []string
+	events       []sessionEvent
+	eventSeq     int
+	eventMark    int
+	uploadPlan   *uploadRequest
+	chooserLast  string
+	har          *harRecorder
+	hars         map[string]*harFile
+	exposed      bool
+	downloads    []downloadRecord
+	owned        map[target.ID]bool
+	beganDL      map[string]downloadRecord
+	dialog       string
+	recorder     *recorder
+	channel      *channel
+	refs         int
+	lastSnap     string
+	snapHits     []hit
+	loaded       chan struct{}
+	driver       driver
 }
 
 func newSession(parent context.Context, options serveOptions) (*Session, error) {
@@ -192,6 +212,41 @@ func (c *chromium) listen() {
 			s.mu.Lock()
 			s.dialog = event.Type.String() + ": " + event.Message
 			s.mu.Unlock()
+			go s.onDialog(dialogEvent{Type: event.Type.String(), Message: event.Message, DefaultValue: event.DefaultPrompt})
+		case *page.EventFileChooserOpened:
+			go func(node cdp.BackendNodeID, multiple bool) {
+				resolved, err := dom.ResolveNode().WithBackendNodeID(node).Do(c.executor())
+				if err == nil {
+					s.onChooser(strconv.FormatInt(int64(node), 10), handle{object: resolved.ObjectID, node: node}, multiple)
+				}
+			}(event.BackendNodeID, event.Mode == page.FileChooserOpenedModeSelectMultiple)
+		case *fetch.EventAuthRequired:
+			go func(id fetch.RequestID, address string) {
+				answer, username, password := s.authAnswer(string(id), address)
+				c.auth(id, answer, username, password)
+			}(event.RequestID, event.Request.URL)
+		case *network.EventWebSocketCreated:
+			s.emit("websocket", socketEvent{ID: string(event.RequestID), URL: event.URL})
+		case *network.EventWebSocketFrameSent:
+			if event.Response != nil {
+				s.emit("websocket.frame", socketEvent{ID: string(event.RequestID), Sent: true, Payload: event.Response.PayloadData, Opcode: int(event.Response.Opcode)})
+			}
+		case *network.EventWebSocketFrameReceived:
+			if event.Response != nil {
+				s.emit("websocket.frame", socketEvent{ID: string(event.RequestID), Payload: event.Response.PayloadData, Opcode: int(event.Response.Opcode)})
+			}
+		case *network.EventWebSocketClosed:
+			s.emit("websocket.close", socketEvent{ID: string(event.RequestID)})
+		case *target.EventAttachedToTarget:
+			if event.TargetInfo != nil && event.TargetInfo.Type == "worker" {
+				s.emit("worker", socketEvent{ID: string(event.SessionID), URL: event.TargetInfo.URL})
+			}
+		case *target.EventDetachedFromTarget:
+			s.emit("worker.close", socketEvent{ID: string(event.SessionID)})
+		case *target.EventTargetCreated:
+			if event.TargetInfo != nil && event.TargetInfo.Type == "page" && event.TargetInfo.OpenerID == chromedp.FromContext(owner).Target.TargetID {
+				s.emit("popup", socketEvent{ID: string(event.TargetInfo.TargetID), URL: event.TargetInfo.URL})
+			}
 		case *page.EventJavascriptDialogClosed:
 			s.mu.Lock()
 			s.dialog = ""
@@ -247,6 +302,9 @@ func (c *chromium) listen() {
 		case *runtime.EventBindingCalled:
 			if event.Name == codegenBinding {
 				go s.onCodegen(event.Payload)
+			}
+			if event.Name == exposeBinding {
+				go s.onExpose(event.Payload)
 			}
 		}
 	})
@@ -425,7 +483,11 @@ func dropTab(wsURL string, tab string, created cdp.BrowserContextID) {
 var errNoHistory = errors.New("no page that way")
 
 func (s *Session) prepare(sized bool) error {
-	return s.driver.prepare(sized)
+	if err := s.driver.prepare(sized); err != nil {
+		return err
+	}
+	_ = s.driver.chooser(true)
+	return nil
 }
 
 func (s *Session) ensureWorld() error {
@@ -457,6 +519,9 @@ func (s *Session) pageInfo() (string, string) {
 func (s *Session) close(withBrowser bool) {
 	if s.recorder != nil {
 		_ = s.recordStop()
+	}
+	if s.har != nil {
+		_, _ = s.harStop()
 	}
 	if !s.ownTab || (!withBrowser && s.context == "" && !s.closeTab) {
 		_, _ = s.overlay("show", false)

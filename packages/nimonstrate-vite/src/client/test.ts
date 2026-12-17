@@ -2,7 +2,9 @@ import { Desktop } from './desktop'
 import { expect, softFailures } from './expect'
 import { APIRequestContext, BrowserContext, Page } from './page'
 import { installNode } from './node'
-import { call, config, connect, send, unsupported } from './rpc'
+import devicesTable from '../../../../nimonstrate/devices.json'
+import { readFileSync } from './node'
+import { call, config, connect, publish, send, unsupported } from './rpc'
 
 type Fn = (fixtures: any, info: TestInfo) => unknown
 type Mode = 'default' | 'serial' | 'parallel'
@@ -75,7 +77,8 @@ export interface Settings {
 
 class Skipped extends Error {}
 
-const options = ['baseURL', 'viewport']
+const contextOptions = ['userAgent', 'locale', 'timezoneId', 'geolocation', 'permissions', 'offline', 'httpCredentials', 'extraHTTPHeaders', 'javaScriptEnabled', 'isMobile', 'hasTouch', 'deviceScaleFactor', 'screen', 'colorScheme', 'reducedMotion', 'forcedColors', 'storageState']
+const options = ['baseURL', 'viewport', 'defaultBrowserType', ...contextOptions]
 const root: Suite = { title: '', hooks: [], use: {}, mode: 'default', skip: false }
 const cases: Case[] = []
 let scope = root
@@ -354,7 +357,7 @@ export async function run(index: number, settings: Settings = {}): Promise<Resul
   const hooks = (kind: Hook['kind']) => suites.flatMap((one) => one.hooks.filter((item) => item.kind === kind))
   const play = async () => {
     if (declared) return
-    if (use.viewport) await call('resize', { viewport: `${(use.viewport as any).width}x${(use.viewport as any).height}` })
+    await applyContext(use)
     for (const name of Object.keys(entry.table)) if (entry.table[name].auto) await resolve(name, ctx)
     for (const suite of suites) {
       if (started.has(suite)) continue
@@ -406,6 +409,22 @@ export async function close(): Promise<{ error?: string }> {
   return errors.length ? { error: errors.join('\n') } : {}
 }
 
+async function applyContext(use: Record<string, unknown>): Promise<void> {
+  const request: Record<string, unknown> = {}
+  for (const name of contextOptions) if (use[name] !== undefined && name !== 'storageState') request[name] = use[name]
+  if (request.colorScheme !== undefined) request.color_scheme = request.colorScheme
+  if (request.reducedMotion !== undefined) request.motion = request.reducedMotion
+  if (request.forcedColors !== undefined) request.forced_colors = request.forcedColors
+  delete request.colorScheme
+  delete request.reducedMotion
+  delete request.forcedColors
+  const viewport = use.viewport as { width: number; height: number } | undefined
+  if (Object.keys(request).length) await call('emulate', { ...request, viewport })
+  else if (viewport) await call('resize', { viewport: `${viewport.width}x${viewport.height}` })
+  const stored = use.storageState
+  if (stored) await call('storage.apply', typeof stored === 'string' ? JSON.parse(readFileSync(stored, 'utf8')) : stored)
+}
+
 function milliseconds(value: string | null): number {
   const found = /^(\d+(?:\.\d+)?)(ms|s|m)?$/.exec(value ?? '')
   return found ? Number(found[1]) * { ms: 1, s: 1000, m: 60000 }[found[2] ?? 'ms']! : 5000
@@ -443,7 +462,10 @@ export async function boot(entry: string): Promise<void> {
   const channel = `127.0.0.1:${query.get('channel')}`
   Object.assign(config, { base: query.get('base') ?? '', timeout, expect: timeout, worker: Number(query.get('worker') ?? 0), root: query.get('root') ?? '', node: `http://${channel}/@nimonstrate/node?token=${query.get('token')}` })
   spec.file = decodeURIComponent(location.pathname.replace(/^\/@nimonstrate\/spec\//, ''))
-  await connect(`ws://${channel}/channel?token=${query.get('token')}`, WebSocket, (method, params) => void answer(method, params))
+  await connect(`ws://${channel}/channel?token=${query.get('token')}`, WebSocket, (method, params) => {
+    if (method === 'run' || method === 'call' || method === 'close') void answer(method, params)
+    else publish(method, params)
+  })
   try {
     installNode()
     spec.module = await import(/* @vite-ignore */ entry)
@@ -460,11 +482,14 @@ export function defineConfig<T extends object>(config: T, ...more: T[]): T {
   return config
 }
 
-const desktop = { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1, isMobile: false, hasTouch: false }
-
-export const devices: Record<string, typeof desktop> = {
-  'Desktop Chrome': desktop,
-  'Desktop Edge': desktop,
-  'Desktop Firefox': desktop,
-  'Desktop Safari': desktop,
+export interface DeviceDescriptor {
+  userAgent: string
+  screen?: { width: number; height: number }
+  viewport: { width: number; height: number }
+  deviceScaleFactor: number
+  isMobile: boolean
+  hasTouch: boolean
+  defaultBrowserType: 'chromium' | 'firefox' | 'webkit'
 }
+
+export const devices: Record<string, DeviceDescriptor> = devicesTable as Record<string, DeviceDescriptor>

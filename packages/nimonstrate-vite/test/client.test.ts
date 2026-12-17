@@ -2,8 +2,8 @@ import { beforeEach, describe, expect as check, it } from 'vitest'
 import { Desktop } from '../src/client/desktop'
 import { expect, softFailures } from '../src/client/expect'
 import { Locator } from '../src/client/locator'
-import { APIRequestContext, Page } from '../src/client/page'
-import { connect, use } from '../src/client/rpc'
+import { APIRequestContext, BrowserContext, Page, globPattern } from '../src/client/page'
+import { connect, publish, use } from '../src/client/rpc'
 import { close, defineConfig, devices, fixtureNames, list, run, test } from '../src/client/test'
 
 interface Sent {
@@ -248,7 +248,7 @@ describe('page', () => {
     const page = new Page(() => '')
     await page.evaluate((n: number) => n + 1, 2)
     check(last().params.expression).toContain('(2)')
-    check(() => page.on('popup' as never, () => undefined)).toThrow("page.on('popup') is not supported by nimon")
+    check(() => page.on('framenavigated' as never, () => undefined)).toThrow("page.on('framenavigated') is not supported by nimon")
   })
 })
 
@@ -400,7 +400,7 @@ describe('the runner', () => {
   })
 
   it('refuses an option it does not know', () => {
-    check(() => test.use({ locale: 'nb' } as never)).toThrow('test.use option locale is not supported by nimon')
+    check(() => test.use({ bypassCSP: true } as never)).toThrow('test.use option bypassCSP is not supported by nimon')
   })
 })
 
@@ -526,5 +526,300 @@ describe('playwright parity for the portal', () => {
     const config = defineConfig({ use: { ...devices['Desktop Chrome'], baseURL: 'http://localhost:4201' } })
     check(config.use.viewport).toEqual({ width: 1280, height: 720 })
     check(() => defineConfig({}, {})).toThrow('defineConfig with more than one config is not supported by nimon')
+  })
+})
+
+describe('routes', () => {
+  const page = new Page(() => 'http://app.test')
+  const tick = () => new Promise((done) => setTimeout(done, 0))
+
+  it('register a handler with the daemon by a pattern and answer the request it pushes', async () => {
+    const seen: string[] = []
+    await page.route('**/api/pages', async (route, request) => {
+      seen.push(`${request.method()} ${request.url()} ${request.resourceType()} ${request.headers()['x-a']} ${request.postData()}`)
+      await route.fulfill({ status: 201, json: { id: 1 }, headers: { 'x-b': '2' } })
+    })
+    const registered = sent.find((one) => one.method === 'network.route')!
+    check(registered.params.url).toBe('/^(.*/)api/pages$/')
+    check(registered.params.handler).toMatch(/^route\d+$/)
+    publish('route', { handler: registered.params.handler, id: 'r1', url: 'http://app.test/api/pages', method: 'POST', headers: { 'X-A': 'a' }, postData: '{"n":1}', resourceType: 'xhr' })
+    await tick()
+    check(seen).toEqual(['POST http://app.test/api/pages xhr a {"n":1}'])
+    const fulfilled = last()
+    check(fulfilled.method).toBe('route.fulfill')
+    check(fulfilled.params).toMatchObject({ id: 'r1', status: 201, contentType: 'application/json', headers: { 'x-b': '2' } })
+    check(atob(fulfilled.params.body)).toBe('{"id":1}')
+  })
+
+  it('send the overrides of continue and fallback, and abort with its error code', async () => {
+    const actions: ((route: any) => Promise<void>)[] = [
+      (route) => route.continue({ method: 'PUT', headers: { a: 'b' }, postData: { x: 1 } }),
+      (route) => route.fallback({ url: 'http://app.test/other' }),
+      (route) => route.abort('timedout'),
+    ]
+    await page.route('**/*', async (route) => actions.shift()!(route))
+    const handler = sent.find((one) => one.method === 'network.route' && one.params.url === '/^(.*/)([^/]*)$/')!.params.handler
+    for (const id of ['a', 'b', 'c']) publish('route', { handler, id, url: 'http://app.test/x', method: 'GET', headers: {}, resourceType: 'fetch' })
+    await tick()
+    const ops = sent.filter((one) => one.method.startsWith('route.'))
+    check(ops.map((one) => one.method)).toEqual(['route.continue', 'route.fallback', 'route.abort'])
+    check(ops[0].params).toEqual({ id: 'a', overrides: { url: undefined, method: 'PUT', headers: { a: 'b' }, postData: '{"x":1}' } })
+    check(ops[1].params.overrides.url).toBe('http://app.test/other')
+    check(ops[2].params).toEqual({ id: 'c', errorCode: 'timedout' })
+  })
+
+  it('fetch the real response, change it and fulfill with it', async () => {
+    answers['route.fetch'] = () => ({ id: 'r#1', url: 'http://app.test/api', status: 200, statusText: 'OK', headers: { 'content-type': 'application/json' }, body: btoa('{"title":"real"}') })
+    let text = ''
+    await page.route('**/api', async (route) => {
+      const response = await route.fetch({ headers: { x: 'y' }, maxRedirects: 0 })
+      text = await response.text()
+      const json = await response.json()
+      await route.fulfill({ response, json: { ...json, title: 'changed' } })
+    })
+    const handler = sent.find((one) => one.method === 'network.route')!.params.handler
+    publish('route', { handler, id: 'r', url: 'http://app.test/api', method: 'GET', headers: {}, resourceType: 'fetch' })
+    await tick()
+    await tick()
+    check(text).toBe('{"title":"real"}')
+    check(sent.find((one) => one.method === 'route.fetch')!.params).toMatchObject({ id: 'r', overrides: { headers: { x: 'y' } }, fetch: { maxRedirects: 0 } })
+    const fulfilled = sent.find((one) => one.method === 'route.fulfill')!
+    check(fulfilled.params.response).toBe('r#1')
+    check(atob(fulfilled.params.body)).toBe('{"title":"changed"}')
+  })
+
+  it('fall back at once when a function pattern does not accept the url', async () => {
+    let called = false
+    await page.route((url) => url.pathname === '/yes', () => {
+      called = true
+    })
+    const handler = sent.find((one) => one.method === 'network.route')!.params.handler
+    check(sent.find((one) => one.method === 'network.route')!.params.url).toBe('**')
+    publish('route', { handler, id: 'n', url: 'http://app.test/no', method: 'GET', headers: {}, resourceType: 'fetch' })
+    await tick()
+    check(called).toBe(false)
+    check(last().method).toBe('route.fallback')
+  })
+
+  it('remove a route by its handler and by its pattern, and all of them', async () => {
+    const one = () => undefined
+    await page.route('**/a', one)
+    await page.unroute('**/a', one)
+    check(last()).toMatchObject({ method: 'network.unroute', params: { url: '/^(.*/)a$/' } })
+    await page.unrouteAll()
+    check(last()).toMatchObject({ method: 'network.unroute', params: {} })
+  })
+
+  it('send the HAR file, its not-found rule and the recording of an update', async () => {
+    await page.routeFromHAR('fixtures/api.har', { url: /\/api\//, notFound: 'fallback' })
+    check(last()).toMatchObject({ method: 'network.route', params: { url: '/\\/api\\//', har: `${config.root}/fixtures/api.har`, not_found: 'fallback' } })
+    await page.routeFromHAR('/abs/rec.har', { update: true, updateContent: 'attach' })
+    check(last()).toMatchObject({ method: 'network.har.record', params: { path: '/abs/rec.har', content: 'attach' } })
+    await page.dispose()
+    check(last().method).toBe('network.har.stop')
+  })
+
+  it('turn a glob into the regular expression Playwright matches urls with', () => {
+    const matches = (glob: string, url: string) => new RegExp(globPattern(glob)).test(url)
+    check(matches('**/api/**', 'http://app.test/api/pages/1?x=1')).toBe(true)
+    check(matches('**/*.png', 'http://app.test/img/a.png')).toBe(true)
+    check(matches('http://app.test/a?b=1', 'http://app.test/a?b=1')).toBe(true)
+    check(matches('http://app.test/a?b=1', 'http://app.test/ab=1')).toBe(false)
+    check(matches('**/{a,b}.js', 'http://app.test/b.js')).toBe(true)
+    check(matches('**/api/*', 'http://app.test/api/x/y')).toBe(false)
+    check(() => globPattern('{a,{b}}')).toThrow("nested '{' is not supported")
+  })
+})
+
+import { config } from '../src/client/rpc'
+
+describe('page events', () => {
+  it('hand the page a dialog it can accept with a prompt text or dismiss', async () => {
+    const page = new Page(() => 'http://app.test')
+    const types: string[] = []
+    page.on('dialog', async (dialog) => {
+      types.push(`${dialog.type()} ${dialog.message()} ${dialog.defaultValue()}`)
+      await dialog.accept('Ann')
+    })
+    publish('dialog', { type: 'prompt', message: 'Name?', defaultValue: 'x' })
+    await new Promise((done) => setTimeout(done, 0))
+    check(types).toEqual(['prompt Name? x'])
+    check(last()).toMatchObject({ method: 'dialog', params: { accept: true, text: 'Ann' } })
+    await page.dispose()
+  })
+
+  it('wait for a popup, and drive it by bringing it to the front', async () => {
+    const page = new Page(() => 'http://app.test')
+    const waiting = page.waitForEvent('popup', { predicate: (popup: any) => popup.openedURL().endsWith('/b') })
+    publish('popup', { id: 't1', url: 'http://app.test/a' })
+    publish('popup', { id: 't2', url: 'http://app.test/b' })
+    const popup = await waiting
+    await popup.bringToFront()
+    check(last()).toMatchObject({ method: 'tabs', params: { use: 't2' } })
+    await popup.close()
+    check(last()).toMatchObject({ method: 'tabs', params: { close: 't2' } })
+    await page.dispose()
+  })
+
+  it('time out a waitForEvent that never comes', async () => {
+    const page = new Page(() => 'http://app.test')
+    await check(page.waitForEvent('filechooser', { timeout: 20 })).rejects.toThrow('page.waitForEvent(filechooser): Timeout 20ms exceeded.')
+    await page.dispose()
+  })
+
+  it('answer a file chooser with the files, paths or payloads', async () => {
+    const page = new Page(() => 'http://app.test')
+    const chooser = page.waitForEvent('filechooser')
+    publish('filechooser', { id: '11', multiple: true })
+    const found = await chooser
+    check(found.isMultiple()).toBe(true)
+    await found.setFiles(['/tmp/a.txt', { name: 'b.txt', mimeType: 'text/plain', buffer: new Uint8Array([104, 105]) }])
+    check(last()).toMatchObject({ method: 'upload', params: { target: '', chooser: '11', files: ['/tmp/a.txt'], payloads: [{ name: 'b.txt', mimeType: 'text/plain', buffer: 'aGk=' }] } })
+    await page.dispose()
+  })
+
+  it('follow a websocket and its frames to its close', async () => {
+    const page = new Page(() => 'http://app.test')
+    const frames: unknown[] = []
+    let closed = false
+    page.on('websocket', (socket) => {
+      socket.on('framereceived', (frame: { payload: unknown }) => frames.push(frame.payload))
+      socket.on('framesent', (frame: { payload: unknown }) => frames.push(`sent ${frame.payload}`))
+      socket.on('close', () => (closed = true))
+    })
+    publish('websocket', { id: 's1', url: 'ws://app.test/live' })
+    publish('websocket.frame', { id: 's1', payload: 'hello', opcode: 1 })
+    publish('websocket.frame', { id: 's1', sent: true, payload: 'ping', opcode: 1 })
+    publish('websocket.frame', { id: 's1', payload: 'AQI=', opcode: 2 })
+    publish('websocket.close', { id: 's1' })
+    check(frames).toEqual(['hello', 'sent ping', new Uint8Array([1, 2])])
+    check(closed).toBe(true)
+    await page.dispose()
+  })
+
+  it('see a worker come and go', async () => {
+    const page = new Page(() => 'http://app.test')
+    const workers: string[] = []
+    page.on('worker', (worker) => {
+      workers.push(worker.url())
+      worker.on('close', () => workers.push('closed'))
+    })
+    publish('worker', { id: 'w1', url: 'http://app.test/w.js' })
+    publish('worker.close', { id: 'w1' })
+    check(workers).toEqual(['http://app.test/w.js', 'closed'])
+    await page.dispose()
+  })
+
+  it('refuse an event the daemon does not raise', () => {
+    check(() => new Page(() => '').on('framenavigated', () => undefined)).toThrow("page.on('framenavigated') is not supported by nimon")
+  })
+})
+
+describe('what the page is given', () => {
+  it('exposes a function the page calls and settles its promise through the channel', async () => {
+    const page = new Page(() => 'http://app.test')
+    await page.exposeFunction('sum', (a: number, b: number) => a + b)
+    check(last()).toEqual({ guid: 'page', method: 'expose', params: { name: 'sum' } })
+    publish('expose', { name: 'sum', id: 4, args: [2, 3] })
+    publish('expose', { name: 'other', id: 5, args: [] })
+    await new Promise((done) => setTimeout(done, 0))
+    check(sent.filter((one) => one.method === 'expose.reply').map((one) => one.params)).toEqual([{ id: 4, value: 5 }])
+    await page.exposeBinding('who', (source) => source.page === page)
+    publish('expose', { name: 'who', id: 6, args: [] })
+    await new Promise((done) => setTimeout(done, 0))
+    check(last().params).toEqual({ id: 6, value: true })
+    await page.dispose()
+  })
+
+  it('adds init scripts from a function with its argument, a string or a content', async () => {
+    const page = new Page(() => 'http://app.test')
+    await page.addInitScript((flag: string) => ((window as any).flag = flag), 'on')
+    check(last().params.source).toMatch(/\(.*\)\("on"\)$/)
+    await page.addInitScript('window.a = 1')
+    check(last().params.source).toBe('window.a = 1')
+    await page.addInitScript({ content: 'window.b = 2' })
+    check(last().params.source).toBe('window.b = 2')
+    await check(page.addInitScript('x', 1)).rejects.toThrow('Cannot evaluate a string with arguments')
+    await check(page.addInitScript({ path: 'x.js' })).rejects.toThrow('addInitScript option path is not supported by nimon')
+  })
+
+  it('drives the clock with milliseconds, dates and clock strings', async () => {
+    const page = new Page(() => 'http://app.test')
+    await page.clock.install({ time: new Date('2024-02-02T08:00:00Z') })
+    check(last().params).toEqual({ action: 'install', value: 1706860800000 })
+    await page.clock.fastForward('01:30')
+    check(last().params).toEqual({ action: 'fastForward', value: '01:30' })
+    await page.clock.runFor(500)
+    await page.clock.pauseAt('2024-02-02T10:00:00Z')
+    check(last().params).toEqual({ action: 'pauseAt', value: 1706868000000 })
+    await page.clock.resume()
+    await page.clock.setFixedTime(0)
+    await page.clock.setSystemTime(new Date(5))
+    check(sent.filter((one) => one.method === 'clock').map((one) => one.params.action)).toEqual(['install', 'fastForward', 'runFor', 'pauseAt', 'resume', 'setFixedTime', 'setSystemTime'])
+    await check(page.clock.pauseAt('not a date')).rejects.toThrow('Invalid date: not a date')
+  })
+
+  it('changes the media and the headers of the page', async () => {
+    const page = new Page(() => 'http://app.test')
+    await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
+    check(last().params).toEqual({ color_scheme: 'dark', motion: 'reduce', forced_colors: undefined })
+    await page.setExtraHTTPHeaders({ 'x-a': '1' })
+    check(last().params).toEqual({ extraHTTPHeaders: { 'x-a': '1' } })
+  })
+})
+
+describe('the browser context', () => {
+  const home = new Page(() => 'http://app.test')
+  const context = new BrowserContext(new APIRequestContext(() => 'http://app.test'), home)
+
+  it('reads, adds and clears cookies in Playwright\'s shape', async () => {
+    answers['cookies.get'] = () => [{ name: 'a', value: '1', domain: 'app.test', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' }]
+    check(await context.cookies('http://app.test/')).toHaveLength(1)
+    check(last().params).toEqual({ urls: ['http://app.test/'] })
+    await context.addCookies([{ name: 'b', value: '2', url: 'http://app.test' }])
+    check(last()).toMatchObject({ method: 'cookies.set', params: { cookies: [{ name: 'b' }] } })
+    await context.clearCookies({ name: /^a/i, domain: 'app.test' })
+    check(last().params).toEqual({ name: '/(?i)^a/', domain: 'app.test', path: undefined })
+    check(home.context()).toBe(context)
+  })
+
+  it('takes the storage state with or without IndexedDB and puts one back', async () => {
+    answers['storage.state'] = () => ({ cookies: [], origins: [{ origin: 'http://app.test', localStorage: [{ name: 'a', value: 'b' }], indexedDB: [{ name: 'db' }] }] })
+    check((await context.storageState()).origins[0]).not.toHaveProperty('indexedDB')
+    check((await context.storageState({ indexedDB: true })).origins[0]).toHaveProperty('indexedDB')
+    await context.setStorageState({ cookies: [], origins: [] })
+    check(last()).toEqual({ guid: 'page', method: 'storage.apply', params: { cookies: [], origins: [] } })
+  })
+
+  it('changes the permissions, place, headers, network and credentials of every page', async () => {
+    await context.grantPermissions(['geolocation'])
+    check(last().params).toEqual({ permissions: ['geolocation'] })
+    await context.clearPermissions()
+    check(last().params).toEqual({ permissions: [] })
+    await context.setGeolocation({ latitude: 59.9, longitude: 10.7 })
+    check(last().params.geolocation.latitude).toBe(59.9)
+    await context.setOffline(true)
+    check(last().params).toEqual({ offline: true })
+    await context.setHTTPCredentials({ username: 'a', password: 'b' })
+    check(last().params.httpCredentials.username).toBe('a')
+    await check(context.grantPermissions(['geolocation'], { origin: 'http://x' })).rejects.toThrow('grantPermissions option origin is not supported by nimon')
+  })
+})
+
+describe('the options of test.use', () => {
+  it('send the device and the context options as one emulation and apply the storage state', async () => {
+    test('uses a phone', async () => undefined)
+    const phone = devices['iPhone 13']
+    check(Object.keys(devices)).toHaveLength(207)
+    check(phone).toMatchObject({ isMobile: true, hasTouch: true, deviceScaleFactor: 3, viewport: { width: 390, height: 664 }, defaultBrowserType: 'webkit' })
+    const index = list().tests.find((one) => one.title === 'uses a phone')!.index
+    const result = await run(index, { use: { ...phone, locale: 'nb-NO', colorScheme: 'dark', storageState: { cookies: [], origins: [] } } })
+    check(result.status).toBe('passed')
+    const emulate = sent.find((one) => one.method === 'emulate')!.params
+    check(emulate).toMatchObject({ locale: 'nb-NO', color_scheme: 'dark', isMobile: true, hasTouch: true, deviceScaleFactor: 3, viewport: { width: 390, height: 664 }, screen: phone.screen })
+    check(emulate.userAgent).toBe(phone.userAgent)
+    check(sent.some((one) => one.method === 'resize')).toBe(false)
+    check(sent.find((one) => one.method === 'storage.apply')!.params).toEqual({ cookies: [], origins: [] })
+    await close()
   })
 })

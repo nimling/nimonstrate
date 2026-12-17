@@ -207,6 +207,62 @@ func (s *Session) requestHeaders(request requestRequest) (http.Header, []byte, e
 	return headers, []byte(request.Data), nil
 }
 
+type transferred struct {
+	URL        *url.URL
+	Status     int
+	StatusText string
+	Header     http.Header
+	Body       []byte
+}
+
+func (s *Session) transfer(method string, target *url.URL, headers http.Header, body []byte, limit time.Duration, redirects int) (transferred, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
+	first := target.String()
+	for hops := 0; ; hops++ {
+		if err := s.attachCookies(target, headers); err != nil {
+			return transferred{}, err
+		}
+		response, err := send(ctx, method, target, headers, body)
+		if err != nil {
+			if errors.Is(err, context.DeadlineExceeded) {
+				return transferred{}, &cli.Error{Code: cli.ExitFailure, Message: method + " " + target.String() + " did not answer within " + limit.String()}
+			}
+			return transferred{}, &cli.Error{Code: cli.ExitFailure, Message: method + " " + target.String() + " failed", Cause: err}
+		}
+		received, err := io.ReadAll(response.Body)
+		_ = response.Body.Close()
+		if err != nil {
+			return transferred{}, &cli.Error{Code: cli.ExitFailure, Message: method + " " + target.String() + " broke off while answering", Cause: err}
+		}
+		s.storeCookies(target, response)
+		location := response.Header.Get("Location")
+		if redirected(response.StatusCode) && location != "" && hops < redirects {
+			next, err := target.Parse(location)
+			if err != nil {
+				return transferred{}, &cli.Error{Code: cli.ExitFailure, Message: first + " answered a redirect to " + location + ", which is no url"}
+			}
+			headers = headers.Clone()
+			headers.Del("Cookie")
+			if ((response.StatusCode == http.StatusMovedPermanently || response.StatusCode == http.StatusFound) && method == http.MethodPost) || (response.StatusCode == http.StatusSeeOther && method != http.MethodGet && method != http.MethodHead) {
+				method, body = http.MethodGet, nil
+				for _, name := range []string{"Content-Encoding", "Content-Language", "Content-Length", "Content-Location", "Content-Type"} {
+					headers.Del(name)
+				}
+			}
+			if next.Scheme != target.Scheme || next.Host != target.Host {
+				headers.Del("Authorization")
+			}
+			target = next
+			continue
+		}
+		if redirected(response.StatusCode) && location != "" && redirects > 0 {
+			return transferred{}, &cli.Error{Code: cli.ExitFailure, Message: method + " " + first + " went past " + strconv.Itoa(redirects) + " redirects"}
+		}
+		return transferred{URL: target, Status: response.StatusCode, StatusText: strings.TrimPrefix(response.Status, strconv.Itoa(response.StatusCode)+" "), Header: response.Header, Body: received}, nil
+	}
+}
+
 func (s *Session) request(request requestRequest) (requestReply, error) {
 	target, err := url.Parse(request.URL)
 	if err != nil || (target.Scheme != "http" && target.Scheme != "https") || target.Host == "" {
@@ -225,59 +281,19 @@ func (s *Session) request(request requestRequest) (requestReply, error) {
 	if err != nil {
 		return requestReply{}, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), limit)
-	defer cancel()
-	method := request.Method
-	for hops := 0; ; hops++ {
-		if err := s.attachCookies(target, headers); err != nil {
-			return requestReply{}, err
-		}
-		response, err := send(ctx, method, target, headers, body)
-		if err != nil {
-			if errors.Is(err, context.DeadlineExceeded) {
-				return requestReply{}, &cli.Error{Code: cli.ExitFailure, Message: method + " " + target.String() + " did not answer within " + limit.String()}
-			}
-			return requestReply{}, &cli.Error{Code: cli.ExitFailure, Message: method + " " + target.String() + " failed", Cause: err}
-		}
-		received, err := io.ReadAll(response.Body)
-		_ = response.Body.Close()
-		if err != nil {
-			return requestReply{}, &cli.Error{Code: cli.ExitFailure, Message: method + " " + target.String() + " broke off while answering", Cause: err}
-		}
-		s.storeCookies(target, response)
-		location := response.Header.Get("Location")
-		if redirected(response.StatusCode) && location != "" {
-			if hops == redirectCeiling {
-				return requestReply{}, &cli.Error{Code: cli.ExitFailure, Message: method + " " + request.URL + " went past " + strconv.Itoa(redirectCeiling) + " redirects"}
-			}
-			next, err := target.Parse(location)
-			if err != nil {
-				return requestReply{}, &cli.Error{Code: cli.ExitFailure, Message: request.URL + " answered a redirect to " + location + ", which is no url"}
-			}
-			headers = headers.Clone()
-			headers.Del("Cookie")
-			if ((response.StatusCode == http.StatusMovedPermanently || response.StatusCode == http.StatusFound) && method == http.MethodPost) || (response.StatusCode == http.StatusSeeOther && method != http.MethodGet && method != http.MethodHead) {
-				method, body = http.MethodGet, nil
-				for _, name := range []string{"Content-Encoding", "Content-Language", "Content-Length", "Content-Location", "Content-Type"} {
-					headers.Del(name)
-				}
-			}
-			if next.Scheme != target.Scheme || next.Host != target.Host {
-				headers.Del("Authorization")
-			}
-			target = next
-			continue
-		}
-		reply := requestReply{Method: request.Method, URL: target.String(), Status: response.StatusCode, StatusText: strings.TrimPrefix(response.Status, strconv.Itoa(response.StatusCode)+" "), ResponseBody: bodyJSON(string(received))}
-		if request.Status != 0 && response.StatusCode != request.Status {
-			message := request.Method + " " + target.String() + " answered " + strconv.Itoa(response.StatusCode) + " " + reply.StatusText + ", expected " + strconv.Itoa(request.Status)
-			if text := []rune(redactBody(string(received), "application/json")); len(text) > 0 {
-				message += "\nResponse text:\n" + string(text[:min(len(text), failureShown)])
-			}
-			return reply, &cli.Error{Code: cli.ExitFailure, Message: message}
-		}
-		return reply, nil
+	done, err := s.transfer(request.Method, target, headers, body, limit, redirectCeiling)
+	if err != nil {
+		return requestReply{}, err
 	}
+	reply := requestReply{Method: request.Method, URL: done.URL.String(), Status: done.Status, StatusText: done.StatusText, ResponseBody: bodyJSON(string(done.Body))}
+	if request.Status != 0 && done.Status != request.Status {
+		message := request.Method + " " + done.URL.String() + " answered " + strconv.Itoa(done.Status) + " " + reply.StatusText + ", expected " + strconv.Itoa(request.Status)
+		if text := []rune(redactBody(string(done.Body), "application/json")); len(text) > 0 {
+			message += "\nResponse text:\n" + string(text[:min(len(text), failureShown)])
+		}
+		return reply, &cli.Error{Code: cli.ExitFailure, Message: message}
+	}
+	return reply, nil
 }
 
 var (

@@ -347,6 +347,9 @@ var openCmd = &cobra.Command{
 				return err
 			}
 		}
+		if err := applyOpenOptions(cmd); err != nil {
+			return err
+		}
 		if len(args) == 1 {
 			url, err := resolveRoute(args[0])
 			if err != nil {
@@ -414,6 +417,11 @@ func init() {
 	openCmd.Flags().StringVar(&openViewport, "viewport", "", "the viewport as WxH, NIMON_VIEWPORT")
 	openCmd.Flags().StringVar(&openScale, "scale", "", "the device scale factor, NIMON_BROWSER_SCALE")
 	openCmd.Flags().IntVar(&openOwner, "owner", 0, "close the session when the process with this pid exits")
+	emulateFlags.bind(openCmd)
+	openCmd.Flags().StringVar(&emulateFlags.request.ColorScheme, "color-scheme", "", "prefers-color-scheme: light or dark")
+	openCmd.Flags().StringVar(&emulateFlags.request.Motion, "motion", "", "prefers-reduced-motion: reduce or no-preference")
+	openCmd.Flags().StringVar(&emulateFlags.request.ForcedColors, "forced-colors", "", "forced-colors: active or none")
+	openCmd.Flags().StringVar(&openStorageState, "storage-state", "", "a storage state saved by nimon storage save, a name or a .json path, loaded as the session opens, Playwright's storageState option")
 	openCmd.Flags().StringVar(&openIdle, "idle", "", "close the session after this long with no command, 0 never, NIMON_IDLE")
 	openCmd.Flags().StringVar(&openTabOf, "tab-of", "", "open a tab in the browser this session holds, sharing its profile and cookies, and never launch one")
 	_ = openCmd.Flags().MarkHidden("tab-of")
@@ -447,4 +455,29 @@ func init() {
 			openNewTab = SettingBool("NIMON_NEW_TAB")
 		}
 	}
+}
+
+var openStorageState string
+
+func applyOpenOptions(cmd *cobra.Command) error {
+	request, err := emulateFlags.read(cmd)
+	if err != nil {
+		return err
+	}
+	if _, err := request.resolved(); err != nil {
+		return err
+	}
+	if request.asked() {
+		if err := call("emulate", request, nil); err != nil {
+			return err
+		}
+	}
+	if openStorageState == "" {
+		return nil
+	}
+	path, err := storageFile(openStorageState)
+	if err != nil {
+		return err
+	}
+	return call("storage.load", storageRequest{Name: openStorageState, Path: path}, nil)
 }
