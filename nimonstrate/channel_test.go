@@ -10,7 +10,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -295,13 +294,14 @@ func browserFor(t *testing.T, binary string) {
 	if _, err := os.Stat("/Applications/Brave Browser.app"); err != nil {
 		t.Skip("Brave is not installed")
 	}
+	t.Cleanup(func() { stopBrowser(t) })
 }
 
 func nimon(t *testing.T, binary string, dir string, env []string, args ...string) (int, string) {
 	t.Helper()
 	command := exec.Command(binary, append(args, "--no-banner", "--no-color")...)
 	command.Dir = dir
-	command.Env = append(append([]string{"NIMON_BROWSER=Brave", "NIMON_PROFILE=nimon-dev", "NIMON_HEADLESS=true"}, os.Environ()...), env...)
+	command.Env = append(append(os.Environ(), "NIMON_BROWSER=Brave", "NIMON_PROFILE="+testProfile(t), "NIMON_HEADLESS=true"), env...)
 	out, err := command.CombinedOutput()
 	if err == nil {
 		return 0, string(out)
@@ -313,22 +313,18 @@ func nimon(t *testing.T, binary string, dir string, env []string, args ...string
 	return -1, ""
 }
 
-func stopBrowser(t *testing.T, binary string, dir string) {
+func testProfile(t *testing.T) string {
+	return "nimon-test-" + shortHash(t.Name())
+}
+
+func stopBrowser(t *testing.T) {
 	t.Helper()
-	session := "script-e2e-" + shortHash(t.Name())
-	nimon(t, binary, dir, nil, "open", "--session", session, "--isolated", "--headless=true")
-	nimon(t, binary, dir, nil, "close", "--browser", "--session", session)
-	profile, err := profileDir("nimon-dev")
+	profile, err := profileDir(testProfile(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
-		processes, _ := browserProcesses()
-		if !slices.ContainsFunc(processes, func(process browserProcess) bool { return process.DataDir == profile }) {
-			return
-		}
-	}
-	t.Fatalf("the browser on %s still runs after close --browser", profile)
+	quitBrowsers(t, profile)
+	_ = os.RemoveAll(profile)
 }
 
 func shopApp(t *testing.T) *httptest.Server {
@@ -385,7 +381,6 @@ func TestScriptSpecsRunWhereNoFrontendEngineServesThem(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	t.Cleanup(func() { stopBrowser(t, binary, project) })
 	env := []string{"NIMON_BASE_URL=" + app.URL}
 
 	output := t.TempDir()
@@ -417,7 +412,6 @@ func TestScriptSpecsRunOnTheViteDevServerWhichTestsRunBringsUp(t *testing.T) {
 	}
 	t.Cleanup(func() {
 		nimon(t, binary, fixture, nil, "service", "down", "web")
-		stopBrowser(t, binary, fixture)
 	})
 	output := t.TempDir()
 	code, out := nimon(t, binary, fixture, nil, "tests", "run", "e2e", "--reporter", "list,json", "--output", output, "--workers", "2")
@@ -475,6 +469,7 @@ func TestRunAttachesToARunningBrowserAndLeavesItAsItWas(t *testing.T) {
 	t.Cleanup(func() {
 		_ = browser.Process.Kill()
 		<-exited
+		quitBrowsers(t, profile)
 	})
 	port := 0
 	for deadline := time.Now().Add(30 * time.Second); port == 0 && time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {

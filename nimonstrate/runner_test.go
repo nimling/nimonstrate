@@ -422,6 +422,7 @@ func TestRunnerGatesConsoleAndCarriesValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(home) })
+	t.Cleanup(func() { quitBrowsers(t, home) })
 	binary := filepath.Join(home, "nimon")
 	build := exec.Command("go", "build", "-o", binary, "github.com/nimling/nimonstrate")
 	build.Dir = pkg
@@ -432,6 +433,8 @@ func TestRunnerGatesConsoleAndCarriesValues(t *testing.T) {
 	clearSettings(t)
 	t.Setenv("NIMON_NO_BANNER", "true")
 	t.Setenv("NIMON_NO_COLOR", "true")
+	t.Setenv("NIMON_BROWSER", "Brave")
+	t.Setenv("NIMON_HEADLESS", "true")
 	work := filepath.Join(home, "work")
 	if err := os.MkdirAll(filepath.Join(work, ".git"), 0o755); err != nil {
 		t.Fatal(err)

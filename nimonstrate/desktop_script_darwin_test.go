@@ -70,7 +70,6 @@ func TestScriptAndStoryDriveACalculatorWindow(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	t.Cleanup(func() { stopBrowser(t, binary, project) })
 	output := t.TempDir()
 	code, out := nimon(t, binary, project, nil, "tests", "run", "--reporter", "json", "--output", output, "--workers", "1")
 	if code != 0 && strings.Contains(out, "Accessibility permission") {
