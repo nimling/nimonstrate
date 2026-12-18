@@ -15,6 +15,7 @@ The Vite plugin and the browser overlay of nimonstrate. The plugin serves the ov
 
 7. `.` is the plugin, `nimonstrate(options)` as default export, with `nimonstrate.vueNodeTransform(prefix)` and `nimonstrate.sveltePreprocess(prefix)` on it, and `parseTags`, `scanManifest`, `stripMarkup`, `vueNodeTransform` and `sveltePreprocess` as named exports.
 8. `./overlay` is `dist/overlay.iife.js`, the overlay runtime that sets `globalThis.__nimonstrate`. It starts hidden unless `globalThis.__nimonstrateVisible === true` before it loads; `__nimonstrate.show(true)` shows it.
+8.1. `./test` is the test client a `.nimon.ts` or an imported Playwright spec imports: `test`, `expect`, `defineConfig` and `devices`, with the Playwright shaped types. `nimon tests run` runs the file; there is no Node test runner behind it.
 
 ## Dev server and build
 

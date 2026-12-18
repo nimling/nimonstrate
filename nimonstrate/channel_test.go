@@ -298,11 +298,25 @@ func browserFor(t *testing.T, binary string) {
 	t.Cleanup(func() { stopBrowser(t) })
 }
 
+func inheritedEnv() []string {
+	set := map[string]bool{}
+	for _, key := range SettingKeys() {
+		set[key] = true
+	}
+	var kept []string
+	for _, pair := range os.Environ() {
+		if name, _, _ := strings.Cut(pair, "="); !set[name] {
+			kept = append(kept, pair)
+		}
+	}
+	return kept
+}
+
 func nimon(t *testing.T, binary string, dir string, env []string, args ...string) (int, string) {
 	t.Helper()
 	command := exec.Command(binary, append(args, "--no-banner", "--no-color")...)
 	command.Dir = dir
-	command.Env = append(append(os.Environ(), "NIMON_BROWSER=Brave", "NIMON_PROFILE="+testProfile(t), "NIMON_HEADLESS=true"), env...)
+	command.Env = append(append(inheritedEnv(), "NIMON_BROWSER=Brave", "NIMON_PROFILE="+testProfile(t), "NIMON_HEADLESS=true"), env...)
 	out, err := command.CombinedOutput()
 	if err == nil {
 		return 0, string(out)
