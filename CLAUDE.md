@@ -1,6 +1,6 @@
 # nimonstrate
 
-The `nimon` cli: one Go binary built from `nimonstrate/` that drives a real browser, the overlay built from `packages/nimonstrate-vite`, the `nimon` and `nimon-pr` skills embedded from `nimonstrate/skill/`, an mcp server and a Claude plugin generated from the same binary, on `github.com/nimling/nimbody/cli`. `.nimpress/` is the reference; the `Check` and `Release` workflows run on the tag.
+The `nimon` cli: one Go binary built from `nimonstrate/` that drives a real browser, the overlay built from `packages/nimonstrate-vite`, the `nimon` and `nimon-pr` skills embedded from `nimonstrate/skill/`, an mcp server and a Claude plugin generated from the same binary, on `github.com/nimling/nimbody/v2/cli`. `.nimpress/` is the reference; the `Check` and `Release` workflows run on the tag.
 
 ## Commands
 
@@ -13,7 +13,7 @@ The `nimon` cli: one Go binary built from `nimonstrate/` that drives a real brow
 
 ## Conventions
 
-1. Every step runs through a recipe; `~/.claude/rules/tools.md`.
+1. Every step runs through a recipe; `~/.claude/shared/tools.md`.
 2. One change reaches every surface in the same change: the cobra command, the mcp tool, the skill and `.nimpress/cli.md`. How, and in which order, is `.claude/rules/surfaces.md`.
 3. Checks a command scores, such as `prep`, run without a model; a model pass goes through the `claude` cli, never an api key.
 4. Output, exit codes, config, credentials and the mcp server come from the shared cli module; a change there is released and pinned, never patched here.
