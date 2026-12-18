@@ -39,8 +39,8 @@ check: overlay fmt vet lint test
 skill: build
     ./bin/nimon skill install
 
-plugin: build
-    ./bin/nimon plugin install
+plugin: build install
+    nimon plugin install
 
 completion: build
     ./bin/nimon completion --auto --skill

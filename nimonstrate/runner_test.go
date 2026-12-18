@@ -16,7 +16,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nimling/nimbody/cli"
+	"github.com/nimling/nimbody/v2/cli"
 )
 
 const specBody = "---\nstory: Site home\nbase_url: http://localhost:5173\nviewport: 1440x900\nstorage: admin\ntimeout: 10s\nretries: 2\n---\n\n# Site home\n\n## Before all\n\n1. Sign in.\n   ```\n   storage load admin\n   ```\n\n## Before each\n\n```\ngo /\n```\n\n## The header names the page\n\n1. The title reads Home.\n   ```\n   expect 'role=heading[level=2]' text:Home\n   ```\n\n## The breadcrumb opens the pages\n\n1. Click Pages.\n   ```\n   click 'css=nav >> role=link[name=\"Pages\"]'\n   network wait /api/pages --status 200\n   ```\n2. A row for Home.\n   ```\n   expect 'role=row >> has-text=Home' visible\n   ```\n\n## After each\n\n```\nstorage clear\n```\n"
@@ -430,11 +430,16 @@ func TestRunnerGatesConsoleAndCarriesValues(t *testing.T) {
 		t.Fatalf("the binary does not build: %v\n%s", err, out)
 	}
 	t.Setenv("HOME", home)
+	t.Setenv("TMPDIR", filepath.Join(home, "tmp"))
+	if err := os.MkdirAll(filepath.Join(home, "tmp"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	clearSettings(t)
 	t.Setenv("NIMON_NO_BANNER", "true")
 	t.Setenv("NIMON_NO_COLOR", "true")
 	t.Setenv("NIMON_BROWSER", "Brave")
 	t.Setenv("NIMON_HEADLESS", "true")
+	t.Setenv("NIMON_BROWSER_ARGS", mockKeychain)
 	work := filepath.Join(home, "work")
 	if err := os.MkdirAll(filepath.Join(work, ".git"), 0o755); err != nil {
 		t.Fatal(err)

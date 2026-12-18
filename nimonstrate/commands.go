@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/chromedp/cdproto/input"
-	"github.com/nimling/nimbody/cli"
+	"github.com/nimling/nimbody/v2/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -98,6 +98,7 @@ type shotRequest struct {
 	Clean  bool   `json:"clean,omitempty"`
 	Target string `json:"target,omitempty"`
 	Pad    int    `json:"pad,omitempty"`
+	Store  bool   `json:"store,omitempty"`
 }
 
 func mouseButton(name string) (input.MouseButton, error) {
@@ -383,7 +384,7 @@ func init() {
 		if request.Target != "" {
 			return s.shotTarget(request)
 		}
-		path, err := s.screenshot(request.File, request.Clean)
+		path, err := s.screenshot(request.File, request.Clean, request.Store)
 		return map[string]string{"path": path}, err
 	}
 	ops["inspect"] = func(s *Session, payload json.RawMessage) (any, error) {
@@ -509,6 +510,7 @@ var (
 	shotClean       bool
 	shotFile        string
 	shotPad         int
+	shotStore       bool
 	dialogDismiss   bool
 	dialogAccept    bool
 	dialogText      string
@@ -858,7 +860,7 @@ var expectCmd = &cobra.Command{
   title:<str>     the page title is it, whitespace collapsed
   aria:<yaml>     the aria snapshot of the target or the page holds the template, aria:@file.yml reads it from a file
   js:<expr>       a page expression is truthy, such as js:"document.documentElement.scrollWidth <= innerWidth"
-  screenshot:<name>   the target or the page looks like <store>/snapshots/<name>.png, written on the first run
+  screenshot:<name>   the target or the page looks like .nimon/snapshots/<name>.png, written on the first run
   console:<str>   a console line or page error the page printed since the console was last cleared contains it, page only
 
 A string in /slashes/ is a regular expression, /i ignores case. --not inverts any assertion, --ignore-case
@@ -917,11 +919,7 @@ func baselinePath(name string) (string, error) {
 	if strings.ContainsRune(name, filepath.Separator) {
 		return filepath.Join(workDir(), name), nil
 	}
-	root, err := storeRoot(false)
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(root, "snapshots", slugify(strings.TrimSuffix(name, ".png"))+".png"), nil
+	return filepath.Join(sourceRoot(), snapshotsDirName, slugify(strings.TrimSuffix(name, ".png"))+".png"), nil
 }
 
 type fillRequest struct {
@@ -1086,13 +1084,17 @@ func look(cmd *cobra.Command, marks bool) error {
 }
 
 var shotCmd = &cobra.Command{
-	Use:         "shot [target] [--file --pad --clean]",
-	Short:       "A png screenshot: the whole page, or clipped to a target element when one is given",
+	Use:         "shot [target] [--file <path> | --store] [--pad --clean]",
+	Short:       "A png screenshot: the whole page, or clipped to a target element when one is given; it lands in the temp folder of the session and is gone when the session closes, --store keeps it in the store and --file writes it where named",
+	Example:     "  nimon shot\n  nimon shot --store --clean\n  nimon shot 'role=dialog' --file dialog.png",
 	Annotations: map[string]string{cli.AnnotationMCPImage: "path"},
 	GroupID:     groupBrowser,
 	Args:        cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		request := shotRequest{File: shotFile, Clean: shotClean, Pad: shotPad}
+		if shotStore && shotFile != "" {
+			return cli.Rejected("--file names where the png goes and --store keeps it in the store, pass one", "")
+		}
+		request := shotRequest{File: shotFile, Clean: shotClean, Pad: shotPad, Store: shotStore}
 		if len(args) == 1 {
 			request.Target = args[0]
 		}
@@ -1275,7 +1277,8 @@ func init() {
 	goCmd.Flags().BoolVar(&goForward, "forward", false, "go forward one entry in the tab's history")
 	goCmd.Flags().BoolVar(&goReload, "reload", false, "reload the page")
 	shotCmd.Flags().BoolVar(&shotClean, "clean", false, "hide the overlay in the screenshot")
-	shotCmd.Flags().StringVar(&shotFile, "file", "", "write the png to this path instead of <store>/<host>/shots")
+	shotCmd.Flags().StringVar(&shotFile, "file", "", "write the png to this path instead of the temp folder of the session")
+	shotCmd.Flags().BoolVar(&shotStore, "store", false, "keep the png: write it to <store>/<host>/shots in this working folder instead of the temp folder of the session")
 	shotCmd.Flags().IntVar(&shotPad, "pad", 0, "pixels of padding around the target element")
 	expectCmd.Flags().BoolVar(&expectNot, "not", false, "pass when the assertion does not hold")
 	expectCmd.Flags().BoolVar(&expectIgnoreCase, "ignore-case", false, "ignore case in the text a text, contain-text, value, attr, accessible-name, url or title assertion compares")
@@ -1298,7 +1301,7 @@ func init() {
 	testsRunCmd.Flags().IntVar(&runFlags.Workers, "workers", 0, "how many private contexts of the browser run tests at once, half the cpus by default")
 	testsRunCmd.Flags().IntVar(&runFlags.Retries, "retries", -1, "retry a failed test this many times, the file's retries by default, else 0")
 	testsRunCmd.Flags().StringSliceVar(&runFlags.Reporter, "reporter", []string{"list"}, "list prints the results, junit writes junit.xml and json results.json under --output")
-	testsRunCmd.Flags().StringVar(&runFlags.Output, "output", "", "where results and traces go, <store>/test-results by default")
+	testsRunCmd.Flags().StringVar(&runFlags.Output, "output", "", "where results, traces and videos go; by default a temp folder that the next run in this working folder writes over")
 	testsRunCmd.Flags().StringVar(&runFlags.Trace, "trace", traceFail, "on: a screenshot after every step; failure: one at the failing step; off: no trace")
 	testsRunCmd.Flags().BoolVar(&runFlags.Video, "video", false, "record each test to mp4 with the recorder")
 	testsRunCmd.Flags().BoolVar(&runFlags.Headed, "headed", false, "when no browser runs yet, launch it with a window instead of headless")

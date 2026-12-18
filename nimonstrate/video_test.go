@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nimling/nimbody/cli"
+	"github.com/nimling/nimbody/v2/cli"
 )
 
 func TestVideoEditCarriesItsFlagsAndIsAWriteTool(t *testing.T) {

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nimling/nimbody/cli"
+	"github.com/nimling/nimbody/v2/cli"
 )
 
 func TestOutputShapesAndPagesALocalList(t *testing.T) {
@@ -53,5 +53,75 @@ func TestToolsStatusAndInstall(t *testing.T) {
 	}
 	if code, _, errOut := runCLI(t, "tools", "install", "gh"); code != cli.ExitFailure || !strings.Contains(errOut, "https://brew.sh") {
 		t.Fatalf("a missing brew does not point at Homebrew: %d %s", code, errOut)
+	}
+}
+
+func serveEval(t *testing.T, result *any) {
+	t.Helper()
+
+	path, err := socketPath("e")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err := listenIPC(path, func(envelope Envelope) Reply {
+		if envelope.Command != "eval" {
+			return replyError(cli.Rejected("only eval is served", ""))
+		}
+		return replyValue(*result)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(server.close)
+}
+
+func TestEvalBound(t *testing.T) {
+	pinHome(t)
+	var served any = strings.Repeat("å", 28000)
+	serveEval(t, &served)
+
+	var clipped evalClipped
+	jsonCLI(t, &clipped, "eval", "document.body.innerText", "--session", "e")
+	if len([]rune(clipped.Result)) != 4000 || clipped.Dropped != 24000 || !strings.Contains(clipped.Hint, "24000 characters dropped; pass --full or evaluate a narrower expression") {
+		t.Fatalf("a 28000 character result is not clipped at 4000: %d kept, %d dropped, %q", len([]rune(clipped.Result)), clipped.Dropped, clipped.Hint)
+	}
+	var whole string
+	jsonCLI(t, &whole, "eval", "document.body.innerText", "--full", "--session", "e")
+	if len([]rune(whole)) != 28000 {
+		t.Fatalf("--full prints %d characters", len([]rune(whole)))
+	}
+	t.Setenv("NIMON_EVAL_MAX", "0")
+	jsonCLI(t, &whole, "eval", "document.body.innerText", "--session", "e")
+	if len([]rune(whole)) != 28000 {
+		t.Fatalf("NIMON_EVAL_MAX=0 prints %d characters", len([]rune(whole)))
+	}
+	t.Setenv("NIMON_EVAL_MAX", "many")
+	if code, _, errOut := runCLI(t, "eval", "1", "--session", "e"); code != cli.ExitRejected || !strings.Contains(errOut, "NIMON_EVAL_MAX is many") {
+		t.Fatalf("an unreadable NIMON_EVAL_MAX exited %d: %s", code, errOut)
+	}
+
+	rows := make([]map[string]int, 1200)
+	for index := range rows {
+		rows[index] = map[string]int{"row": index}
+	}
+	served = rows
+	t.Setenv("NIMON_EVAL_MAX", "4000")
+
+	clipped = evalClipped{}
+	jsonCLI(t, &clipped, "eval", "rows()", "--session", "e")
+	if len(clipped.Result) != 4000 || !strings.HasPrefix(clipped.Result, `[{"row":0},{"row":1},`) || clipped.Dropped == 0 {
+		t.Fatalf("a list over the bound is not clipped into one valid json object: %+v", clipped)
+	}
+	var listed []map[string]int
+	jsonCLI(t, &listed, "eval", "rows()", "--full", "--session", "e")
+	if len(listed) != 1200 {
+		t.Fatalf("--full prints %d rows", len(listed))
+	}
+
+	if kept, over := clipEval("short", 4000); over || kept.Result != "" {
+		t.Fatal("a result under the bound is clipped")
+	}
+	if _, over := clipEval(strings.Repeat("x", 9000), 0); over {
+		t.Fatal("a bound of 0 clips")
 	}
 }

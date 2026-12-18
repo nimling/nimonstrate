@@ -7,16 +7,18 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nimling/nimbody/cli"
+	"github.com/nimling/nimbody/v2/cli"
 	"github.com/spf13/pflag"
 )
 
 const (
 	projectDirName      = ".nimon"
+	storeDirName        = ".nimonstrate"
 	keyPrefix           = "NIMON_"
 	defaultProfile      = "default"
 	defaultViewport     = "1440x900"
 	defaultScale        = "2"
+	headlessScale       = "1"
 	defaultCursorSize   = "24"
 	defaultSpotlightDim = "0.6"
 	defaultZoomScale    = "1.8"
@@ -29,7 +31,7 @@ const (
 	outputJSON          = "json"
 )
 
-var settings = &cli.Settings{Name: "nimon", Prefix: keyPrefix, Keys: []cli.Setting{
+var settings = &cli.Settings{Name: "nimon", Prefix: keyPrefix, Output: output, Keys: []cli.Setting{
 	{Key: "session", Env: "NIMON_SESSION"},
 	{Key: "browser", Env: "NIMON_BROWSER"},
 	{Key: "profile", Env: "NIMON_PROFILE"},
@@ -57,6 +59,7 @@ var settings = &cli.Settings{Name: "nimon", Prefix: keyPrefix, Keys: []cli.Setti
 	{Key: "keys_position", Env: "NIMON_KEYS_POSITION"},
 	{Key: "pace", Env: "NIMON_PACE", Flag: "pace"},
 	{Key: "history_days", Env: "NIMON_HISTORY_DAYS"},
+	{Key: "eval_max", Env: "NIMON_EVAL_MAX"},
 	{Key: "typing_delay", Env: "NIMON_TYPING_DELAY"},
 	{Key: "settle", Env: "NIMON_SETTLE"},
 	{Key: "record_hold", Env: "NIMON_RECORD_HOLD"},
@@ -101,6 +104,8 @@ var defaults = map[string]string{
 	"NIMON_KEYS_POSITION":    "bottom",
 	"NIMON_PACE":             paceFast,
 	"NIMON_HISTORY_DAYS":     "30",
+	"NIMON_STORE":            storeDirName,
+	"NIMON_EVAL_MAX":         "4000",
 	"NIMON_TYPING_DELAY":     "40ms",
 	"NIMON_SETTLE":           "4s",
 	"NIMON_TIMEOUT":          defaultTimeout,
@@ -234,4 +239,22 @@ func settingDuration(key string, fallback time.Duration) time.Duration {
 		return fallback
 	}
 	return value
+}
+
+func sessionScale(given string, headless bool) (float64, bool, error) {
+	text, defaulted := given, false
+	if text == "" {
+		text = os.Getenv("NIMON_BROWSER_SCALE")
+	}
+	if text == "" {
+		text, defaulted = defaultScale, headless
+	}
+	if defaulted {
+		text = headlessScale
+	}
+	scale, err := strconv.ParseFloat(text, 64)
+	if err != nil || scale <= 0 {
+		return 0, false, cli.Rejected("NIMON_BROWSER_SCALE is "+text+", which is not a number above zero", "")
+	}
+	return scale, defaulted, nil
 }

@@ -22,7 +22,7 @@ import (
 
 	"github.com/chromedp/cdproto/input"
 	"github.com/chromedp/chromedp/kb"
-	"github.com/nimling/nimbody/cli"
+	"github.com/nimling/nimbody/v2/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -270,7 +270,7 @@ func desktopCapture(window desktopWindow, file string) error {
 }
 
 func desktopStore(app string, kind string) (string, error) {
-	return storePath(false, "desktop://"+slugify(app), kind)
+	return storePath("desktop://"+slugify(app), kind)
 }
 
 func (e desktopElement) name() string {

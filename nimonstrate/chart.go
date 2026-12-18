@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/nimling/nimbody/cli"
+	"github.com/nimling/nimbody/v2/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -242,11 +242,7 @@ func arrive(args []string) (func(), error) {
 	done := func() {}
 	var status statusReply
 	if err := call("status", nil, &status); err != nil {
-		open := []string{"open", "--owner", strconv.Itoa(os.Getpid())}
-		if _, set := os.LookupEnv("NIMON_BROWSER_SCALE"); !set && SettingBool("NIMON_HEADLESS") && !reviewGif {
-			open = append(open, "--scale", "1")
-		}
-		if _, err := runOwn(open...); err != nil {
+		if _, err := runOwn("open", "--owner", strconv.Itoa(os.Getpid())); err != nil {
 			return done, err
 		}
 		done = func() { _, _ = runOwn("close") }
@@ -261,7 +257,10 @@ func reopen(entry sessionEntry) error {
 	if entry.Attached || entry.Profile == "" {
 		return cli.Refused("the browser session "+entry.Session+" was lost and is not one nimon can relaunch; attach again", "")
 	}
-	args := []string{"open", "--session", entry.Session, "--profile", entry.Profile, "--viewport", strconv.Itoa(entry.Width) + "x" + strconv.Itoa(entry.Height), "--scale", strconv.FormatFloat(entry.Scale, 'f', -1, 64), "--headless=" + strconv.FormatBool(entry.Headless)}
+	args := []string{"open", "--session", entry.Session, "--profile", entry.Profile, "--viewport", strconv.Itoa(entry.Width) + "x" + strconv.Itoa(entry.Height), "--headless=" + strconv.FormatBool(entry.Headless)}
+	if !entry.ScaleDefault {
+		args = append(args, "--scale", strconv.FormatFloat(entry.Scale, 'f', -1, 64))
+	}
 	if entry.Idle != "" {
 		args = append(args, "--idle", entry.Idle)
 	}
@@ -370,7 +369,7 @@ var chartSiteCmd = &cobra.Command{
 			return err
 		}
 		charts := append([]chartOutput{first}, more...)
-		model, modelPath, err := loadSite(false, first.Chart.URL)
+		model, modelPath, err := loadSite(first.Chart.URL)
 		if err != nil {
 			return err
 		}
@@ -385,7 +384,7 @@ var chartSiteCmd = &cobra.Command{
 		}
 		dir := chartOut
 		if dir == "" {
-			store, err := currentStore(false, "chart")
+			store, err := currentStore("chart")
 			if err != nil {
 				return err
 			}

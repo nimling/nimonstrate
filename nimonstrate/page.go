@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nimling/nimbody/cli"
+	"github.com/nimling/nimbody/v2/cli"
 )
 
 type navigateRequest struct {
@@ -160,9 +160,17 @@ func (s *Session) wait(request waitRequest) (any, error) {
 	return nil, cli.Rejected("wait needs a target, --text, --url, --gone, --idle or --event", "")
 }
 
-func (s *Session) screenshot(file string, hideOverlay bool) (string, error) {
+func (s *Session) shotDir(stored bool) (string, error) {
+	if !stored {
+		return s.store(cacheShots)
+	}
+	pageURL, _ := s.pageInfo()
+	return storePath(pageURL, cacheShots)
+}
+
+func (s *Session) screenshot(file string, hideOverlay bool, stored bool) (string, error) {
 	if file == "" {
-		dir, err := s.store("shots")
+		dir, err := s.shotDir(stored)
 		if err != nil {
 			return "", err
 		}
@@ -219,7 +227,7 @@ func (s *Session) snapshot(request snapshotRequest) (snapshotReply, error) {
 	if request.A11y {
 		return reply, nil
 	}
-	path, err := s.screenshot("", request.Clean)
+	path, err := s.screenshot("", request.Clean, false)
 	if err != nil {
 		return snapshotReply{}, err
 	}

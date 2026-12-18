@@ -294,6 +294,7 @@ func browserFor(t *testing.T, binary string) {
 	if _, err := os.Stat("/Applications/Brave Browser.app"); err != nil {
 		t.Skip("Brave is not installed")
 	}
+	shortHome(t)
 	t.Cleanup(func() { stopBrowser(t) })
 }
 
@@ -471,6 +472,7 @@ func TestRunAttachesToARunningBrowserAndLeavesItAsItWas(t *testing.T) {
 		<-exited
 		quitBrowsers(t, profile)
 	})
+	shortHome(t)
 	port := 0
 	for deadline := time.Now().Add(30 * time.Second); port == 0 && time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
 		if server, found := bidiServerIn(profile); found {

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nimling/nimbody/cli"
+	"github.com/nimling/nimbody/v2/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -209,7 +209,7 @@ func writeFindings(dir string, c chart, findings []finding) ([]finding, error) {
 
 var rank = map[string]int{"high": 0, "medium": 1, "low": 2}
 
-func securityInto(cmd *cobra.Command, global bool, pages []chartOutput) (int, error) {
+func securityInto(cmd *cobra.Command, pages []chartOutput) (int, error) {
 	total := 0
 	for _, page := range pages {
 		if err := call("go", navigateRequest{Target: page.Chart.URL}, nil); err != nil {
@@ -218,7 +218,7 @@ func securityInto(cmd *cobra.Command, global bool, pages []chartOutput) (int, er
 		findings := auditViaCall(page.Chart)
 		dir := securityOut
 		if dir == "" {
-			stored, err := storePath(global, page.Chart.URL, "security")
+			stored, err := storePath(page.Chart.URL, "security")
 			if err != nil {
 				return total, err
 			}
@@ -241,10 +241,9 @@ func securityInto(cmd *cobra.Command, global bool, pages []chartOutput) (int, er
 }
 
 var (
-	securityGlobal bool
-	securityOut    string
-	securityDepth  int
-	securityMax    int
+	securityOut   string
+	securityDepth int
+	securityMax   int
 )
 
 var securityCmd = &cobra.Command{
@@ -273,13 +272,13 @@ func runSecurity(cmd *cobra.Command, args []string, site bool) error {
 		}
 		pages = append(pages, more...)
 	}
-	total, err := securityInto(cmd, securityGlobal, pages)
+	total, err := securityInto(cmd, pages)
 	if err != nil {
 		return err
 	}
 	dir := securityOut
 	if dir == "" {
-		stored, err := currentStore(securityGlobal, "security")
+		stored, err := currentStore("security")
 		if err != nil {
 			return err
 		}
@@ -423,7 +422,6 @@ func init() {
 	securitySiteCmd.Flags().IntVar(&securityDepth, "depth", 0, "how many links deep the walk goes, 0 is as far as it goes")
 	securitySiteCmd.Flags().IntVar(&securityMax, "max", 200, "the most pages the walk visits")
 	for _, sub := range []*cobra.Command{securityPageCmd, securitySiteCmd} {
-		sub.Flags().BoolVar(&securityGlobal, "global", false, "write under ~/"+projectDirName+"/<host> even inside a project")
 		sub.Flags().StringVar(&securityOut, "out", "", "the folder for the finding files, default <store>/<host>/security")
 	}
 	securityExportCmd.Flags().StringVar(&featuresOut, "out", "", "write the document here instead of stdout")

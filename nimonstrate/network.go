@@ -17,7 +17,7 @@ import (
 
 	"github.com/chromedp/cdproto/fetch"
 	"github.com/chromedp/cdproto/network"
-	"github.com/nimling/nimbody/cli"
+	"github.com/nimling/nimbody/v2/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -428,7 +428,6 @@ var (
 	networkSince   int
 	networkMatch   string
 	networkFull    bool
-	networkGlobal  bool
 	networkOut     string
 	networkPageOut string
 )
@@ -508,7 +507,7 @@ var networkPageCmd = &cobra.Command{
 		}
 		dir := networkPageOut
 		if dir == "" {
-			stored, err := storePath(networkGlobal, status.URL, "network")
+			stored, err := storePath(status.URL, "network")
 			if err != nil {
 				return err
 			}
@@ -645,7 +644,6 @@ func init() {
 	networkLogCmd.Flags().IntVar(&networkSince, "since", 0, "only the requests after this sequence number")
 	networkLogCmd.Flags().StringVar(&networkMatch, "match", "", "only the requests whose url contains this, or whose method is this")
 	networkLogCmd.Flags().BoolVar(&networkFull, "full", false, "every request as markdown: headers and bodies sent and received, credentials redacted")
-	networkPageCmd.Flags().BoolVar(&networkGlobal, "global", false, "write under ~/"+projectDirName+"/<host> even inside a project")
 	networkPageCmd.Flags().StringVar(&networkPageOut, "out", "", "the folder for the page traffic files, default <store>/<host>/network")
 	networkExportCmd.Flags().StringVar(&networkOut, "out", "", "write the document here instead of stdout")
 	networkCmd.AddCommand(networkLogCmd, networkClearCmd, networkPageCmd, networkListCmd, networkShowCmd, networkExportCmd, networkWaitCmd, networkRouteCmd, networkUnrouteCmd)

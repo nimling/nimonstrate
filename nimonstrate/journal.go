@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nimling/nimbody/cli"
+	"github.com/nimling/nimbody/v2/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -187,7 +187,7 @@ var storyStartCmd = &cobra.Command{
 
 var storyStopCmd = &cobra.Command{
 	Use:   "stop",
-	Short: "Write the journaled commands as a story under <store>/<host>/stories, one step per caption",
+	Short: "Write the journaled commands as a story under " + projectDirName + "/<host>/stories, one step per caption",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		path, err := journalPath()
@@ -240,8 +240,7 @@ var storyStopCmd = &cobra.Command{
 				stopArgs = append(stopArgs, "--gif")
 			}
 			if text, err := runOwn(stopArgs...); err == nil {
-				var result composeResult
-				if jsonInto(text, &result) == nil {
+				if result, err := keepComposed(text); err == nil {
 					sc.Video = orDefault(result.GIF, result.MP4)
 				}
 			}

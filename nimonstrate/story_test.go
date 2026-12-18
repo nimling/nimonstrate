@@ -1,8 +1,10 @@
 package nimonstrate
 
 import (
+	"encoding/json"
 	"image"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -190,5 +192,40 @@ func TestParseSpecCarriedLines(t *testing.T) {
 	again, err := parseStory(sc.Path)
 	if err != nil || len(again.Tests) != 1 || strings.Join(again.Tests[0].Steps[0].Commands, "\n") != strings.Join(commands, "\n") {
 		t.Fatalf("the lines do not read back: %v %+v", err, again.Tests)
+	}
+}
+
+func TestAStoryVideoOutlivesItsSession(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg is not installed")
+	}
+	built := buildCLI(t)
+	server := carriedServer(t)
+
+	built.ok(t, "open", server.URL+"/clean.html")
+	built.ok(t, "story", "start", "kept", "--video")
+	built.ok(t, "expect", "text=Static")
+	built.ok(t, "story", "stop")
+	stories, _ := filepath.Glob(filepath.Join(built.work, projectDirName, "*", "stories", "kept.md"))
+	if len(stories) != 1 {
+		t.Fatalf("story stop wrote %v", stories)
+	}
+	stopped, err := parseStory(stories[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var outcomes []storyOutcome
+	if err := json.Unmarshal([]byte(built.ok(t, "story", "run", "kept", "--mp4", "--json")), &outcomes); err != nil || len(outcomes) != 1 {
+		t.Fatalf("story run printed %+v: %v", outcomes, err)
+	}
+	built.ok(t, "close", "--browser")
+
+	for command, video := range map[string]string{"story stop": stopped.Video, "story run": outcomes[0].MP4} {
+		if !inside(filepath.Join(built.work, storeDirName), video) || !fileExists(video) {
+			t.Fatalf("the video of %s, %s, is not in the store once the session closed", command, video)
+		}
+	}
+	if left, _ := filepath.Glob(filepath.Join(built.home, "tmp", tempDirName, sessionsDirName, "*", "*", cacheRecordings, "*")); len(left) != 0 {
+		t.Fatalf("recordings stayed in the session temp folder: %v", left)
 	}
 }

@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/nimling/nimbody/cli"
+	"github.com/nimling/nimbody/v2/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -21,8 +21,7 @@ type downloadRecord struct {
 }
 
 func (s *Session) downloadDir() (string, error) {
-	page, _ := s.pageInfo()
-	return storePath(false, page, "downloads")
+	return s.store(cacheDownloads)
 }
 
 func (s *Session) armDownloads() {
@@ -96,7 +95,7 @@ type downloadRequest struct {
 
 var downloadCmd = &cobra.Command{
 	Use:     "download <target>",
-	Short:   "Click a target that triggers a file download and save the file under <store>/<host>/downloads, no native dialog",
+	Short:   "Click a target that triggers a file download and save the file in the temp folder of the session, gone when the session closes, no native dialog",
 	GroupID: groupBrowser,
 	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -107,7 +106,7 @@ var downloadCmd = &cobra.Command{
 var downloadsCmd = &cobra.Command{
 	Use:         "downloads",
 	Annotations: map[string]string{"mcp": "read"},
-	Short:       "The files the session has downloaded, saved under <store>/<host>/downloads",
+	Short:       "The files the session has downloaded, saved in its temp folder until it closes",
 	GroupID:     groupBrowser,
 	Args:        cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nimling/nimbody/cli"
+	"github.com/nimling/nimbody/v2/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -105,7 +105,7 @@ func writeCollections(dir string, page chart, collections []collection) ([]colle
 	return collections, nil
 }
 
-func collectInto(cmd *cobra.Command, global bool, pages []chartOutput) (int, error) {
+func collectInto(cmd *cobra.Command, pages []chartOutput) (int, error) {
 	total := 0
 	for _, page := range pages {
 		if err := call("go", navigateRequest{Target: page.Chart.URL}, nil); err != nil {
@@ -117,7 +117,7 @@ func collectInto(cmd *cobra.Command, global bool, pages []chartOutput) (int, err
 		}
 		dir := collectOut
 		if dir == "" {
-			stored, err := storePath(global, page.Chart.URL, "data")
+			stored, err := storePath(page.Chart.URL, "data")
 			if err != nil {
 				return total, err
 			}
@@ -138,10 +138,9 @@ func collectInto(cmd *cobra.Command, global bool, pages []chartOutput) (int, err
 }
 
 var (
-	collectGlobal bool
-	collectOut    string
-	collectDepth  int
-	collectMax    int
+	collectOut   string
+	collectDepth int
+	collectMax   int
 )
 
 var collectCmd = &cobra.Command{
@@ -170,7 +169,7 @@ func runCollect(cmd *cobra.Command, args []string, site bool) error {
 		}
 		pages = append(pages, more...)
 	}
-	total, err := collectInto(cmd, collectGlobal, pages)
+	total, err := collectInto(cmd, pages)
 	if err != nil {
 		return err
 	}
@@ -293,7 +292,6 @@ func init() {
 	collectSiteCmd.Flags().IntVar(&collectDepth, "depth", 0, "how many links deep the walk goes, 0 is as far as it goes")
 	collectSiteCmd.Flags().IntVar(&collectMax, "max", 200, "the most pages the walk visits")
 	for _, sub := range []*cobra.Command{collectPageCmd, collectSiteCmd} {
-		sub.Flags().BoolVar(&collectGlobal, "global", false, "write under ~/"+projectDirName+"/<host> even inside a project")
 		sub.Flags().StringVar(&collectOut, "out", "", "the folder for the collection files, default <store>/<host>/data")
 	}
 	dataExportCmd.Flags().StringVar(&featuresOut, "out", "", "write the document here instead of stdout")

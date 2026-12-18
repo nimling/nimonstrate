@@ -34,7 +34,7 @@ packages/
 ## Browser
 
 1. `NIMON_BROWSER`, default `Brave`: a browser name, one of those listed on the [front page](./index.md), found in `/Applications` or `~/Applications`, or on `PATH` on Linux, or a path to a `.app` or an executable; a `.app` resolves to `Contents/MacOS/<name>`. The binary is launched directly, never with `open -a`.
-2. Flags in a Chromium based browser: `--user-data-dir=~/.nimon/profiles/<NIMON_PROFILE>`, `--remote-debugging-port=0`, `--no-first-run`, `--no-default-browser-check`, `--disable-session-crashed-bubble`, `--hide-crash-restore-bubble`, `--disable-infobars`, `--disable-background-timer-throttling`, `--disable-renderer-backgrounding`, `--disable-backgrounding-occluded-windows`, `--window-size` of the viewport plus 88px of height, `--headless=new` when headless, then `NIMON_BROWSER_ARGS`, then `about:blank`.
+2. Flags in a Chromium based browser: `--user-data-dir=<tmp>/nimon/profiles/<NIMON_PROFILE>`, or `<store>/profiles/<NIMON_PROFILE>` for a stored profile, `--remote-debugging-port=0`, `--no-first-run`, `--no-default-browser-check`, `--disable-session-crashed-bubble`, `--hide-crash-restore-bubble`, `--disable-infobars`, `--disable-background-timer-throttling`, `--disable-renderer-backgrounding`, `--disable-backgrounding-occluded-windows`, `--window-size` of the viewport plus 88px of height, `--headless=new` when headless, then `NIMON_BROWSER_ARGS`, then `about:blank`.
 3. The ws url is read from `DevToolsActivePort` in the profile dir, or in its `User Data` folder where Dia keeps it.
 4. A non default profile dir avoids Chrome 136's block on remote debugging of the default profile, runs beside the user's own Brave, and keeps logins between runs.
 
@@ -76,11 +76,11 @@ Live in the overlay: an SVG mask with a rounded hole around the target, with pad
 ## Zoom, applied in post
 
 1. `zoom` writes a camera keyframe on the timeline: rect, scale, ease, duration. The page is never transformed, so layout, `position: fixed` and coordinates stay exact.
-2. Capture runs at deviceScaleFactor 2 (`NIMON_BROWSER_SCALE`) so up to 2x zoom stays sharp.
+2. Capture runs at deviceScaleFactor 2 (`NIMON_BROWSER_SCALE`) so up to 2x zoom stays sharp. A headless session opens at 1 when the scale is not set, and `record start` raises it to 2 until `record stop`.
 
 ## Recording pipeline
 
-1. `Page.startScreencast` sends JPEG frames with timestamps to `<store>/<host>/recordings/<YYYYMMDD-HHMMSS>-<slug>/frames/`, indexed in `frames.json` beside `timeline.json` with steps, captions, camera and redactions.
+1. `Page.startScreencast` sends JPEG frames with timestamps to `<tmp>/nimon/sessions/<session>/<host>/recordings/<YYYYMMDD-HHMMSS>-<slug>/frames/`, which `record export` moves to `<store>/<host>/recordings/`, indexed in `frames.json` beside `timeline.json` with steps, captions, camera and redactions.
 2. At `record stop` the Go compositor pads to constant fps by repeating the last frame (screencast only sends on change), applies the camera crop and scale with easing, and pixelates `[data-nim-redact]` and `NIMON_RECORD_REDACT` regions in 14px cells.
 3. Frames pipe into ffmpeg through image2pipe: mp4 as h264, yuv420p, `+faststart`; chapters from the captions; the gif from the composed mp4 in one filtergraph, split into palettegen and paletteuse, at `NIMON_GIF_FPS` and `NIMON_GIF_WIDTH`.
 4. `record export <id> --format gif --no-zoom` re-renders from the kept frames.

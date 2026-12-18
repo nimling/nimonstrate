@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nimling/nimbody/cli"
+	"github.com/nimling/nimbody/v2/cli"
 )
 
 func pinHome(t *testing.T) string {
@@ -20,6 +20,10 @@ func pinHome(t *testing.T) string {
 
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("TMPDIR", filepath.Join(home, "tmp"))
+	if err := os.MkdirAll(filepath.Join(home, "tmp"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	clearSettings(t)
 	t.Setenv("NIMON_NO_BANNER", "true")
 	t.Setenv("NIMON_NO_COLOR", "true")
@@ -29,6 +33,26 @@ func pinHome(t *testing.T) string {
 		t.Fatal(err)
 	}
 	t.Chdir(work)
+	return home
+}
+
+const mockKeychain = "--use-mock-keychain --password-store=basic"
+
+func shortHome(t *testing.T) string {
+	t.Helper()
+
+	home, err := os.MkdirTemp("/tmp", "nimon")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(home) })
+	t.Cleanup(func() { quitBrowsers(t, home) })
+	t.Setenv("HOME", home)
+	t.Setenv("TMPDIR", filepath.Join(home, "tmp"))
+	t.Setenv("NIMON_BROWSER_ARGS", mockKeychain)
+	if err := os.MkdirAll(filepath.Join(home, "tmp"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	return home
 }
 
@@ -109,4 +133,64 @@ func quitBrowsers(t *testing.T, root string) {
 		}
 	}
 	t.Errorf("a browser under %s still runs", root)
+}
+
+type builtCLI struct {
+	home   string
+	work   string
+	binary string
+}
+
+func buildCLI(t *testing.T) builtCLI {
+	t.Helper()
+
+	if testing.Short() {
+		t.Skip("a browser run is skipped with -short")
+	}
+	if _, err := browserExecutable(); err != nil {
+		t.Skip("no browser to run in: " + err.Error())
+	}
+	pkg, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	binary := filepath.Join(t.TempDir(), "nimon")
+	build := exec.Command("go", "build", "-o", binary, "github.com/nimling/nimonstrate")
+	build.Dir = pkg
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("the binary does not build: %v\n%s", err, out)
+	}
+	home := shortHome(t)
+	built := builtCLI{home: home, work: filepath.Join(home, "work"), binary: binary}
+	clearSettings(t)
+	t.Setenv("NIMON_NO_BANNER", "true")
+	t.Setenv("NIMON_NO_COLOR", "true")
+	t.Setenv("NIMON_BROWSER", "Brave")
+	t.Setenv("NIMON_HEADLESS", "true")
+	t.Setenv("NIMON_BROWSER_ARGS", mockKeychain)
+	if err := os.MkdirAll(filepath.Join(built.work, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = built.run(nil, "close", "--all") })
+	return built
+}
+
+func (b builtCLI) run(stdin []byte, args ...string) (string, error) {
+	run := exec.Command(b.binary, args...)
+	run.Dir = b.work
+	run.Stdin = bytes.NewReader(stdin)
+	var out bytes.Buffer
+	run.Stdout = &out
+	err := run.Run()
+	return out.String(), err
+}
+
+func (b builtCLI) ok(t *testing.T, args ...string) string {
+	t.Helper()
+
+	out, err := b.run(nil, args...)
+	if err != nil {
+		t.Fatalf("nimon %v: %v\n%s", args, err, out)
+	}
+	return out
 }

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nimling/nimbody/cli"
+	"github.com/nimling/nimbody/v2/cli"
 )
 
 func loadedValues(t *testing.T, args ...string) (cli.Loaded, map[string]cli.Source) {
@@ -175,5 +175,74 @@ func TestBrowserDefaultsToBrave(t *testing.T) {
 	okCLI(t, "config", "get")
 	if _, name, source := chosenBrowser(); name != "Chrome" || !strings.Contains(source, cli.LayerConfig) {
 		t.Fatalf("a configured browser name is not used: %s from %s", name, source)
+	}
+}
+
+func TestHeadlessSessionsDefaultToScaleOne(t *testing.T) {
+	pinHome(t)
+
+	cases := []struct {
+		given     string
+		set       string
+		headless  bool
+		scale     float64
+		defaulted bool
+	}{
+		{"", "", true, 1, true},
+		{"", "", false, 2, false},
+		{"3", "", true, 3, false},
+		{"1", "2", true, 1, false},
+		{"", "2", true, 2, false},
+		{"", "1.5", false, 1.5, false},
+	}
+	for _, c := range cases {
+		t.Setenv("NIMON_BROWSER_SCALE", c.set)
+		scale, defaulted, err := sessionScale(c.given, c.headless)
+		if err != nil || scale != c.scale || defaulted != c.defaulted {
+			t.Fatalf("--scale %q with NIMON_BROWSER_SCALE %q, headless %v: scale %v, defaulted %v, %v", c.given, c.set, c.headless, scale, defaulted, err)
+		}
+	}
+	if _, _, err := sessionScale("0", true); cli.ExitCode(err) != cli.ExitRejected {
+		t.Fatalf("a scale of 0 is %v", err)
+	}
+
+	os.Unsetenv("NIMON_BROWSER_SCALE")
+	okCLI(t, "config", "set", "browser_scale=2")
+	okCLI(t, "config", "get")
+	if scale, defaulted, err := sessionScale("", true); err != nil || scale != 2 || defaulted {
+		t.Fatalf("a scale set in the config is not kept for a headless session: %v, %v, %v", scale, defaulted, err)
+	}
+}
+
+type scaleDriver struct {
+	driver
+	scales []float64
+}
+
+func (d *scaleDriver) metrics(width int, height int, scale float64) error {
+	d.scales = append(d.scales, scale)
+	return nil
+}
+
+func TestARecordingRaisesTheDefaultedScale(t *testing.T) {
+	driven := &scaleDriver{}
+	s := &Session{driver: driven, width: 1440, height: 900, scale: 1, scaleDefault: true}
+	if err := s.raiseScale(); err != nil || s.scale != 2 || len(driven.scales) != 1 || driven.scales[0] != 2 {
+		t.Fatalf("a recording on a defaulted headless session is at scale %v after %v: %v", s.scale, driven.scales, err)
+	}
+	s.restoreScale()
+	if s.scale != 1 || len(driven.scales) != 2 || driven.scales[1] != 1 || s.recordScale != 0 {
+		t.Fatalf("the scale is %v after the recording, set through %v", s.scale, driven.scales)
+	}
+
+	chosen := &Session{driver: driven, width: 1440, height: 900, scale: 1}
+	if err := chosen.raiseScale(); err != nil || chosen.scale != 1 || len(driven.scales) != 2 {
+		t.Fatalf("a scale the caller chose is raised to %v", chosen.scale)
+	}
+	chosen.restoreScale()
+	emulated := &Session{driver: driven, width: 390, height: 844, scale: 3, scaleDefault: true}
+	emulated.emulated.DeviceScaleFactor = 3
+	if err := emulated.raiseScale(); err != nil || emulated.scale != 3 || len(driven.scales) != 2 {
+		t.Fatalf("an emulated device scale is raised to %v", emulated.scale)
 	}
 }

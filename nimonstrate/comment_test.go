@@ -142,7 +142,7 @@ func TestACommentOnAPictureIsStoredPostedListedAndDeleted(t *testing.T) {
 	pinHome(t)
 	root := workDir()
 	writeSource(t, root, map[string]string{"src/Editor.vue": "<template>\n  <button id=\"save\" aria-label=\"Save draft\">Save</button>\n</template>\n"})
-	picture := filepath.Join(root, ".nimon", "localhost-5173", "shots", "20261216-101500.000.png")
+	picture := filepath.Join(root, storeDirName, "localhost-5173", "shots", "20261216-101500.000.png")
 	writePicture(t, picture, []noteTarget{
 		{Selector: "body", Label: "body", Rect: box{X: 0, Y: 0, W: 200, H: 100}},
 		{Selector: "#save", Label: "button#save", Text: "Save", Rect: box{X: 10, Y: 10, W: 40, H: 20}, Attrs: map[string]string{"id": "save", "aria-label": "Save draft"}},
@@ -185,7 +185,7 @@ func TestACommentOnAPictureIsStoredPostedListedAndDeleted(t *testing.T) {
 		t.Fatalf("the runner got %v", posted)
 	}
 
-	stored := filepath.Join(root, ".nimon", "localhost-5173", "comments", "home", made.ID+".md")
+	stored := filepath.Join(root, storeDirName, "localhost-5173", "comments", "home", made.ID+".md")
 	head := frontmatter(stored)
 	if head["comment"] != "the label should say Publish" || head["kind"] != "element" || head["target"] != "#save" || head["source"] != "src/Editor.vue:2" || head["posted"] != "n1" {
 		t.Fatalf("the stored frontmatter is %v", head)
@@ -227,7 +227,7 @@ func TestACommentIsStoredWhenTheRunnerRefuses(t *testing.T) {
 	if made.Posted != "" || !strings.Contains(made.Unposted, "signed out") {
 		t.Fatalf("posted %q, unposted %q", made.Posted, made.Unposted)
 	}
-	if !fileExists(filepath.Join(workDir(), ".nimon", "local", "comments", "home", made.ID+".md")) {
+	if !fileExists(filepath.Join(workDir(), storeDirName, "local", "comments", "home", made.ID+".md")) {
 		t.Fatal("the comment was not stored")
 	}
 	if code, _, _ := runCLI(t, "comment", "create", "@1,1", "x", "--image", picture, "--type", "later"); code == 0 {

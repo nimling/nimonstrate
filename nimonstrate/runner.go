@@ -20,9 +20,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nimling/nimbody/cli"
-	"github.com/nimling/nimbody/respond"
-	"github.com/nimling/nimbody/stream"
+	"github.com/nimling/nimbody/v2/cli"
+	"github.com/nimling/nimbody/v2/respond"
+	"github.com/nimling/nimbody/v2/stream"
 	"github.com/spf13/cobra"
 )
 
@@ -38,7 +38,7 @@ const (
 	statusSkip   = "skipped"
 )
 
-var skippedDirs = map[string]bool{"node_modules": true, ".git": true, "dist": true, "build": true, "vendor": true, "recordings": true, "shots": true, "run": true, "test-results": true}
+var skippedDirs = map[string]bool{storeDirName: true, "node_modules": true, ".git": true, "dist": true, "build": true, "vendor": true, "recordings": true, "shots": true, "run": true, "test-results": true}
 
 type specCase struct {
 	ID       string
@@ -374,6 +374,9 @@ func (w *worker) line(command string, sc *story) ([]string, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
+	if name != "" && len(args) > 0 && args[0] == "eval" {
+		args = append(args, "--full")
+	}
 	args = append(args, "--session", w.session)
 	if base := orDefault(sc.BaseURL, Setting("NIMON_BASE_URL")); base != "" {
 		args = append(args, "--base-url", base)
@@ -478,6 +481,13 @@ func (w *worker) attempt(test specCase, attempt int, dir string, trace *[]traceS
 		var composed composeResult
 		if err == nil && jsonInto(text, &composed) == nil {
 			video = composed.MP4
+		}
+		into := dir
+		if into == "" {
+			into = w.options.Output
+		}
+		if kept := filepath.Join(into, filepath.Base(video)); video != "" && moveTree(video, kept) == nil {
+			video = kept
 		}
 	}
 	return video, failure
@@ -710,7 +720,7 @@ func (w *worker) finish() {
 
 func (w *worker) open(headed bool) error {
 	if w.options.Port != 0 {
-		if err := w.attach(); err != nil {
+		if err := w.attach(headed); err != nil {
 			return &cli.Error{Code: cli.ExitFailure, Message: "worker " + strconv.Itoa(w.index) + " did not attach: " + err.Error()}
 		}
 	} else {
@@ -1037,15 +1047,7 @@ func resultsDir(output string) (string, error) {
 		}
 		return output, os.MkdirAll(output, 0o755)
 	}
-	root, err := storeRoot(false)
-	if err != nil {
-		return "", err
-	}
-	dir := filepath.Join(root, "test-results")
-	if project := ProjectRoot(); project != "" && strings.HasPrefix(root, project) {
-		rel, _ := filepath.Rel(project, root)
-		ensureIgnored(project, rel+"/test-results/")
-	}
+	dir := filepath.Join(tempRoot(), resultsDirName, filepath.Base(workDir())+"-"+shortHash(workDir()))
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
@@ -1126,7 +1128,7 @@ func runTests(cmd *cobra.Command, files []string, options runOptions) error {
 	return nil
 }
 
-func (w *worker) attach() error {
+func (w *worker) attach(headed bool) error {
 	process, err := directProcess(w.options.Port, 0)
 	if err != nil {
 		return err
@@ -1141,10 +1143,10 @@ func (w *worker) attach() error {
 	if err != nil {
 		return err
 	}
-	scale, err := strconv.ParseFloat(Setting("NIMON_BROWSER_SCALE"), 64)
-	if err != nil || scale <= 0 {
-		return cli.Rejected("NIMON_BROWSER_SCALE is "+Setting("NIMON_BROWSER_SCALE")+", which is not a number above zero", "")
+	scale, scaleDefault, err := sessionScale("", !headed)
+	if err != nil {
+		return err
 	}
-	options := serveOptions{Session: w.session, Attach: ws, Browser: process.Name, Width: width, Height: height, Scale: scale, Owner: os.Getpid(), Idle: "10m", Isolated: true, Pace: paceFast}
+	options := serveOptions{Session: w.session, Attach: ws, Browser: process.Name, Width: width, Height: height, Scale: scale, ScaleDefault: scaleDefault, Owner: os.Getpid(), Idle: "10m", Isolated: true, Pace: paceFast}
 	return spawnDaemon(context.Background(), options)
 }

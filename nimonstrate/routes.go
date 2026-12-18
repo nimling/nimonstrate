@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nimling/nimbody/cli"
+	"github.com/nimling/nimbody/v2/cli"
 
 	"github.com/spf13/cobra"
 
@@ -325,17 +325,17 @@ func unionRoutes(site []string, repo []repoRoute) []routeEntry {
 	return out
 }
 
-func routesPath(global bool, pageURL string) (string, error) {
-	path, err := sitePathFor(global, pageURL)
+func routesPath(pageURL string) (string, error) {
+	path, err := sitePathFor(pageURL)
 	if err != nil {
 		return "", err
 	}
 	return filepath.Join(filepath.Dir(path), routesFileName), nil
 }
 
-func readRoutes(global bool, pageURL string) (routeList, error) {
+func readRoutes(pageURL string) (routeList, error) {
 	var list routeList
-	path, err := routesPath(global, pageURL)
+	path, err := routesPath(pageURL)
 	if err != nil {
 		return list, err
 	}
@@ -349,8 +349,8 @@ func readRoutes(global bool, pageURL string) (routeList, error) {
 	return list, nil
 }
 
-func (l routeList) write(global bool, pageURL string) (string, error) {
-	path, err := routesPath(global, pageURL)
+func (l routeList) write(pageURL string) (string, error) {
+	path, err := routesPath(pageURL)
 	if err != nil {
 		return "", err
 	}
@@ -371,7 +371,7 @@ func (l routeList) change(route string) pageChange {
 	return pageChange{Route: route, State: "new"}
 }
 
-func discover(cmd *cobra.Command, first chartOutput, global bool, stored bool, repo string) ([]chartOutput, []routeEntry, error) {
+func discover(cmd *cobra.Command, first chartOutput, stored bool, repo string) ([]chartOutput, []routeEntry, error) {
 	origin := ""
 	if parsed, err := url.Parse(first.Chart.URL); err == nil {
 		origin = parsed.Scheme + "://" + parsed.Host
@@ -380,7 +380,7 @@ func discover(cmd *cobra.Command, first chartOutput, global bool, stored bool, r
 	pages := []chartOutput{first}
 	var routes []routeEntry
 	if stored {
-		list, err := readRoutes(global, first.Chart.URL)
+		list, err := readRoutes(first.Chart.URL)
 		if err != nil {
 			return nil, nil, err
 		}

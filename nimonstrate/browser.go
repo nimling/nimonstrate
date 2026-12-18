@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nimling/nimbody/cli"
+	"github.com/nimling/nimbody/v2/cli"
 )
 
 func browserExecutable() (string, error) {
@@ -47,11 +47,7 @@ func resolveExecutable(path string) (string, error) {
 }
 
 func profileDir(profile string) (string, error) {
-	dir, err := settings.Home()
-	if err != nil {
-		return "", err
-	}
-	path := filepath.Join(dir, "profiles", profile)
+	path := profilePath(profile)
 	if err := os.MkdirAll(path, 0o700); err != nil {
 		return "", err
 	}

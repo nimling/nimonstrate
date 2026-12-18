@@ -8,16 +8,18 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
-	"github.com/nimling/nimbody/cli"
+	"github.com/nimling/nimbody/v2/cli"
 	"github.com/spf13/cobra"
 )
 
 var (
 	openProfile  string
 	openHeadless bool
+	openStore    bool
 	openViewport string
 	openScale    string
 	openOwner    int
@@ -30,29 +32,30 @@ var (
 )
 
 type serveOptions struct {
-	Session    string   `json:"session"`
-	Profile    string   `json:"profile"`
-	Headless   bool     `json:"headless"`
-	Width      int      `json:"width"`
-	Height     int      `json:"height"`
-	Scale      float64  `json:"scale"`
-	Attach     string   `json:"attach,omitempty"`
-	Target     string   `json:"target,omitempty"`
-	Wanted     string   `json:"wanted,omitempty"`
-	Title      string   `json:"title,omitempty"`
-	Index      int      `json:"index,omitempty"`
-	Browser    string   `json:"browser,omitempty"`
-	BrowserPID int      `json:"browser_pid,omitempty"`
-	Shared     string   `json:"shared,omitempty"`
-	Owner      int      `json:"owner,omitempty"`
-	Idle       string   `json:"idle,omitempty"`
-	Isolated   bool     `json:"isolated,omitempty"`
-	Focus      bool     `json:"focus,omitempty"`
-	NewTab     bool     `json:"new_tab,omitempty"`
-	Pace       string   `json:"pace,omitempty"`
-	Resume     string   `json:"resume,omitempty"`
-	Taken      []string `json:"taken,omitempty"`
-	TakenURLs  []string `json:"taken_urls,omitempty"`
+	Session      string   `json:"session"`
+	Profile      string   `json:"profile"`
+	Headless     bool     `json:"headless"`
+	Width        int      `json:"width"`
+	Height       int      `json:"height"`
+	Scale        float64  `json:"scale"`
+	ScaleDefault bool     `json:"scale_default,omitempty"`
+	Attach       string   `json:"attach,omitempty"`
+	Target       string   `json:"target,omitempty"`
+	Wanted       string   `json:"wanted,omitempty"`
+	Title        string   `json:"title,omitempty"`
+	Index        int      `json:"index,omitempty"`
+	Browser      string   `json:"browser,omitempty"`
+	BrowserPID   int      `json:"browser_pid,omitempty"`
+	Shared       string   `json:"shared,omitempty"`
+	Owner        int      `json:"owner,omitempty"`
+	Idle         string   `json:"idle,omitempty"`
+	Isolated     bool     `json:"isolated,omitempty"`
+	Focus        bool     `json:"focus,omitempty"`
+	NewTab       bool     `json:"new_tab,omitempty"`
+	Pace         string   `json:"pace,omitempty"`
+	Resume       string   `json:"resume,omitempty"`
+	Taken        []string `json:"taken,omitempty"`
+	TakenURLs    []string `json:"taken_urls,omitempty"`
 }
 
 var serveCmd = &cobra.Command{
@@ -97,7 +100,12 @@ func serveSession(ctx context.Context, options serveOptions) error {
 		return err
 	}
 	var closeBrowser atomic.Bool
-	defer func() { session.close(closeBrowser.Load()) }()
+	var sweeping sync.WaitGroup
+	defer func() {
+		session.close(closeBrowser.Load())
+		sweeping.Wait()
+		sweepFiles()
+	}()
 
 	closing := make(chan struct{}, 1)
 	server, err := listenIPC(path, func(envelope Envelope) Reply {
@@ -131,23 +139,24 @@ func serveSession(ctx context.Context, options serveOptions) error {
 		return err
 	}
 	entry := sessionEntry{
-		Session:    options.Session,
-		PID:        os.Getpid(),
-		Owner:      options.Owner,
-		Profile:    options.Profile,
-		Browser:    session.browser,
-		BrowserPID: session.browserPID,
-		WS:         options.Attach,
-		Shared:     options.Shared,
-		Attached:   options.Attach != "" && options.Shared == "",
-		Headless:   options.Headless,
-		Tab:        session.driver.tab(),
-		Width:      options.Width,
-		Height:     options.Height,
-		Scale:      options.Scale,
-		Idle:       idle.String(),
-		Started:    time.Now(),
-		LastUse:    time.Now(),
+		Session:      options.Session,
+		PID:          os.Getpid(),
+		Owner:        options.Owner,
+		Profile:      options.Profile,
+		Browser:      session.browser,
+		BrowserPID:   session.browserPID,
+		WS:           options.Attach,
+		Shared:       options.Shared,
+		Attached:     options.Attach != "" && options.Shared == "",
+		Headless:     options.Headless,
+		Tab:          session.driver.tab(),
+		Width:        options.Width,
+		Height:       options.Height,
+		Scale:        options.Scale,
+		ScaleDefault: options.ScaleDefault,
+		Idle:         idle.String(),
+		Started:      time.Now(),
+		LastUse:      time.Now(),
 	}
 	if session.launch != nil {
 		entry.WS = session.launch.wsURL
@@ -156,6 +165,11 @@ func serveSession(ctx context.Context, options serveOptions) error {
 		return err
 	}
 	defer removeEntry(options.Session)
+	sweeping.Add(1)
+	go func() {
+		defer sweeping.Done()
+		sweepFiles()
+	}()
 
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
@@ -199,6 +213,10 @@ func spawnDaemon(ctx context.Context, options serveOptions) error {
 	}
 	markCache(dir)
 	pruneRunLogs(dir)
+	unlock := lockRun()
+	_ = openClaim{Session: options.Session, Profile: options.Profile, BrowserPID: options.BrowserPID}.write()
+	unlock()
+	defer dropClaim(options.Session)
 	logFile, err := os.OpenFile(filepath.Join(dir, options.Session+".log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return err
@@ -227,7 +245,9 @@ func spawnDaemon(ctx context.Context, options serveOptions) error {
 		if _, statErr := os.Stat(path); statErr == nil {
 			var status statusReply
 			if err := callOn(options.Session, "status", nil, &status); err == nil {
-				return nil
+				if _, listed := registered(options.Session); listed {
+					return nil
+				}
 			}
 		}
 		if cmd.ProcessState != nil {
@@ -286,9 +306,9 @@ func opStatus(s *Session, payload json.RawMessage) (any, error) {
 }
 
 var openCmd = &cobra.Command{
-	Use:     "open [route|url]",
-	Short:   "Open a session as a tab in the one browser running on the profile, launching it only when none runs, and go to a route; --new-browser launches another",
-	Example: "  nimon open /checkout --headless --owner $$ --idle 10m",
+	Use:     "open [route|url] [--profile <name>] [--store]",
+	Short:   "Open a session as a tab in the one browser running on the profile, launching it only when none runs, and go to a route; the profile is a temp one, removed when its sessions are closed and no browser runs on it, unless it is stored: --store keeps it in the store of this working folder and a stored profile opens by name from any directory; --new-browser launches another",
+	Example: "  nimon open /checkout --headless --owner $$ --idle 10m\n  nimon open --profile signed-in --store",
 	Args:    cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		session := sessionName()
@@ -298,17 +318,29 @@ var openCmd = &cobra.Command{
 			if err != nil {
 				return err
 			}
-			scale, err := strconv.ParseFloat(openScale, 64)
-			if err != nil || scale <= 0 {
-				return cli.Rejected("NIMON_BROWSER_SCALE is "+openScale+", which is not a number above zero", "")
+			scale, scaleDefault, err := sessionScale(openScale, openHeadless)
+			if err != nil {
+				return err
 			}
 			if _, err := parseDuration(openIdle, 0); err != nil {
 				return err
 			}
-			options := serveOptions{Session: session, Profile: openProfile, Headless: openHeadless, Width: width, Height: height, Scale: scale, Owner: openOwner, Idle: openIdle, Isolated: openIsolated, Focus: openFocus, NewTab: openNewTab, Pace: Setting("NIMON_PACE")}
+			options := serveOptions{Session: session, Profile: openProfile, Headless: openHeadless, Width: width, Height: height, Scale: scale, ScaleDefault: scaleDefault, Owner: openOwner, Idle: openIdle, Isolated: openIsolated, Focus: openFocus, NewTab: openNewTab, Pace: Setting("NIMON_PACE")}
 			if previous, found := registered(session); found && previous.State == stateDead {
 				options.Resume = previous.Tab
 			}
+			if openStore && openTabOf != "" {
+				return cli.Rejected("--store keeps the profile a browser is launched on, and --tab-of opens a tab in a browser that already runs", "")
+			}
+			if openStore {
+				if err := storeProfile(openProfile); err != nil {
+					return err
+				}
+			}
+			if openTabOf == "" && legacyOnly(openProfile) {
+				return cli.Refused("the profile "+openProfile+" exists only as legacy data of an older build, which a session never opens", "nimon cache get shows it under legacy; nimon open --profile "+openProfile+" --store moves it into the store of this working folder with its sign ins and opens it, and nimon cache delete --legacy removes it instead.")
+			}
+			sweepStrays()
 			entries := readRegistry()
 			for _, entry := range entries {
 				if entry.State == stateDead && entry.Profile == openProfile && openTabOf == "" {
@@ -337,7 +369,7 @@ var openCmd = &cobra.Command{
 				if host.Shared != "" {
 					options.Shared = host.Shared
 				}
-			} else if running, ws, found := profileBrowser(openProfile); found {
+			} else if running, ws, found := claimBrowser(session, openProfile); found {
 				options.Attach, options.Browser, options.BrowserPID, options.Shared = ws, running.Name, running.PID, "browser"
 			} else if _, err := browserExecutable(); err != nil {
 				return err
@@ -376,22 +408,30 @@ var (
 
 var closeCmd = &cobra.Command{
 	Use:     "close",
-	Short:   "Stop the recording if one runs and close the session and its tab, leaving the browser running; --browser quits the browser, --all closes every session and browser, --stale the dead, orphaned and idle sessions",
+	Short:   "Stop the recording if one runs and close the session and its tab, leaving the browser running; the temp data of the session is removed, its shots, recordings and downloads, and its temp profile once no browser runs on it; --browser quits the browser, --all closes every session and browser, --stale the dead, orphaned and idle sessions",
 	Example: "  nimon close\n  nimon close --stale\n  nimon close --browser",
 	Args:    cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if closeEvery || closeStale {
-			return closeAll(cmd, closeStale && !closeEvery)
+			err := closeAll(cmd, closeStale && !closeEvery)
+			sweepFiles()
+			return err
 		}
+		daemon, listed := registered(sessionName())
 		var result map[string]string
 		if err := call("close", closeRequest{Browser: closeBrowser}, &result); err != nil {
 			if entry, found := registered(sessionName()); found {
 				reap(entry, closeBrowser)
+				sweepFiles()
 				cmd.Println("closed " + sessionName())
 				return nil
 			}
 			return err
 		}
+		for deadline := time.Now().Add(10 * time.Second); listed && alive(daemon.PID) && time.Now().Before(deadline); {
+			time.Sleep(50 * time.Millisecond)
+		}
+		sweepFiles()
 		cmd.Println("closed " + result["closed"])
 		return nil
 	},
@@ -414,8 +454,9 @@ func init() {
 	ops["status"] = opStatus
 	openCmd.Flags().StringVar(&openProfile, "profile", "", "the browser profile, NIMON_PROFILE")
 	openCmd.Flags().BoolVar(&openHeadless, "headless", false, "run without a window, NIMON_HEADLESS")
+	openCmd.Flags().BoolVar(&openStore, "store", false, "keep the profile: it lives under <store>/profiles/<name> in this working folder and opens by name from any directory, and a legacy profile of that name is moved there with its sign ins; without it a profile that is not stored is a temp one, removed when its sessions are closed and no browser runs on it")
 	openCmd.Flags().StringVar(&openViewport, "viewport", "", "the viewport as WxH, NIMON_VIEWPORT")
-	openCmd.Flags().StringVar(&openScale, "scale", "", "the device scale factor, NIMON_BROWSER_SCALE")
+	openCmd.Flags().StringVar(&openScale, "scale", "", "the device scale factor, NIMON_BROWSER_SCALE, 2 by default and 1 when headless")
 	openCmd.Flags().IntVar(&openOwner, "owner", 0, "close the session when the process with this pid exits")
 	emulateFlags.bind(openCmd)
 	openCmd.Flags().StringVar(&emulateFlags.request.ColorScheme, "color-scheme", "", "prefers-color-scheme: light or dark")
@@ -431,7 +472,7 @@ func init() {
 	openCmd.Flags().BoolVar(&openIsolated, "isolated", false, "open the tab in a private context of the browser: its own cookies and storage, gone when the session closes")
 	closeCmd.Flags().BoolVar(&closeBrowser, "browser", false, "also quit the browser, closing every session that has a tab in it")
 	closeCmd.Flags().BoolVar(&closeEvery, "all", false, "close every session on this machine and every browser nimon launched that no session holds")
-	closeCmd.Flags().BoolVar(&closeStale, "stale", false, "close the sessions whose daemon, owner or browser is gone or that sat idle past their timeout, and stray browsers")
+	closeCmd.Flags().BoolVar(&closeStale, "stale", false, "close the sessions whose daemon, owner or browser is gone or that sat idle past their timeout, and the stray browsers that ran longer than NIMON_IDLE")
 	openCmd.PreRun = func(cmd *cobra.Command, args []string) {
 		if !cmd.Flags().Changed("profile") {
 			openProfile = Setting("NIMON_PROFILE")
@@ -441,9 +482,6 @@ func init() {
 		}
 		if !cmd.Flags().Changed("viewport") {
 			openViewport = Setting("NIMON_VIEWPORT")
-		}
-		if !cmd.Flags().Changed("scale") {
-			openScale = Setting("NIMON_BROWSER_SCALE")
 		}
 		if !cmd.Flags().Changed("idle") {
 			openIdle = Setting("NIMON_IDLE")

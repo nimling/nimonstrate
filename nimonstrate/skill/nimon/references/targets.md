@@ -1,0 +1,9 @@
+# Targets
+
+How a target is chained, filtered and waited for. The kinds of target are the table in `SKILL.md`.
+
+Chain with `>>`, each part searching inside the one before, through open shadow roots: `css=nav >> role=link[name="Pages"]`. Filter with a part `nth=1`, `first`, `last`, `visible`, `has-text=Alerts`, `has-not-text=`, `has=<target>`: `css=li.row >> has-text=Alerts >> role=button`; `has-text` reads like `text`, `has-text="Alerts"` exact and `has-text=/^Al/` a regex. `role=heading[level=2]` picks a level, `[exact]` an exact name, and `[checked]`, `[checked=false]`, `[checked=mixed]`, `[pressed]`, `[expanded=false]`, `[selected]`, `[disabled]` the state, with a bare option meaning true: `role=checkbox[name="Terms"][checked=true]`. An element hidden from the accessibility tree, by aria-hidden, display none or visibility hidden, is left out of a role search unless `[include-hidden]` is given; an option the role does not take is an error that names the roles that do. A part `enter-frame` steps into the iframe the part before it matched, as Playwright's frame locators do: `css=iframe#pay >> enter-frame >> role=button[name="Pay"]`; a same origin frame is searched by the overlay, a cross origin one by the browser's own frame context, and either way the boxes are where the frame sits on the page.
+
+Every action waits up to `--timeout` (`NIMON_TIMEOUT`, 5s) for its target to be attached, visible, still, enabled and the element a click would hit, and says which of those failed. Still means the same box over two animation frames. A click checks again at the mouse event that the target receives it, and when another element would, nothing reaches the page and the click is tried again until the timeout.
+
+When nothing matches, the error of every action, `shot`, `expect` and `eval --on` lists after its first line the closest controls on the page by role and name, up to five, each a target to use as written.

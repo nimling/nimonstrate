@@ -1,0 +1,8 @@
+# Comments
+
+```
+comment create [@x,y|x,y,w,h|target] <text> [--image <file> | --app <app> --window <title>] [--type fix|task --runner <url>]
+comment get <id> | list [route|url] | delete <id>
+```
+
+`comment create` writes a note in the lcp-inspect shape that leads back to the code: on the open page, on a native window with `--app`, or on a stored picture with `--image`, at a point `@x,y`, a region `x,y,w,h`, a target, or the whole page when none is given. The element comes with `source` `{file, line, column}`, read from `data-nim-src`, which the Vite plugin puts on every element in dev, then from Svelte and Vue runtime fields; without one, `matches` lists the `file:line` whose `id`, `data-nim-name`, aria names, role and text agree, or for a native window whose Swift accessibility identifier or label, Kotlin `contentDescription` or `testTag`, Flutter `Key`, Qt `objectName` or GTK name agree, most agreeing first. `shot`, `look marks`, every recording frame and `desktop shot` keep a json map beside the image, so a point on an old picture resolves with `--image`; points are css pixels of the page, or points of the window. The note is stored as `<store>/<host>/comments/<route>/<id>.md` with a clipped shot beside it and posted to the lcp runner (`--runner`, `http://localhost:4600`) when it answers; `posted` holds the runner's id and `unposted` why it was not posted. `get` and `list` print the notes as json, so read them back with `comment list` before acting on feedback. In a test, `comment create` is a `.nimon.md` line, and `page.comment(target, text)` and `desktop.window(app).comment(target, text)` in a `.spec.ts` send the same op.

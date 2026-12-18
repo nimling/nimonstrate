@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/chromedp/cdproto/runtime"
-	"github.com/nimling/nimbody/cli"
+	"github.com/nimling/nimbody/v2/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -96,15 +96,45 @@ func (s *Session) evaluate(request evalRequest) (json.RawMessage, error) {
 	return result, nil
 }
 
-var evalOn string
+var (
+	evalOn   string
+	evalFull bool
+)
+
+type evalClipped struct {
+	Result  string `json:"result"`
+	Dropped int    `json:"dropped"`
+	Hint    string `json:"hint"`
+}
+
+func evalMax() (int, error) {
+	limit, err := strconv.Atoi(Setting("NIMON_EVAL_MAX"))
+	if err != nil || limit < 0 {
+		return 0, cli.Rejected("NIMON_EVAL_MAX is "+Setting("NIMON_EVAL_MAX")+", which is not a number of characters, 0 for no bound", "")
+	}
+	return limit, nil
+}
+
+func clipEval(text string, limit int) (evalClipped, bool) {
+	runes := []rune(text)
+	if limit <= 0 || len(runes) <= limit {
+		return evalClipped{}, false
+	}
+	dropped := len(runes) - limit
+	return evalClipped{Result: string(runes[:limit]), Dropped: dropped, Hint: strconv.Itoa(dropped) + " characters dropped; pass --full or evaluate a narrower expression for the rest"}, true
+}
 
 var evalCmd = &cobra.Command{
-	Use:     "eval <expression|function>",
-	Short:   "Run javascript in the page and print what it returns; with --on, a function called with the element",
-	Example: "  nimon eval 'document.title'\n  nimon eval '() => [...document.querySelectorAll(\"tr\")].length'\n  nimon eval --on 'role=heading[level=1]' 'el => el.textContent'",
+	Use:     "eval <expression|function> [--on <target>] [--full]",
+	Short:   "Run javascript in the page and print what it returns, clipped at NIMON_EVAL_MAX characters unless --full; with --on, a function called with the element",
+	Example: "  nimon eval 'document.title'\n  nimon eval '() => [...document.querySelectorAll(\"tr\")].length'\n  nimon eval --on 'role=heading[level=1]' 'el => el.textContent'\n  nimon eval --full 'document.body.innerText'",
 	GroupID: groupBrowser,
 	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		limit, err := evalMax()
+		if err != nil {
+			return err
+		}
 		var result json.RawMessage
 		if err := call("eval", evalRequest{Expression: args[0], Target: evalOn, Timeout: Setting("NIMON_TIMEOUT")}, &result); err != nil {
 			return err
@@ -113,7 +143,22 @@ var evalCmd = &cobra.Command{
 		if err := json.Unmarshal(result, &value); err != nil {
 			return err
 		}
-		if text, ok := value.(string); ok && !machine(cmd.OutOrStdout()) {
+		text, plain := value.(string)
+		if !plain {
+			text = string(result)
+		}
+		if evalFull {
+			limit = 0
+		}
+		if clipped, over := clipEval(text, limit); over {
+			if machine(cmd.OutOrStdout()) {
+				return printValue(cmd.OutOrStdout(), clipped)
+			}
+			cmd.Println(clipped.Result)
+			cmd.Println("… " + clipped.Hint)
+			return nil
+		}
+		if plain && !machine(cmd.OutOrStdout()) {
 			cmd.Println(text)
 			return nil
 		}
@@ -131,5 +176,6 @@ func init() {
 		return s.evaluate(request)
 	}
 	evalCmd.Flags().StringVar(&evalOn, "on", "", "a target; the function is called with its element")
+	evalCmd.Flags().BoolVar(&evalFull, "full", false, "print the whole result, past NIMON_EVAL_MAX")
 	rootCmd.AddCommand(evalCmd)
 }

@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nimling/nimbody/cli"
+	"github.com/nimling/nimbody/v2/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -64,7 +64,7 @@ func storyHome(start string) (string, error) {
 			pageURL = status.URL
 		}
 	}
-	return storePath(false, pageURL, "stories")
+	return storePath(pageURL, "stories")
 }
 
 func storyPath(name string) string {
@@ -575,10 +575,12 @@ func playStory(sc story, cmd *cobra.Command) storyOutcome {
 			outcome.Detail = strings.TrimSpace(outcome.Detail + " " + err.Error())
 			outcome.Passed = false
 		} else {
-			var result composeResult
-			if decodeErr := jsonInto(text, &result); decodeErr == nil {
-				outcome.MP4, outcome.GIF, outcome.Report = result.MP4, result.GIF, result.Report
+			result, keepErr := keepComposed(text)
+			if keepErr != nil {
+				outcome.Detail = strings.TrimSpace(outcome.Detail + " " + keepErr.Error())
+				outcome.Passed = false
 			}
+			outcome.MP4, outcome.GIF, outcome.Report = result.MP4, result.GIF, result.Report
 		}
 	}
 	return outcome

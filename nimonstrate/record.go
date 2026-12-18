@@ -7,11 +7,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/nimling/nimbody/cli"
+	"github.com/nimling/nimbody/v2/cli"
 )
 
 type frameRef struct {
@@ -90,6 +91,14 @@ type recordReply struct {
 	Duration float64 `json:"duration"`
 }
 
+func recordingDir(root string, started time.Time, name string) string {
+	dir := filepath.Join(root, started.Format("20060102-150405")+"-"+name)
+	for again := 2; fileExists(dir); again++ {
+		dir = filepath.Join(root, started.Format("20060102-150405")+"-"+name+"-"+strconv.Itoa(again))
+	}
+	return dir
+}
+
 func (s *Session) recordStart(name string) (recordReply, error) {
 	if s.recorder != nil {
 		return recordReply{}, cli.Refused("a recording named "+s.recorder.name+" is already running, stop it first", "")
@@ -113,12 +122,15 @@ func (s *Session) recordStart(name string) (recordReply, error) {
 	if err != nil {
 		return recordReply{}, err
 	}
-	dir := filepath.Join(root, started.Format("20060102-150405")+"-"+name)
+	dir := recordingDir(root, started, name)
 	if err := os.MkdirAll(filepath.Join(dir, "frames"), 0o755); err != nil {
 		return recordReply{}, err
 	}
 	markCache(filepath.Join(dir, "frames"))
 
+	if err := s.raiseScale(); err != nil {
+		return recordReply{}, err
+	}
 	rec := &recorder{name: name, dir: dir, started: started}
 	rec.timeline = timeline{Name: name, Started: started, Width: s.width, Height: s.height, Scale: s.scale}
 	s.mu.Lock()
@@ -129,10 +141,43 @@ func (s *Session) recordStart(name string) (recordReply, error) {
 		s.mu.Lock()
 		s.recorder = nil
 		s.mu.Unlock()
+		s.restoreScale()
 		return recordReply{}, &cli.Error{Code: cli.ExitFailure, Message: "could not start the screencast", Cause: err}
 	}
 	rec.redact(s)
 	return recordReply{Name: name, Dir: dir}, nil
+}
+
+func (s *Session) raiseScale() error {
+	s.mu.Lock()
+	width, height, held := s.width, s.height, s.scale
+	raise := s.scaleDefault && s.emulated.DeviceScaleFactor == 0
+	s.mu.Unlock()
+	if !raise {
+		return nil
+	}
+	scale, _ := strconv.ParseFloat(defaultScale, 64)
+	if err := s.driver.metrics(width, height, scale); err != nil {
+		return &cli.Error{Code: cli.ExitFailure, Message: "could not raise the device scale for the recording", Cause: err}
+	}
+	s.mu.Lock()
+	s.scale, s.recordScale = scale, held
+	s.mu.Unlock()
+	return nil
+}
+
+func (s *Session) restoreScale() {
+	s.mu.Lock()
+	width, height, held := s.width, s.height, s.recordScale
+	s.recordScale = 0
+	restore := held != 0 && s.emulated.DeviceScaleFactor == 0
+	s.mu.Unlock()
+	if !restore || s.driver.metrics(width, height, held) != nil {
+		return
+	}
+	s.mu.Lock()
+	s.scale = held
+	s.mu.Unlock()
 }
 
 func (s *Session) onFrame(data string, at time.Time, ack func()) {
@@ -216,6 +261,7 @@ func (s *Session) recordStop() error {
 		return cli.Refused("no recording is running", "")
 	}
 	_ = s.driver.screencast(false)
+	s.restoreScale()
 	s.mu.Lock()
 	restore := s.recordPace
 	s.recordPace = false

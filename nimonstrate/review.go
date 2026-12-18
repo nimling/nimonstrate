@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nimling/nimbody/cli"
+	"github.com/nimling/nimbody/v2/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -311,7 +311,6 @@ var (
 	reviewNoShot   bool
 	reviewWrite    bool
 	reviewPost     bool
-	reviewGlobal   bool
 	reviewOut      string
 	reviewDepth    int
 	reviewMax      int
@@ -370,7 +369,6 @@ func review(cmd *cobra.Command, args []string, site bool) error {
 	if reviewWrite && reviewPost {
 		return cli.Rejected("--write and --post are two modes; pick one", "")
 	}
-	exploreGlobal = reviewGlobal
 	if reviewOut != "" {
 		exploreOut = filepath.Join(reviewOut, "features")
 	}
@@ -413,7 +411,7 @@ func review(cmd *cobra.Command, args []string, site bool) error {
 	if err != nil {
 		return err
 	}
-	featuresRoot, err := featuresDir(reviewGlobal, status.URL)
+	featuresRoot, err := featuresDir(status.URL)
 	if err != nil {
 		return err
 	}
@@ -428,7 +426,7 @@ func review(cmd *cobra.Command, args []string, site bool) error {
 		return err
 	}
 	defer func() { _ = call("mode", modeRequest{Mode: status.Mode}, nil) }()
-	model, _, err := loadSite(reviewGlobal, status.URL)
+	model, _, err := loadSite(status.URL)
 	if err != nil {
 		return err
 	}
@@ -439,7 +437,7 @@ func review(cmd *cobra.Command, args []string, site bool) error {
 		if err != nil {
 			return err
 		}
-		pages, _, err := discover(cmd, first, reviewGlobal, false, "")
+		pages, _, err := discover(cmd, first, false, "")
 		if err != nil {
 			return err
 		}
@@ -482,7 +480,7 @@ func reviewDirFor(pageURL string, kind string) (string, error) {
 		dir := filepath.Join(reviewOut, kind)
 		return dir, os.MkdirAll(dir, 0o755)
 	}
-	return storePath(reviewGlobal, pageURL, kind)
+	return storePath(pageURL, kind)
 }
 
 func reviewPage(cmd *cobra.Command, dir string, featuresRoot string, model *siteModel) (chartOutput, error) {
@@ -505,7 +503,7 @@ func reviewPage(cmd *cobra.Command, dir string, featuresRoot string, model *site
 	}
 	change := model.learn(entry.Chart)
 	if reviewWorker {
-		list, _ := readRoutes(reviewGlobal, entry.Chart.URL)
+		list, _ := readRoutes(entry.Chart.URL)
 		change = list.change(entry.Chart.Route)
 	}
 	slug := routeSlug(entry.Chart.Route)
@@ -586,7 +584,7 @@ func reviewPage(cmd *cobra.Command, dir string, featuresRoot string, model *site
 		guard = "The session is in write mode: you may fill forms and submit, but create nothing a person would have to clean up and delete nothing."
 	}
 	if reviewPost {
-		networkDir, err := storePath(false, entry.Chart.URL, "network")
+		networkDir, err := storePath(entry.Chart.URL, "network")
 		if err != nil {
 			return chartOutput{}, err
 		}
@@ -604,6 +602,9 @@ func reviewPage(cmd *cobra.Command, dir string, featuresRoot string, model *site
 		return chartOutput{}, &cli.Error{Code: cli.ExitFailure, Message: "the browser session was lost while " + entry.Chart.Route + " was tested; its bugs are partial: " + err.Error()}
 	}
 	if err := pruneBugs(pageDir, entry.Chart, started); err != nil {
+		return chartOutput{}, err
+	}
+	if err := keepEvidence(pageDir); err != nil {
 		return chartOutput{}, err
 	}
 	if after, err := chartNow(cmd, false); err == nil {
@@ -692,6 +693,32 @@ func writeReadingIndex(cmd *cobra.Command, dir string, pageURL string, charts []
 	return nil
 }
 
+func keepEvidence(pageDir string) error {
+	files, _ := filepath.Glob(filepath.Join(pageDir, "*.md"))
+	for _, file := range files {
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			return err
+		}
+		for _, line := range strings.Split(string(raw), "\n") {
+			value, found := strings.CutPrefix(line, "evidence:")
+			if !found {
+				continue
+			}
+			dir := filepath.Dir(strings.Trim(strings.TrimSpace(value), "\""))
+			kept, err := keepRecording(dir)
+			if err != nil || kept == dir {
+				break
+			}
+			if err := os.WriteFile(file, []byte(strings.ReplaceAll(string(raw), dir, kept)), 0o644); err != nil {
+				return err
+			}
+			break
+		}
+	}
+	return nil
+}
+
 func readBugs(pageDir string, c chart) ([]bug, error) {
 	entries, err := os.ReadDir(pageDir)
 	if err != nil {
@@ -766,15 +793,13 @@ func init() {
 	reviewReadCmd.Flags().StringVar(&reviewReadPrompt, "prompt", "", "what the reader judges; by default what the page is and says, whether its point is understandable, the product, the presentation, the intuitiveness and the flow")
 	reviewReadCmd.Flags().IntVar(&reviewReadDepth, "depth", 0, "how many links deep the sub pages read go; above 0 each is read in turn and reviews/index.md sums up the flow across them")
 	reviewReadCmd.Flags().IntVar(&reviewReadMax, "max", 10, "the most pages read")
-	reviewReadCmd.Flags().BoolVar(&reviewGlobal, "global", false, "write under ~/"+projectDirName+"/<host> even inside a project")
 	reviewReadCmd.Flags().StringVar(&reviewOut, "out", "", "the folder for the reviews, default <store>/<host>")
 	for _, sub := range []*cobra.Command{reviewPageCmd, reviewSiteCmd} {
-		sub.Flags().BoolVar(&reviewGif, "gif", false, "record each reproduction as a gif instead of a screenshot")
+		sub.Flags().BoolVar(&reviewGif, "gif", false, "record each reproduction as a gif instead of a screenshot, each recording kept under <store>/<host>/recordings")
 		sub.Flags().BoolVar(&reviewDesign, "design", false, "capture the element of each bug: a clipped image and its computed tokens")
 		sub.Flags().BoolVar(&reviewNoShot, "no-shot", false, "no screenshots as evidence")
 		sub.Flags().BoolVar(&reviewWrite, "write", false, "test in write mode: forms may be filled and submitted")
 		sub.Flags().BoolVar(&reviewPost, "post", false, "test in post mode: every form is filled and submitted, and each submit is written with what was sent and received to <store>/<host>/network")
-		sub.Flags().BoolVar(&reviewGlobal, "global", false, "write under ~/"+projectDirName+"/<host> even inside a project")
 		sub.Flags().StringVar(&reviewOut, "out", "", "the folder for features and bugs, default <store>/<host>")
 	}
 	reviewCmd.AddCommand(reviewPageCmd, reviewSiteCmd, reviewReadCmd)

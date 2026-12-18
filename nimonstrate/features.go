@@ -8,15 +8,15 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/nimling/nimbody/cli"
+	"github.com/nimling/nimbody/v2/cli"
 	"github.com/spf13/cobra"
 )
 
-func featuresDir(global bool, pageURL string) (string, error) {
+func featuresDir(pageURL string) (string, error) {
 	if exploreOut != "" {
 		return exploreOut, nil
 	}
-	return storePath(global, pageURL, "features")
+	return storePath(pageURL, "features")
 }
 
 func featureStores() []string {
@@ -116,7 +116,7 @@ var (
 
 var featuresCmd = &cobra.Command{
 	Use:     "features",
-	Short:   "The feature files explore wrote, in the project's " + projectDirName + "/features or under ~/" + projectDirName + "/features/<host>",
+	Short:   "The feature files explore wrote, under " + storeDirName + "/<host>/features in the working folder",
 	GroupID: groupProject,
 }
 

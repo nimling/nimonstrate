@@ -25,7 +25,7 @@ var recordCmd = &cobra.Command{
 
 var recordStartCmd = &cobra.Command{
 	Use:   "start",
-	Short: "Start recording the page, --name names the folder under <store>/<host>/recordings",
+	Short: "Start recording the page into the temp folder of the session, --name names the recording; record export keeps it",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return remote("record.start", recordStartRequest{Name: recordName})(cmd, args)
@@ -42,7 +42,7 @@ func formatsWanted() (bool, bool) {
 
 var recordStopCmd = &cobra.Command{
 	Use:   "stop",
-	Short: "Stop recording and compose the video, --mp4 and --gif pick the formats, NIMON_RECORD_FORMAT",
+	Short: "Stop recording and compose the video in the temp folder of the session, where it stays until the session closes, --mp4 and --gif pick the formats, NIMON_RECORD_FORMAT",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		var reply recordReply
@@ -79,7 +79,7 @@ type recordingRow struct {
 
 func listRecordings() ([]recordingRow, error) {
 	var rows []recordingRow
-	for _, root := range storeKinds("recordings") {
+	for _, root := range append(tempKinds(cacheRecordings), storeKinds(cacheRecordings)...) {
 		entries, err := os.ReadDir(root)
 		if err != nil {
 			continue
@@ -104,9 +104,48 @@ func listRecordings() ([]recordingRow, error) {
 	return rows, nil
 }
 
+func keepRecording(dir string) (string, error) {
+	if !inside(filepath.Join(tempRoot(), sessionsDirName), dir) {
+		return dir, nil
+	}
+	if _, _, err := readRecording(dir); err != nil {
+		return "", err
+	}
+	root, err := keepStore()
+	if err != nil {
+		return "", err
+	}
+	kept := filepath.Join(root, filepath.Base(filepath.Dir(filepath.Dir(dir))), cacheRecordings, filepath.Base(dir))
+	return kept, moveTree(dir, kept)
+}
+
+func (r composeResult) keep() (composeResult, error) {
+	kept, err := keepRecording(r.Dir)
+	if err != nil {
+		return r, err
+	}
+	moved := func(path string) string {
+		if rel, err := filepath.Rel(r.Dir, path); path != "" && err == nil {
+			return filepath.Join(kept, rel)
+		}
+		return path
+	}
+	r.MP4, r.GIF, r.Report = moved(r.MP4), moved(r.GIF), moved(r.Report)
+	r.Dir = kept
+	return r, nil
+}
+
+func keepComposed(text string) (composeResult, error) {
+	var result composeResult
+	if err := jsonInto(text, &result); err != nil {
+		return result, err
+	}
+	return result.keep()
+}
+
 var recordListCmd = &cobra.Command{
 	Use:   "list",
-	Short: "Every recording in the store, every host",
+	Short: "Every recording, the temp ones of open sessions and the ones kept in the store, every host",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		rows, err := listRecordings()
@@ -118,19 +157,24 @@ var recordListCmd = &cobra.Command{
 }
 
 var recordExportCmd = &cobra.Command{
-	Use:   "export <id>",
-	Short: "Compose a finished recording again from its kept frames, --format mp4 or gif, --no-zoom flat",
-	Args:  cobra.ExactArgs(1),
+	Use:     "export <id>",
+	Short:   "Keep a finished recording: move it from the temp folder of its session to <store>/<host>/recordings and compose it again from its frames, --format mp4 or gif, --no-zoom flat",
+	Example: "  nimon record export 20261218-101500-checkout --format mp4,gif",
+	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		dir := args[0]
 		if !filepath.IsAbs(dir) {
 			found := filepath.Join(workDir(), dir)
-			for _, root := range storeKinds("recordings") {
+			for _, root := range append(tempKinds(cacheRecordings), storeKinds(cacheRecordings)...) {
 				if _, err := os.Stat(filepath.Join(root, dir)); err == nil {
 					found = filepath.Join(root, dir)
 				}
 			}
 			dir = found
+		}
+		dir, err := keepRecording(dir)
+		if err != nil {
+			return err
 		}
 		format := strings.ToLower(exportFormat)
 		mp4 := format == "" || strings.Contains(format, "mp4")

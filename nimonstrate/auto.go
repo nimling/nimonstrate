@@ -1,13 +1,14 @@
 package nimonstrate
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 
-	"github.com/nimling/nimbody/cli"
+	"github.com/nimling/nimbody/v2/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -76,6 +77,15 @@ func runClaudePrint(cmd *cobra.Command, prompt string, tools []string, live bool
 	return out.String(), nil
 }
 
+func keptRecord(text string) (string, error) {
+	result, err := keepComposed(text)
+	if err != nil {
+		return text, err
+	}
+	raw, err := json.MarshalIndent(result, "", "  ")
+	return string(raw), err
+}
+
 func runAuto(cmd *cobra.Command, goal string) error {
 	var status statusReply
 	if err := call("status", nil, &status); err != nil {
@@ -92,7 +102,7 @@ func runAuto(cmd *cobra.Command, goal string) error {
 			return err
 		}
 		defer func() { _ = call("mode", modeRequest{Mode: status.Mode}, nil) }()
-		networkDir, err := storePath(false, status.URL, "network")
+		networkDir, err := storePath(status.URL, "network")
 		if err != nil {
 			return err
 		}
@@ -100,7 +110,10 @@ func runAuto(cmd *cobra.Command, goal string) error {
 	}
 	_, err := runClaudePrint(cmd, prompt, []string{"Bash(nimon:*)", "Read"}, true)
 	if autoRecord {
-		text, stopErr := runOwn("record", "stop")
+		text, stopErr := runOwn("record", "stop", "--json")
+		if stopErr == nil {
+			text, stopErr = keptRecord(text)
+		}
 		if stopErr != nil && err == nil {
 			err = stopErr
 		}
@@ -114,7 +127,7 @@ func runAuto(cmd *cobra.Command, goal string) error {
 func init() {
 	autoCmd.Flags().IntVar(&autoMaxSteps, "max-steps", 25, "ask claude to stop after this many commands")
 	autoCmd.Flags().StringVar(&autoModel, "model", "", "the claude model, passed to claude --model")
-	autoCmd.Flags().BoolVar(&autoRecord, "record", false, "record the run and compose it at the end")
+	autoCmd.Flags().BoolVar(&autoRecord, "record", false, "record the run, compose it at the end and keep the recording under <store>/<host>/recordings")
 	autoCmd.Flags().BoolVar(&autoPost, "post", false, "run in post mode: forms are filled and submitted, and each submit is written with what was sent and received to <store>/<host>/network")
 	rootCmd.AddCommand(autoCmd)
 }

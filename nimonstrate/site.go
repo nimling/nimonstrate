@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nimling/nimbody/cli"
+	"github.com/nimling/nimbody/v2/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -51,8 +51,8 @@ type pageChange struct {
 	Diff     []string `json:"diff,omitempty"`
 }
 
-func sitePathFor(global bool, pageURL string) (string, error) {
-	root, err := storeRoot(global)
+func sitePathFor(pageURL string) (string, error) {
+	root, err := keepStore()
 	if err != nil {
 		return "", err
 	}
@@ -63,8 +63,8 @@ func sitePathFor(global bool, pageURL string) (string, error) {
 	return filepath.Join(dir, siteFileName), nil
 }
 
-func loadSite(global bool, pageURL string) (*siteModel, string, error) {
-	path, err := sitePathFor(global, pageURL)
+func loadSite(pageURL string) (*siteModel, string, error) {
+	path, err := sitePathFor(pageURL)
 	if err != nil {
 		return nil, "", err
 	}
@@ -239,8 +239,6 @@ func (m *siteModel) summary() string {
 	return out.String()
 }
 
-var siteGlobal bool
-
 var siteCmd = &cobra.Command{
 	Use:     "site",
 	Short:   "What nimon has learned about a host: page fingerprints, regions shared across pages, class patterns and stable selectors, in <store>/<host>/site.json",
@@ -262,7 +260,7 @@ var siteShowCmd = &cobra.Command{
 			}
 			pageURL = status.URL
 		}
-		model, _, err := loadSite(siteGlobal, pageURL)
+		model, _, err := loadSite(pageURL)
 		if err != nil {
 			return err
 		}
@@ -297,7 +295,7 @@ var siteLearnCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		model, path, err := loadSite(siteGlobal, first.Chart.URL)
+		model, path, err := loadSite(first.Chart.URL)
 		if err != nil {
 			return err
 		}
@@ -330,7 +328,7 @@ var siteDiffCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		model, path, err := loadSite(siteGlobal, entry.Chart.URL)
+		model, path, err := loadSite(entry.Chart.URL)
 		if err != nil {
 			return err
 		}
@@ -372,7 +370,7 @@ var siteSelectorsCmd = &cobra.Command{
 			}
 			pageURL = status.URL
 		}
-		model, _, err := loadSite(siteGlobal, pageURL)
+		model, _, err := loadSite(pageURL)
 		if err != nil {
 			return err
 		}
@@ -392,9 +390,6 @@ var siteSelectorsCmd = &cobra.Command{
 func init() {
 	siteLearnCmd.Flags().IntVar(&exploreDepth, "depth", 0, "how many links deep the walk goes, 0 is as far as it goes")
 	siteLearnCmd.Flags().IntVar(&exploreMax, "max", 500, "the most pages the walk visits")
-	for _, sub := range []*cobra.Command{siteShowCmd, siteLearnCmd, siteDiffCmd, siteSelectorsCmd} {
-		sub.Flags().BoolVar(&siteGlobal, "global", false, "the model under ~/"+projectDirName+"/<host> even inside a project")
-	}
 	siteCmd.AddCommand(siteShowCmd, siteLearnCmd, siteDiffCmd, siteSelectorsCmd)
 	rootCmd.AddCommand(siteCmd)
 }

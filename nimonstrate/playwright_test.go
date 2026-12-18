@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nimling/nimbody/cli"
+	"github.com/nimling/nimbody/v2/cli"
 )
 
 const playwrightBody = `import { test, expect } from '@playwright/test'
@@ -158,10 +158,7 @@ func TestImportWritesNimonMarkdown(t *testing.T) {
 
 func TestHistoryRecordsMasksAndExports(t *testing.T) {
 	pinHome(t)
-	root, err := historyRoot()
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := historyRoot()
 	started := time.Now()
 	for _, step := range []historyStep{
 		{Args: []string{"open", "http://localhost:5173/"}, OK: true},

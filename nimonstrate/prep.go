@@ -1280,13 +1280,13 @@ func prep(cmd *cobra.Command, args []string, site bool) error {
 	}
 	dir := prepOut
 	if dir == "" {
-		stored, err := currentStore(exploreGlobal, "prep")
+		stored, err := currentStore("prep")
 		if err != nil {
 			return err
 		}
 		dir = stored
 	}
-	model, modelPath, err := loadSite(exploreGlobal, first.Chart.URL)
+	model, modelPath, err := loadSite(first.Chart.URL)
 	if err != nil {
 		return err
 	}
@@ -1403,7 +1403,6 @@ func init() {
 	prepSiteCmd.Flags().IntVar(&exploreDepth, "depth", 2, "how many links deep the walk goes")
 	prepSiteCmd.Flags().IntVar(&exploreMax, "max", 30, "the most pages the walk visits")
 	for _, sub := range []*cobra.Command{prepPageCmd, prepSiteCmd} {
-		sub.Flags().BoolVar(&exploreGlobal, "global", false, "write under ~/"+projectDirName+"/<host> even inside a project")
 		sub.Flags().StringVar(&prepOut, "out", "", "the folder for the prep files, default <store>/<host>/prep")
 		sub.Flags().StringVar(&prepViewports, "viewport", "", "run each named viewport, comma separated: mobile, tablet, desktop, wide, or WxH")
 		sub.Flags().BoolVar(&prepPreviews, "previews", true, "render how the link unfurls on Google, Slack, Facebook, X, LinkedIn, Discord, iMessage and WhatsApp into previews/<route>.png")

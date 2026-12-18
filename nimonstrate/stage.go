@@ -8,7 +8,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/nimling/nimbody/cli"
+	"github.com/nimling/nimbody/v2/cli"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
@@ -116,7 +116,11 @@ func stage(cmd *cobra.Command, kind string, urls []string, parallel int) ([]page
 	}
 	slots := []string{sessionName()}
 	tabArgs := func(name string) []string {
-		return []string{"open", "--session", name, "--tab-of", sessionName(), "--viewport", strconv.Itoa(main.Width) + "x" + strconv.Itoa(main.Height), "--scale", strconv.FormatFloat(main.Scale, 'f', -1, 64), "--headless=" + strconv.FormatBool(main.Headless), "--owner", strconv.Itoa(os.Getpid())}
+		args := []string{"open", "--session", name, "--tab-of", sessionName(), "--viewport", strconv.Itoa(main.Width) + "x" + strconv.Itoa(main.Height), "--headless=" + strconv.FormatBool(main.Headless), "--owner", strconv.Itoa(os.Getpid())}
+		if !main.ScaleDefault {
+			args = append(args, "--scale", strconv.FormatFloat(main.Scale, 'f', -1, 64))
+		}
+		return args
 	}
 	defer func() {
 		for _, name := range slots[1:] {

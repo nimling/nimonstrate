@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nimling/nimbody/cli"
+	"github.com/nimling/nimbody/v2/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -316,7 +316,7 @@ func commentRegion(place string) bool {
 }
 
 func commentDir(host string, route string) (string, error) {
-	root, err := storeRoot(false)
+	root, err := keepStore()
 	if err != nil {
 		return "", err
 	}
@@ -325,14 +325,7 @@ func commentDir(host string, route string) (string, error) {
 }
 
 func pictureHost(file string) string {
-	roots := []string{}
-	if root, err := storeRoot(false); err == nil {
-		roots = append(roots, root)
-	}
-	if home, err := settings.Home(); err == nil {
-		roots = append(roots, home)
-	}
-	for _, root := range roots {
+	for _, root := range []string{storeRoot(), sourceRoot(), filepath.Join(tempRoot(), sessionsDirName)} {
 		if rel, err := filepath.Rel(root, file); err == nil && !strings.HasPrefix(rel, "..") && strings.Contains(rel, string(filepath.Separator)) {
 			return strings.Split(rel, string(filepath.Separator))[0]
 		}
@@ -782,7 +775,7 @@ var commentCreateCmd = &cobra.Command{
 	Use:   "create [@x,y|x,y,w,h|target] <text> [--image <file> | --app <app> --window <title>] [--type fix|task --runner <url>]",
 	Short: "Write a comment as an lcp-inspect note: the element with its source file and line, or the files whose id, aria or accessibility names match, a clipped shot, stored and posted to the lcp runner when it answers",
 	Example: "  nimon comment create role=button[name=\"Save\"] \"the label should say Publish\"\n" +
-		"  nimon comment create @412,230 \"this gap is too wide\" --image .nimon/localhost-5173/shots/20261216-101500.000.png\n" +
+		"  nimon comment create @412,230 \"this gap is too wide\" --image .nimonstrate/localhost-5173/shots/20261216-101500.000.png\n" +
 		"  nimon comment create button:Save \"disabled too early\" --app Slyed",
 	Args: cobra.RangeArgs(1, 2),
 	RunE: func(cmd *cobra.Command, args []string) error {

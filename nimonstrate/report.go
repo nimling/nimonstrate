@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nimling/nimbody/cli"
+	"github.com/nimling/nimbody/v2/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -53,7 +53,7 @@ func reportItems(host string) []reportItem {
 }
 
 func snapshotPath(host string) (string, error) {
-	root, err := storeRoot(false)
+	root, err := keepStore()
 	if err != nil {
 		return "", err
 	}
@@ -200,7 +200,7 @@ var reportCmd = &cobra.Command{
 			}
 		}
 
-		root, err := storeRoot(false)
+		root, err := keepStore()
 		if err != nil {
 			return err
 		}

@@ -11,7 +11,7 @@ import (
 
 	"github.com/chromedp/cdproto/input"
 	"github.com/chromedp/chromedp/kb"
-	"github.com/nimling/nimbody/cli"
+	"github.com/nimling/nimbody/v2/cli"
 
 	"github.com/spf13/cobra"
 )
@@ -254,7 +254,7 @@ func writePost(mark postMark, control string, steps []string, exchanges []exchan
 	if control == "" {
 		control = "unnamed control"
 	}
-	dir, err := storePath(false, mark.url, "network")
+	dir, err := storePath(mark.url, "network")
 	if err != nil {
 		return "", err
 	}

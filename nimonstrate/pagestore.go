@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/nimling/nimbody/cli"
+	"github.com/nimling/nimbody/v2/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -59,18 +59,8 @@ func routeOfURL(pageURL string) string {
 }
 
 func hostRoots(host string) []string {
-	var roots []string
-	if root, err := storeRoot(false); err == nil {
-		roots = append(roots, filepath.Join(root, host))
-	}
-	if home, err := settings.Home(); err == nil {
-		dir := filepath.Join(home, host)
-		if len(roots) == 0 || roots[0] != dir {
-			roots = append(roots, dir)
-		}
-	}
 	var out []string
-	for _, dir := range roots {
+	for _, dir := range []string{filepath.Join(storeRoot(), host), filepath.Join(sourceRoot(), host)} {
 		if info, err := os.Stat(dir); err == nil && info.IsDir() {
 			out = append(out, dir)
 		}
@@ -117,7 +107,7 @@ func gatherPage(pageURL string) pageRecord {
 		}
 		record.Files = append(record.Files, pageFile{Kind: kind, Title: orDefault(title, strings.TrimSuffix(filepath.Base(file), ".md")), File: file})
 	}
-	if model, _, err := loadSite(false, pageURL); err == nil {
+	if model, _, err := loadSite(pageURL); err == nil {
 		if page, known := model.Pages[route]; known {
 			record.Title, record.Fingerprint, record.Visits = page.Title, page.Fingerprint, page.Visits
 		}

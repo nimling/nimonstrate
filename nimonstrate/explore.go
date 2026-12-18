@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/nimling/nimbody/cli"
+	"github.com/nimling/nimbody/v2/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -244,7 +244,6 @@ var (
 	exploreDepth    int
 	exploreMax      int
 	exploreOut      string
-	exploreGlobal   bool
 	exploreForce    bool
 	exploreNoData   bool
 	exploreSecurity bool
@@ -264,7 +263,7 @@ var exploreCmd = &cobra.Command{
 
 var explorePageCmd = &cobra.Command{
 	Use:   "page [route|url]",
-	Short: "The features of one page, named and described by the claude cli, under " + projectDirName + "/features",
+	Short: "The features of one page, named and described by the claude cli, under " + storeDirName + "/<host>/features",
 	Args:  cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return explore(cmd, args, false, true)
@@ -322,7 +321,7 @@ func explore(cmd *cobra.Command, args []string, site bool, describe bool) error 
 			return err
 		}
 	}
-	dir, err := featuresDir(exploreGlobal, status.URL)
+	dir, err := featuresDir(status.URL)
 	if err != nil {
 		return err
 	}
@@ -333,12 +332,12 @@ func explore(cmd *cobra.Command, args []string, site bool, describe bool) error 
 		return err
 	}
 	defer func() { _ = call("mode", modeRequest{Mode: status.Mode}, nil) }()
-	model, modelPath, err := loadSite(exploreGlobal, status.URL)
+	model, modelPath, err := loadSite(status.URL)
 	if err != nil {
 		return err
 	}
 	if exploreWorker {
-		list, _ := readRoutes(exploreGlobal, status.URL)
+		list, _ := readRoutes(status.URL)
 		features, _, err := explorePage(cmd, dir, model, first, list.change(first.Chart.Route), describe)
 		if err != nil {
 			return err
@@ -351,7 +350,7 @@ func explore(cmd *cobra.Command, args []string, site bool, describe bool) error 
 	pages := []chartOutput{first}
 	var routes []routeEntry
 	if site {
-		pages, routes, err = discover(cmd, first, exploreGlobal, exploreStored, exploreRepo)
+		pages, routes, err = discover(cmd, first, exploreStored, exploreRepo)
 		if err != nil {
 			return err
 		}
@@ -377,7 +376,7 @@ func explore(cmd *cobra.Command, args []string, site bool, describe bool) error 
 		if parsed, err := url.Parse(status.URL); err == nil {
 			origin = parsed.Scheme + "://" + parsed.Host
 		}
-		path, err := routeList{Host: hostSlug(status.URL), Origin: origin, Routes: routes}.write(exploreGlobal, status.URL)
+		path, err := routeList{Host: hostSlug(status.URL), Origin: origin, Routes: routes}.write(status.URL)
 		if err != nil {
 			return err
 		}
@@ -467,14 +466,14 @@ func explorePage(cmd *cobra.Command, dir string, model *siteModel, page chartOut
 	if !exploreNoData {
 		var found []collection
 		if err := call("collect", nil, &found); err == nil && len(found) > 0 {
-			if dataDir, err := storePath(exploreGlobal, page.Chart.URL, "data"); err == nil {
+			if dataDir, err := storePath(page.Chart.URL, "data"); err == nil {
 				_, _ = writeCollections(dataDir, page.Chart, found)
 			}
 		}
 	}
 	if exploreSecurity {
 		if findings := auditViaCall(page.Chart); len(findings) > 0 {
-			if secDir, err := storePath(exploreGlobal, page.Chart.URL, "security"); err == nil {
+			if secDir, err := storePath(page.Chart.URL, "security"); err == nil {
 				_, _ = writeFindings(secDir, page.Chart, findings)
 			}
 		}
@@ -585,8 +584,7 @@ func init() {
 	explorePageCmd.Flags().BoolVar(&exploreWorker, "worker", false, "one page of a site run: read the stored route list, write no shared files")
 	_ = explorePageCmd.Flags().MarkHidden("worker")
 	for _, sub := range []*cobra.Command{explorePageCmd, exploreSiteCmd, exploreListCmd, exploreScanCmd} {
-		sub.Flags().StringVar(&exploreOut, "out", "", "the folder for the feature files, default "+projectDirName+"/features in a project, else ~/"+projectDirName+"/features/<host>")
-		sub.Flags().BoolVar(&exploreGlobal, "global", false, "write under ~/"+projectDirName+"/<host> even inside a project")
+		sub.Flags().StringVar(&exploreOut, "out", "", "the folder for the feature files, default "+storeDirName+"/<host>/features in the working folder")
 		sub.Flags().BoolVar(&exploreForce, "force", false, "visit a page again even when nothing changed since the last visit")
 		sub.Flags().BoolVar(&exploreNoData, "no-data", false, "do not collect the page's data along the way")
 		sub.Flags().BoolVar(&exploreSecurity, "security", false, "audit each page's frontend security along the way, into <store>/<host>/security")

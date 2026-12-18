@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nimling/nimbody/cli"
+	"github.com/nimling/nimbody/v2/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -23,7 +23,7 @@ const (
 	secretValue   = "<secret>"
 )
 
-var unrecorded = map[string]bool{"history": true, "serve": true, "run": true, "sessions": true, "doctor": true, "browsers": true}
+var unrecorded = map[string]bool{"history": true, "cache": true, "serve": true, "run": true, "sessions": true, "doctor": true, "browsers": true}
 
 type historyStep struct {
 	At      time.Time `json:"at"`
@@ -57,12 +57,8 @@ type stepRow struct {
 	Ms      int64  `json:"ms"`
 }
 
-func historyRoot() (string, error) {
-	root, err := storeRoot(false)
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(root, historyDir), nil
+func historyRoot() string {
+	return filepath.Join(storeRoot(), historyDir)
 }
 
 func projectName() string {
@@ -131,19 +127,16 @@ func recordStep(cmd *cobra.Command, args []string, code int, started time.Time, 
 	if !recordable(cmd) {
 		return
 	}
-	root, err := historyRoot()
+	store, err := keepStore()
 	if err != nil {
 		return
 	}
+	root := filepath.Join(store, historyDir)
 	kept := commandArgs(args)
 	kept = maskSecrets(kept, secret)
 	step := historyStep{At: started, Session: sessionName(), Project: projectName(), Args: kept, Base: Setting("NIMON_BASE_URL"), OK: code == cli.ExitOK, Code: code, Ms: time.Since(started).Milliseconds(), Secret: secret}
 	_ = appendHistory(root, step)
 	pruneHistory(root)
-	if project := ProjectRoot(); project != "" && strings.HasPrefix(root, project) {
-		rel, _ := filepath.Rel(project, filepath.Dir(root))
-		ensureIgnored(project, rel+"/history/")
-	}
 }
 
 func appendHistory(root string, step historyStep) error {
@@ -202,11 +195,7 @@ func readSteps(path string) ([]historyStep, error) {
 }
 
 func historyIDs() (map[string]string, error) {
-	root, err := historyRoot()
-	if err != nil {
-		return nil, err
-	}
-	files, _ := filepath.Glob(filepath.Join(root, "*", "*.jsonl"))
+	files, _ := filepath.Glob(filepath.Join(historyRoot(), "*", "*.jsonl"))
 	ids := map[string]string{}
 	for _, file := range files {
 		ids[filepath.Base(filepath.Dir(file))+"/"+strings.TrimSuffix(filepath.Base(file), ".jsonl")] = file

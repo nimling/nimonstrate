@@ -22,24 +22,25 @@ const (
 )
 
 type sessionEntry struct {
-	Session    string    `json:"session"`
-	State      string    `json:"state"`
-	PID        int       `json:"pid"`
-	Owner      int       `json:"owner,omitempty"`
-	Profile    string    `json:"profile,omitempty"`
-	Browser    string    `json:"browser,omitempty"`
-	BrowserPID int       `json:"browser_pid,omitempty"`
-	WS         string    `json:"ws,omitempty"`
-	Shared     string    `json:"shared,omitempty"`
-	Attached   bool      `json:"attached,omitempty"`
-	Tab        string    `json:"tab,omitempty"`
-	Headless   bool      `json:"headless"`
-	Width      int       `json:"width,omitempty"`
-	Height     int       `json:"height,omitempty"`
-	Scale      float64   `json:"scale,omitempty"`
-	Idle       string    `json:"idle,omitempty"`
-	Started    time.Time `json:"started"`
-	LastUse    time.Time `json:"last_use"`
+	Session      string    `json:"session"`
+	State        string    `json:"state"`
+	PID          int       `json:"pid"`
+	Owner        int       `json:"owner,omitempty"`
+	Profile      string    `json:"profile,omitempty"`
+	Browser      string    `json:"browser,omitempty"`
+	BrowserPID   int       `json:"browser_pid,omitempty"`
+	WS           string    `json:"ws,omitempty"`
+	Shared       string    `json:"shared,omitempty"`
+	Attached     bool      `json:"attached,omitempty"`
+	Tab          string    `json:"tab,omitempty"`
+	Headless     bool      `json:"headless"`
+	Width        int       `json:"width,omitempty"`
+	Height       int       `json:"height,omitempty"`
+	Scale        float64   `json:"scale,omitempty"`
+	ScaleDefault bool      `json:"scale_default,omitempty"`
+	Idle         string    `json:"idle,omitempty"`
+	Started      time.Time `json:"started"`
+	LastUse      time.Time `json:"last_use"`
 }
 
 func registryPath(session string) (string, error) {
@@ -74,6 +75,96 @@ func removeEntry(session string) {
 	if path, err := registryPath(session); err == nil {
 		_ = os.Remove(path)
 	}
+}
+
+const (
+	runLockName = "nimon.lock"
+	claimSuffix = ".claim"
+	lockStale   = 30 * time.Second
+	claimFresh  = 2 * time.Minute
+)
+
+type openClaim struct {
+	Session    string `json:"session"`
+	Profile    string `json:"profile,omitempty"`
+	BrowserPID int    `json:"browser_pid,omitempty"`
+}
+
+func lockRun() func() {
+	dir, err := runDir()
+	if err != nil || !fileExists(dir) {
+		return func() {}
+	}
+	path := filepath.Join(dir, runLockName)
+	deadline := time.Now().Add(lockStale + 5*time.Second)
+	for time.Now().Before(deadline) {
+		file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err == nil {
+			_ = file.Close()
+			return func() { _ = os.Remove(path) }
+		}
+		if info, statErr := os.Stat(path); statErr == nil && time.Since(info.ModTime()) > lockStale {
+			_ = os.Remove(path)
+			continue
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return func() {}
+}
+
+func (c openClaim) write() error {
+	dir, err := runDir()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	raw, err := json.Marshal(c)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, c.Session+claimSuffix), raw, 0o600)
+}
+
+func dropClaim(session string) {
+	if dir, err := runDir(); err == nil {
+		_ = os.Remove(filepath.Join(dir, session+claimSuffix))
+	}
+}
+
+func readClaims() []openClaim {
+	dir, err := runDir()
+	if err != nil {
+		return nil
+	}
+	files, _ := filepath.Glob(filepath.Join(dir, "*"+claimSuffix))
+	var out []openClaim
+	for _, file := range files {
+		info, err := os.Stat(file)
+		if err != nil {
+			continue
+		}
+		if time.Since(info.ModTime()) > claimFresh {
+			_ = os.Remove(file)
+			continue
+		}
+		raw, err := os.ReadFile(file)
+		var claim openClaim
+		if err == nil && json.Unmarshal(raw, &claim) == nil && claim.Session != "" {
+			out = append(out, claim)
+		}
+	}
+	return out
+}
+
+func claimBrowser(session string, profile string) (browserProcess, string, bool) {
+	defer lockRun()()
+	running, ws, found := profileBrowser(profile)
+	if found {
+		_ = openClaim{Session: session, Profile: profile, BrowserPID: running.PID}.write()
+	}
+	return running, ws, found
 }
 
 func (e sessionEntry) idleFor() time.Duration {
@@ -156,12 +247,72 @@ func dependents(entries []sessionEntry, session string) int {
 	return count
 }
 
-func strayBrowsers(entries []sessionEntry) []sessionEntry {
-	home, err := settings.Home()
-	if err != nil {
-		return nil
+var processListing = func() (string, error) {
+	raw, err := exec.Command("ps", "-axo", "pid=,ppid=,etime=,command=").Output()
+	return string(raw), err
+}
+
+type profileProcess struct {
+	PID     int
+	Parent  int
+	Root    string
+	Profile string
+	Age     time.Duration
+	Helper  bool
+}
+
+func elapsed(text string) time.Duration {
+	days := 0
+	if head, rest, found := strings.Cut(text, "-"); found {
+		days, _ = strconv.Atoi(head)
+		text = rest
 	}
-	raw, err := exec.Command("ps", "-axo", "pid=,ppid=,command=").Output()
+	seconds := 0
+	for _, part := range strings.Split(text, ":") {
+		number, _ := strconv.Atoi(part)
+		seconds = seconds*60 + number
+	}
+	return time.Duration(days)*24*time.Hour + time.Duration(seconds)*time.Second
+}
+
+func launchedProfile(line string, roots []string) (string, string, bool) {
+	for _, root := range roots {
+		for _, form := range []string{"--user-data-dir=" + root + string(os.PathSeparator), "--profile " + root + string(os.PathSeparator)} {
+			at := strings.Index(line, form)
+			if at < 0 {
+				continue
+			}
+			profile := line[at+len(form):]
+			if end := strings.IndexAny(profile, " \""); end >= 0 {
+				profile = profile[:end]
+			}
+			return root, profile, profile != ""
+		}
+	}
+	return "", "", false
+}
+
+func profileProcesses(listing string, roots []string) []profileProcess {
+	var out []profileProcess
+	for _, line := range strings.Split(listing, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 4 {
+			continue
+		}
+		root, profile, found := launchedProfile(line, roots)
+		pid, _ := strconv.Atoi(fields[0])
+		if !found || pid == 0 {
+			continue
+		}
+		parent, _ := strconv.Atoi(fields[1])
+		helper := strings.Contains(line, "--type=") || strings.Contains(line, "-contentproc")
+		out = append(out, profileProcess{PID: pid, Parent: parent, Root: root, Profile: profile, Age: elapsed(fields[2]), Helper: helper})
+	}
+	return out
+}
+
+func strayBrowsers(entries []sessionEntry) []sessionEntry {
+	listing, err := processListing()
 	if err != nil {
 		return nil
 	}
@@ -169,32 +320,40 @@ func strayBrowsers(entries []sessionEntry) []sessionEntry {
 	for _, entry := range entries {
 		known[entry.BrowserPID] = true
 	}
-	return strayIn(string(raw), filepath.Join(home, "profiles")+string(os.PathSeparator), known)
+	for _, claim := range readClaims() {
+		known[claim.BrowserPID] = true
+	}
+	return strayIn(listing, profileRoots(), known)
 }
 
-func strayIn(listing string, profiles string, known map[int]bool) []sessionEntry {
+func strayIn(listing string, roots []string, known map[int]bool) []sessionEntry {
 	var out []sessionEntry
-	for _, line := range strings.Split(listing, "\n") {
-		fields := strings.Fields(line)
-		if len(fields) < 3 || strings.Contains(line, "--type=") {
+	now := time.Now()
+	for _, process := range profileProcesses(listing, roots) {
+		if process.Helper || process.Parent != 1 || known[process.PID] {
 			continue
 		}
-		at := strings.Index(line, "--user-data-dir="+profiles)
-		if at < 0 {
-			continue
-		}
-		pid, _ := strconv.Atoi(fields[0])
-		parent, _ := strconv.Atoi(fields[1])
-		if pid == 0 || parent != 1 || known[pid] {
-			continue
-		}
-		profile := strings.TrimPrefix(line[at:], "--user-data-dir="+profiles)
-		if end := strings.IndexAny(profile, " \""); end >= 0 {
-			profile = profile[:end]
-		}
-		out = append(out, sessionEntry{State: stateStray, Profile: profile, BrowserPID: pid})
+		out = append(out, sessionEntry{State: stateStray, Profile: process.Profile, BrowserPID: process.PID, Started: now.Add(-process.Age)})
 	}
 	return out
+}
+
+func agedStrays(strays []sessionEntry, age time.Duration) []sessionEntry {
+	var out []sessionEntry
+	for _, stray := range strays {
+		if age >= 0 && time.Since(stray.Started) > age {
+			out = append(out, stray)
+		}
+	}
+	return out
+}
+
+func strayAge() time.Duration {
+	idle := settingDuration("NIMON_IDLE", 0)
+	if idle <= 0 {
+		return never
+	}
+	return idle
 }
 
 func reap(entry sessionEntry, withBrowser bool) {
@@ -233,10 +392,11 @@ func closeRegistry(stale bool) []sessionEntry {
 		reap(entry, !stale)
 		closed = append(closed, entry)
 	}
+	strays := strayBrowsers(readRegistry())
 	if stale {
-		return closed
+		strays = agedStrays(strays, strayAge())
 	}
-	for _, stray := range strayBrowsers(readRegistry()) {
+	for _, stray := range strays {
 		reap(stray, true)
 		closed = append(closed, stray)
 	}
@@ -295,10 +455,7 @@ func listeningPort(pid int) int {
 }
 
 func profileBrowser(profile string) (browserProcess, string, bool) {
-	dir, err := profileDir(profile)
-	if err != nil {
-		return browserProcess{}, "", false
-	}
+	dir := profilePath(profile)
 	processes, _ := browserProcesses()
 	for _, process := range processes {
 		if process.DataDir != dir {

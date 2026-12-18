@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nimling/nimbody/cli"
+	"github.com/nimling/nimbody/v2/cli"
 )
 
 func TestRepoRoutes(t *testing.T) {
@@ -96,10 +96,10 @@ func TestUnionRoutes(t *testing.T) {
 func TestRouteListChange(t *testing.T) {
 	pinHome(t)
 	list := routeList{Host: "shop.test", Routes: []routeEntry{{Route: "/a", Sources: []string{"site"}, Change: &pageChange{Route: "/a", State: "changed", Changed: []string{"main|"}}}}}
-	if _, err := list.write(false, "https://shop.test/a"); err != nil {
+	if _, err := list.write("https://shop.test/a"); err != nil {
 		t.Fatal(err)
 	}
-	stored, err := readRoutes(false, "https://shop.test/")
+	stored, err := readRoutes("https://shop.test/")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestRouteListChange(t *testing.T) {
 	if change := stored.change("/b"); change.State != "new" {
 		t.Fatalf("an unknown route is not new: %+v", change)
 	}
-	if _, err := readRoutes(false, "https://other.test/"); err == nil {
+	if _, err := readRoutes("https://other.test/"); err == nil {
 		t.Fatal("a host with no stored list is not refused")
 	}
 }

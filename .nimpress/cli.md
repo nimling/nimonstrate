@@ -8,12 +8,13 @@ order: 2
 
 ```
 nimon
-  open [route|url] [--session --profile --headless --viewport WxH --scale --owner <pid> --idle 30m --isolated --new-browser --new-tab --focus --device <name> --user-agent --locale --timezone-id --geolocation --permissions --offline --http-credentials --extra-http-headers --java-script-enabled --is-mobile --has-touch --device-scale-factor --color-scheme --motion --forced-colors --storage-state <name|file>]   the session's one tab in the one browser running on the profile, found by its DevTools port, launched only when none runs: the tab the session name held last, else one no live session holds, else a new background tab; --new-browser and --new-tab opt out of reuse; never takes focus unless --focus; the context options are Playwright's, applied as the session opens as emulate applies them, and --storage-state loads a saved state
+  open [route|url] [--session --profile --store --headless --viewport WxH --scale --owner <pid> --idle 30m --isolated --new-browser --new-tab --focus --device <name> --user-agent --locale --timezone-id --geolocation --permissions --offline --http-credentials --extra-http-headers --java-script-enabled --is-mobile --has-touch --device-scale-factor --color-scheme --motion --forced-colors --storage-state <name|file>]   the session's one tab in the one browser running on the profile, found by its DevTools port, launched only when none runs: the tab the session name held last, else one no live session holds, else a new background tab; --new-browser and --new-tab opt out of reuse; never takes focus unless --focus; the context options are Playwright's, applied as the session opens as emulate applies them, and --storage-state loads a saved state; the profile is a temp one under <tmp>/nimon/profiles, removed when its sessions are closed and no browser runs on it, unless it is stored: --store keeps it under <store>/profiles/<name> in this working folder, and a stored profile opens by name from any directory
   attach [url] [--port n --pid n --tab id --title text --index n --relaunch]                                      drive a tab the person already has open, in whatever browser holds it: a Chromium based browser over the DevTools protocol, a Firefox based one over WebDriver BiDi, found by the port in its arguments or in its profile
-  browsers                                                       every running browser, its remote port and profile, cached in ~/.nimon/browsers.json
-  close [--browser --all --stale] | status | doctor              close ends the session and its tab, the browser keeps running; --browser quits it; --all every session and browser; --stale the dead, orphaned and idle sessions; doctor: browser path, ffmpeg, claude, gh and the config files
+  browsers                                                       every running browser, its remote port and profile, remembered in ~/.nimon/browsers.json
+  close [--browser --all --stale] | status | doctor              close ends the session and its tab, the browser keeps running; --browser quits it; --all every session and browser; --stale the dead, orphaned and idle sessions and the stray browsers older than NIMON_IDLE; doctor: browser path, ffmpeg, claude, gh and the config files
   tools | tools install [ffmpeg|claude|gh ...]                  tools: the browser, ffmpeg, claude and gh, each with the command that installs it; install: brew installs every one missing, or the ones named, then shows the status
   sessions                                                       every session: state, daemon and owner pid, profile, browser pid, last use; stray browsers
+  cache get | cache delete [--profiles --disk-cache --shots --recordings --strays] [--stored] [--legacy] [--plan]   get: one row per kind and place with count and size: the temp data, each store folder with its path, and legacy, what an older build left in ~/.nimon and ~/Library/Caches/nimon; delete: remove the temp data no session uses and quit aged stray browsers, and print what was removed and the bytes freed; a kind flag narrows the run to that kind and also takes it from every store; --stored also takes everything kept in every store; --legacy takes only the legacy data; never a profile a browser runs on; --plan prints what would be removed and stops
   service up|down|status [name...] | logs <name>                the services in .nimon/services.json: start, stop, probe, print a log
   go <route|url>                                                 route resolved against NIMON_BASE_URL
   go --back | --forward | --reload                               move through the tab's history and settle
@@ -31,7 +32,7 @@ nimon
   select <target> [value]... [--label <l>]... [--index <n>]...   upload <target> <file>... | upload --chooser <file>...   dialog [text] [--text --accept --dismiss]   select picks every option named, several on a multiple select; --chooser answers the file chooser the page opens next, or the one open now; dialog with none open arms the answer for the next one
   wait <target|--text|--url|--idle|--gone|--event popup|dialog|filechooser|websocket|websocket.frame|websocket.close|worker|worker.close> [--timeout]   --event waits for the page to raise it since the last action
   expect <target|page> [assertion] [--not --timeout --ignore-case --use-inner-text --message]   retried until it holds: visible, hidden, enabled, disabled, editable, checked, checked:indeterminate, unchecked, focused, empty, in-viewport[:ratio], text:, contain-text:, value:, values:<json array>, id:, role:, accessible-name:, accessible-description:, js-property:<name>=<json>, attr:<n>[=<v>], class:, contain-class:, css:<p>=<v>, count<op><n>, url:, title:, aria:<yaml|@file>, js:<expr>, console:<s>, screenshot:<name> [--mask --threshold --max-diff-pixels --max-diff-ratio --animations disabled]; /regex/ for any string; text: is the whole text and contain-text: a part, each taking a json array matched in order over every match; url: and title: match in full, a route resolved against the base url; aria: matches the aria snapshot as toMatchAriaSnapshot; console: is true when a console line or page error since the console was cleared contains it, a test run clears it at the start of every test
-  eval <expression|function> [--on <target>]                       javascript in the page, or a function called with the element
+  eval <expression|function> [--on <target>] [--full]              javascript in the page, or a function called with the element; a result over NIMON_EVAL_MAX characters is clipped and says how many were dropped, under json as {result, dropped, hint}; --full prints all of it
   storage save <name|file.json> | load <name|file.json> | clear   Playwright's storageState, cookies and the local storage and IndexedDB of every origin visited, in ~/.nimon/storage/<name>.json or a path; load replaces the session's own state
   cookies get [url]... | set <json|file> | clear [--name --domain --path]   the cookies in Playwright's shape: name, value, domain, path, expires, httpOnly, secure, sameSite
   clock install [time] | fastForward <ticks> | runFor <ticks> | pauseAt <time> | resume | setFixedTime <time> | setSystemTime <time> | uninstall   Playwright's page.clock; time is milliseconds or a date, ticks milliseconds or mm:ss or hh:mm:ss
@@ -47,35 +48,35 @@ nimon
   caption <text> [--for]   overlay keys|cursor|all on|off | overlay burst confetti|emoji|off [--when click,keys --emoji]
   look | look marks [--clean --find <words>]                     the clickables as text, marks adds a numbered screenshot, --find keeps the matches, with its map beside it
   look aria [target]                                              the aria snapshot of the page or a target, the YAML Playwright prints
-  shot [target] [--file --pad --clean]                            a png: the page, or clipped to one element when a target is given; a json map beside it holds one target per visible element, so a point on it still resolves
+  shot [target] [--file <path> | --store] [--pad --clean]                            a png: the page, or clipped to one element when a target is given; it lands in the temp folder of the session and is gone when the session closes, --store keeps it under <store>/<host>/shots and --file writes it where named; a json map beside it holds one target per visible element, so a point on it still resolves
   inspect console|network|a11y|clear
-  run <command>... | - [--keep-going]                            several commands in one call, stops at the first failure unless --keep-going
-  auto "<goal>" [--max-steps --model --record --post]            the claude cli drives the session with the nimon skill; --post in post mode
+  run <command>... | - [--keep-going]                            several commands in one call, stops at the first failure unless --keep-going; under mcp the picture of every shot step is returned inline, also from a failed run, so a flow is one tool call
+  auto "<goal>" [--max-steps --model --record --post]            the claude cli drives the session with the nimon skill; --record keeps its recording under <store>/<host>/recordings; --post in post mode
   tests list [file|dir|story]... [--grep] | tests list --tags [--route --check]   the tests of `*.nimon.md`, `*.spec.ts`, `*.test.ts` and `*.nimon.ts` files and stories, or the data-nim tags of the page
   tests run [file|dir|story|tag-id]... [--workers --retries --grep --reporter list,junit,json --output --trace on|off|failure --video --headed --update-snapshots --port <n>]   --port runs in the browser already on that loopback port, as attach --port, each worker in a private context of its own that the run closes, the browser never launched or quit; a `.ts` file runs as Playwright code through the Vite plugin or the daemon's esbuild bundle, calling the same ops over the loopback `/channel`, with the `desktop` fixture for native macOS windows; story.md
   tests import <playwright spec|dir>... [--out --base-url]   Playwright specs into .nimon.md tests, every line that does not map listed by number
   history list [--session --project] | show <id> | export <id> --as nimon.md|test|playwright [--file --name]   every step of every session, recorded on its own; export writes a recorded check as a test
   story new <name> [step]... [--start <route> --services a,b] | list [--unresolved] | resolve <name>
            | run <name>... [--strict --mp4 --gif --no-record --every 30m --speed --typing] | check [name...]     story.md
-  record start [--name] | stop [--mp4 --gif --no-zoom] | status | list | export <id> --format mp4|gif [--no-zoom]   every frame keeps a json map beside it
+  record start [--name] | stop [--mp4 --gif --no-zoom] | status | list | export <id> --format mp4|gif [--no-zoom]   a recording lands in the temp folder of its session and is gone when the session closes; export keeps it: it moves to <store>/<host>/recordings and is composed again; story run, story stop of a story started with --video, auto --record and review --gif keep theirs the same way before the path is printed; every frame keeps a json map beside it
   video edit <file> [--audio --follow-cursor --sample 5 --view 5cm|180px --zoom-out auto|<s>|none --cursor --out]   any video: replace the sound, the camera follows the OS cursor and zooms out at the first scene change
   chart page|site|describe [route|url] [site: --depth 2 --max 30 --out]   the page as text; site walks the links; describe adds prose by the claude cli
-  explore page|site|list|scan [route|url] [--out --global --design --force --no-data --security; site: --depth 2 --max 30; scan: --depth 0 --max 500]   one markdown file per feature with frontmatter, a how to, described by the claude cli in read mode
+  explore page|site|list|scan [route|url] [--out --design --force --no-data --security; site: --depth 2 --max 30; scan: --depth 0 --max 500]   one markdown file per feature with frontmatter, a how to, described by the claude cli in read mode
   explore site|scan [--parallel 3 --repo <dir> --stored]          discovery first into <store>/<host>/routes.json, then the pages in parallel tabs
   features list|show|export [route|url]                          the feature files on record, per page or all, as one document with export
-  review page|site [route|url] [--gif --no-shot --design --out --global --write|--post]  tester mode: features plus one bug file per defect with evidence, deduplicated and at most 40 per page, design judged against DESIGN.md, and evaluation.md; --post fills and submits every form
+  review page|site [route|url] [--gif --no-shot --design --out --write|--post]  tester mode: features plus one bug file per defect with evidence, deduplicated and at most 40 per page, design judged against DESIGN.md, and evaluation.md; --post fills and submits every form
   review site [--parallel 3 --repo <dir> --stored --depth 2 --max 30]   discovery first, then N pages at once in tabs of the session's browser; never leaves the start host, exit 4 when a page lands on a login; a lost browser is reopened and the page retried; non zero when a page fails
-  review read [route|url] [--prompt --depth 0 --max 10 --out --global]   reader mode: clicks, scrolls and opens sub pages in read mode, judges from its own shots, writes reviews/<route>.md and with --depth reviews/index.md
+  review read [route|url] [--prompt --depth 0 --max 10 --out]   reader mode: clicks, scrolls and opens sub pages in read mode, judges from its own shots, writes reviews/<route>.md and with --depth reviews/index.md
   bugs list|show|export [route|url]                              the bug files on record, severity first
   comment create [@x,y|x,y,w,h|target] <text> [--image <file> | --app <app> --window <title>] [--type fix|task --runner <url>] | get <id> | list [route|url] | delete <id>   a note on the live page, a native window or a stored picture, in the lcp-inspect shape, under <store>/<host>/comments, posted to the lcp runner when it answers
-  collect page|site [route|url] [--global --out; site: --depth 0 --max 200]   tables, definition lists and repeated components as markdown with where each came from
+  collect page|site [route|url] [--out; site: --depth 0 --max 200]   tables, definition lists and repeated components as markdown with where each came from
   data list|show|export [route|url]                              the collections on record
-  security page|site [route|url] [--global --out; site: --depth 0 --max 200]   audit your own frontend: readable secrets, access-control risks, missing headers
+  security page|site [route|url] [--out; site: --depth 0 --max 200]   audit your own frontend: readable secrets, access-control risks, missing headers
   security apis                                                   the same-origin API calls the session has seen
   security list|show|export [route|url]                           the findings on record, severity first
   security noauth [--authorized]                                  refetch the seen API calls with no credentials, flag any that still return data
   network log [--since --match --full] | clear                     the requests the session saw, sent and received, credentials redacted
-  network page [route|url] [--global --out]                             every request a page makes, to <store>/<host>/network/<route>/page.md
+  network page [route|url] [--out]                             every request a page makes, to <store>/<host>/network/<route>/page.md
   network list|show|export [route|url]                            the page traffic and post records on record
   design system|element [url|target]                              DESIGN.md from live styles, or one element as image plus tokens
   desktop windows [app]                                           the windows on screen with id, app, title, layer and frame, of one app when it is named; macOS only, no session
@@ -88,14 +89,14 @@ nimon
   desktop expect <app> <target> [--window --text --visible --enabled]   assert the element is in the tree, holds the text, is visible or enabled; exit 1 when it does not hold
   report [url]                                                    one document of features, data, prep, security and bugs, recurring findings rolled up, changes since last run
   resize <WxH|mobile|tablet|desktop|wide>                         set the viewport so the page relayouts
-  download <target>   downloads                                  save a triggered download under <store>/<host>/downloads, and list them
+  download <target>   downloads                                  save a triggered download in the temp folder of the session, and list them
   login --pass-env VAR [--user --user-env --user-field --pass-field --submit]   sign a test account in, password from the environment
   routes                                                         the urls behind the page's tab bar buttons
   page show [route|url] [--only feature,shared,data,security,bug,review,prep,story,chart,recording] | files [route|url]   everything stored about a page, as one document or a file list
   story start <name> [--codegen --video --gif] | stop [--file --gif] | new | list | resolve | run | check   repeatable flows per host, recorded by doing them; --codegen writes what a person does
   pace [fast|human] [--instant on|off --speed --typing --settle --hold]   still [--for]   fast by default; human while recording; tune the cursor and typing, wait for the page to go still
-  site show|learn|diff|selectors [url] [--global; learn: --depth 0 --max 500]   the host model: fingerprints, shared regions, class census, selectors, versions, cached diff
-  prep page|site [route|url] [--viewport mobile,tablet,desktop,wide|WxH --a11y --previews=false --global --out; site: --depth 2 --max 30]   search, share preview, embed, AI, app, accessibility and content readiness, scored, accessibility with text contrast under 4.5 (3 for large text) on the composited background and controls under 24 by 24 css px, --a11y listing each finding with selector, box and number, with a preview image per platform and version detection
+  site show|learn|diff|selectors [url] [learn: --depth 0 --max 500]   the host model: fingerprints, shared regions, class census, selectors, versions, cached diff
+  prep page|site [route|url] [--viewport mobile,tablet,desktop,wide|WxH --a11y --previews=false --out; site: --depth 2 --max 30]   search, share preview, embed, AI, app, accessibility and content readiness, scored, accessibility with text contrast under 4.5 (3 for large text) on the composited background and controls under 24 by 24 css px, --a11y listing each finding with selector, box and number, with a preview image per platform and version detection
   mode [read|post|write]                                         read refuses everything that changes state; post fills and submits forms, refuses deletes, payments and sign outs, and writes each submit with what was sent and received
   pr prepare <n|sha|from..to>                                    context.md, surface.md, diff.patch and proposed stories under .nimon/pr/<key>/
   config get | list | set [--to <name>|--local] key=value... | use <name> | init [name] | local on|off | path
@@ -105,7 +106,7 @@ nimon
 
 `help` with no arguments prints the embedded skill as the manual, as `nimp help` does.
 
-Every command that prints data takes the shared `cli.Output` flags of `github.com/nimling/nimbody/cli`: `--json`, `--raw`, `--plain`, `--fields a,b.c`, `--sort <field>[:desc]`, `--jq <expr>`, `--template <go template>|@file`, and on a list `--limit <n>` and `--cursor <offset>`; a truncated list ends with a line on stderr naming the next `--cursor`. A table on a terminal, json in a pipe and under mcp. Exit codes: 0 ok, 1 failed, 2 rejected or usage, 3 refused, 4 not authenticated, 130 interrupted.
+Every command that prints data takes the shared `cli.Output` flags of `github.com/nimling/nimbody/v2/cli`: `--json`, `--raw`, `--plain`, `--fields a,b.c`, `--sort <field>[:desc]`, `--jq <expr>`, `--template <go template>|@file`, and on a list `--limit <n>` and `--cursor <offset>`; a truncated list ends with a line on stderr naming the next `--cursor`. A table on a terminal, json in a pipe and under mcp. Exit codes: 0 ok, 1 failed, 2 rejected or usage, 3 refused, 4 not authenticated, 130 interrupted.
 
 ## Pace
 
@@ -152,14 +153,15 @@ An action waits for its target to be attached, visible, still, enabled and the e
 
 ## Config
 
-`cli.Settings` from `github.com/nimling/nimbody/cli`, wired in `nimonstrate/config.go`. Yaml, the same shape as every other Nimtech and Samna cli.
+`cli.Settings` from `github.com/nimling/nimbody/v2/cli`, wired in `nimonstrate/config.go`. Yaml, the same shape as every other Nimtech and Samna cli.
 
 1. Home: `~/.nimon/config.yaml`, mode 600, one block per named config under `configs:` and the `default:` name.
 2. Local: `.nimon/config.yaml`, found by walking up from the working directory, takes over with its values and its `use:` config until `--global` or `config local off`. A secret is refused there.
 3. Precedence: flag, then `NIMON_*` env, then `--env <file>` layers (repeatable, every key loaded), then local, then the named config picked by `--config`, `NIMON_CONFIG`, `use:`, `default:`, then the built in default.
 4. `config get` prints the active config and every value with its layer; `config list`, `config set [--to <name>|--local] key=value`, `config use <name>`, `config init [name]`, `config local on|off`, `config path`. A key is the `NIMON_` name lowercased without the prefix.
 5. A `protected: "true"` config guards every write: the plan is printed and `yes` asked for, `--yes` confirms in a pipe, `--plan` prints and stops.
-6. `.nimon/run/`, `.nimon/pr/`, `.nimon/test-results/`, `.nimon/history/`, `.nimon/*/recordings/` and `.nimon/*/shots/` are added to `.gitignore` on first write; `config.yaml`, `snapshots/`, `<host>/stories/`, `<host>/chart/`, `<host>/features/` and `<host>/comments/` stay tracked.
+6. Where things live. `~/.nimon/` holds only pointer data: `config.yaml`, the run registry and sockets, `browsers.json` and `stores.json`, the pointers to every store folder and stored profile. What a session produces is testing data in a temp folder, `<tmp>/nimon/`: `profiles/<name>`, `disk-cache/<name>-<hash>`, `sessions/<session>/<host>/shots|recordings|downloads` and `test-results/<folder>-<hash>`; the data of a session is removed when it closes, except the pictures a `run` returned before a `close` line of its own, moved to `runs/<run>` and removed after ten minutes; a temp profile and a disk cache once no browser runs on the profile and no session uses it, and the test results by `cache delete`, the next run in that folder writing over them. Only what is marked as stored is kept, in the store: `.nimonstrate/` at the project root, or in the current directory outside a project, with `profiles/<name>`, `history/` and `<host>/<kind>/`. The store carries its own `.gitignore` that ignores everything in it, and `.nimonstrate/` is added to the repo `.gitignore` on first write, so nothing in it reaches git. `.nimon/` in a project is source and stays tracked: `config.yaml`, `services.json`, `manifest.json`, `snapshots/` and `<host>/stories/`; `.nimon/run/` and `.nimon/pr/` are added to `.gitignore` on first write.
+7. Legacy. Profiles and per host folders an older build left in `~/.nimon/`, and the disk caches in `~/Library/Caches/nimon/`, are never read and never removed on their own: `open --profile <name>` on a name that exists only there is refused and names `cache get` and `open --store`, which moves the profile into the store of the working folder with its sign ins unless a browser still runs on it; `cache get` counts them as the kind `legacy` and `cache delete --legacy` removes them.
 
 Keys:
 
@@ -171,7 +173,7 @@ Keys:
 | `NIMON_NEW_TAB` | `false`; open a tab of its own, closed with the session, instead of driving a tab no live session holds, `open --new-tab` |
 | `NIMON_HEADLESS` | `false` |
 | `NIMON_VIEWPORT` | `1440x900` |
-| `NIMON_BROWSER_SCALE` | `2` |
+| `NIMON_BROWSER_SCALE` | `2`, and `1` for a headless session when neither `--scale` nor this key is set; a recording on such a session is taken at `2` |
 | `NIMON_BROWSER_ARGS` | |
 | `NIMON_BASE_URL` | the base a route resolves against, `--base-url` |
 | `NIMON_ROUTES` | glob to route, e.g. `web/src/pages/settings/**=/settings`, used by the PR skill |
@@ -189,9 +191,10 @@ Keys:
 | `NIMON_KEYS_POSITION` | `bottom`; `top` or `bottom` |
 | `NIMON_PACE` | `fast`; no drawn cursor motion, typing delay, settling or hold; `human` paces like a recording, `--pace`, `pace human` |
 | `NIMON_HISTORY_DAYS` | `30`; how many days of `history` and of daemon logs are kept |
+| `NIMON_EVAL_MAX` | `4000`; the characters `eval` prints before it clips, `eval --full` lifts it for one call; `0` unbounded |
 | `NIMON_TYPING_DELAY` | `40ms` at the human pace, `pace --typing` |
 | `NIMON_TIMEOUT` | `5s`; how long an action waits for its target and an expect for its assertion, `--timeout` |
-| `NIMON_IDLE` | `30m`; a session with no command this long closes, `open --idle` |
+| `NIMON_IDLE` | `30m`; a session with no command this long closes, `open --idle`; a browser on a nimon profile that no session holds and that ran longer is quit when the next session opens |
 | `NIMON_SETTLE` | `4s` at the human pace, 0 at the fast one; the longest an action waits for the page to go still, `pace --settle`, `still --for` |
 | `NIMON_RECORD_HOLD` | `400ms`; how long a recording holds on each settled result, `pace --hold` |
 | `NIMON_UPDATE_SNAPSHOTS` | `false`; write `expect ... screenshot:` baselines instead of comparing, `tests run --update-snapshots` |
@@ -203,7 +206,7 @@ Keys:
 | `NIMON_CAPTION_POSITION` | `bottom`; `top` or `bottom` |
 | `NIMON_RECORD_FPS` | `30` |
 | `NIMON_RECORD_FORMAT` | `mp4,gif` |
-| `NIMON_STORE` | `.nimon` in a project, `~/.nimon` outside; every host gets `<store>/<host>/` with `recordings`, `shots`, `chart` and `features` under it |
+| `NIMON_STORE` | `.nimonstrate`; the store folder, absolute or relative to the project root, or to the current directory outside a project; it holds `profiles/`, `history/` and per host `<store>/<host>/` with what was kept: `shots`, `recordings`, `chart`, `features` and the other kinds |
 | `NIMON_RECORD_REDACT` | comma separated css selectors pixelated in every recording |
 | `NIMON_GIF_FPS` | `12` |
 | `NIMON_GIF_WIDTH` | `960` |
@@ -212,7 +215,7 @@ Keys:
 
 ## Plugin install
 
-`plugin` is `cli.PluginCommand` from `github.com/nimling/nimbody/cli`; `plugin install`:
+`plugin` is `cli.PluginCommand` from `github.com/nimling/nimbody/v2/cli`; `plugin install`:
 
 1. Writes `~/.nimon/plugin/.claude-plugin/plugin.json` and `marketplace.json`, and `skills/nimon/SKILL.md` and `skills/nimon-pr/SKILL.md`.
 2. Version is the build version plus a sha of the manifest and the whole skill tree; `plugin status` compares it with the installed copy, `plugin desktop` adds the mcp server to Claude Desktop.

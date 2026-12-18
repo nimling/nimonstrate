@@ -14,7 +14,7 @@ func TestRebuildableStoreFoldersCarryTheCacheTag(t *testing.T) {
 	pinHome(t)
 
 	for kind := range cacheKinds {
-		dir, err := storePath(false, "https://example.com/", kind)
+		dir, err := storePath("https://example.com/", kind)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -24,7 +24,7 @@ func TestRebuildableStoreFoldersCarryTheCacheTag(t *testing.T) {
 		}
 	}
 	for _, kind := range []string{"recordings", "shots", "downloads", "stories", "storage", "snapshots"} {
-		dir, err := storePath(false, "https://example.com/", kind)
+		dir, err := storePath("https://example.com/", kind)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -36,22 +36,23 @@ func TestRebuildableStoreFoldersCarryTheCacheTag(t *testing.T) {
 
 func TestTheDiskCacheLeavesTheProfile(t *testing.T) {
 	home := pinHome(t)
-	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
 
-	profile := filepath.Join(home, ".nimon", "profiles", "default")
+	profile, err := profileDir("default")
+	if err != nil || profile != filepath.Join(home, "tmp", tempDirName, profilesDirName, "default") {
+		t.Fatalf("the profile is %s: %v", profile, err)
+	}
 	dir, err := diskCacheDir(profile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	base, _ := os.UserCacheDir()
-	if dir != filepath.Join(base, "nimon", "default") || strings.HasPrefix(dir, profile) {
+	if dir != filepath.Join(home, "tmp", tempDirName, diskCacheDirName, "default-"+shortHash(profile)) || strings.HasPrefix(dir, profile) {
 		t.Fatalf("the disk cache is %s", dir)
 	}
 	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
 		t.Fatalf("the disk cache folder is not made: %v", err)
 	}
 	list, err := browserCachePath()
-	if err != nil || filepath.Dir(list) != filepath.Join(base, "nimon") {
+	if err != nil || list != filepath.Join(home, ".nimon", browserCacheName) {
 		t.Fatalf("the browsers list is %s, %v", list, err)
 	}
 }

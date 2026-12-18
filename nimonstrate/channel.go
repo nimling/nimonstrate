@@ -24,7 +24,7 @@ import (
 	"github.com/evanw/esbuild/pkg/api"
 	"github.com/gobwas/ws"
 	"github.com/gobwas/ws/wsutil"
-	"github.com/nimling/nimbody/cli"
+	"github.com/nimling/nimbody/v2/cli"
 )
 
 //go:embed overlay/dist/client.js

@@ -3,7 +3,7 @@ package nimonstrate
 import (
 	"os"
 
-	"github.com/nimling/nimbody/cli"
+	"github.com/nimling/nimbody/v2/cli"
 	"golang.org/x/term"
 )
 

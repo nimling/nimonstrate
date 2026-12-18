@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nimling/nimbody/cli"
+	"github.com/nimling/nimbody/v2/cli"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
@@ -24,8 +24,11 @@ var (
 	verboseFlag  bool
 )
 
+const mcpInstructions = "The nimon tools drive a real browser on this machine. Carry a whole step of a flow in one run call, one command line per argument, instead of one call per action. A picture comes back in the result of shot, look marks and run, so a png is never read from disk afterwards. Read a page with look before a shot, and close the session when the flow is done. A tool that changes a page the user is signed in to needs the user's confirmation first."
+
 var rootCmd = &cobra.Command{
 	Use:           "nimon",
+	Annotations:   map[string]string{cli.AnnotationMCPInstructions: mcpInstructions},
 	Short:         "Drive a real browser through a feature and record it",
 	Long:          "Drive a real browser on this machine through a feature or a fix with a drawn cursor and keyboard, and record it with click, keystroke and spotlight illustrations and zoom.",
 	SilenceUsage:  true,
@@ -38,10 +41,10 @@ var rootCmd = &cobra.Command{
 		if err := settings.Load(cmd); err != nil {
 			return err
 		}
+		output.JSON = Setting("NIMON_OUTPUT") == outputJSON
 		if err := settings.Guard(cmd, args); err != nil {
 			return err
 		}
-		output.JSON = Setting("NIMON_OUTPUT") == outputJSON
 		noBannerFlag = SettingBool("NIMON_NO_BANNER")
 		noColorFlag = SettingBool("NIMON_NO_COLOR")
 		verboseFlag = SettingBool("NIMON_VERBOSE")

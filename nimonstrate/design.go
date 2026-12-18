@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nimling/nimbody/cli"
+	"github.com/nimling/nimbody/v2/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -160,7 +160,7 @@ func (s *Session) shotTarget(request shotRequest) (map[string]string, error) {
 	}
 	file := request.File
 	if file == "" {
-		dir, err := s.store("shots")
+		dir, err := s.shotDir(request.Store)
 		if err != nil {
 			return nil, err
 		}
@@ -190,14 +190,14 @@ var designCmd = &cobra.Command{
 
 var designElementCmd = &cobra.Command{
 	Use:   "element <target>",
-	Short: "Capture one element: a clipped image and its computed tokens, under " + projectDirName + "/<host>/design",
+	Short: "Capture one element: a clipped image and its computed tokens, under " + storeDirName + "/<host>/design",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		var status statusReply
 		if err := call("status", nil, &status); err != nil {
 			return err
 		}
-		dir, err := storePath(false, status.URL, "design")
+		dir, err := storePath(status.URL, "design")
 		if err != nil {
 			return err
 		}
@@ -244,7 +244,7 @@ var designSystemCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		root, err := storeRoot(false)
+		root, err := keepStore()
 		if err != nil {
 			return err
 		}

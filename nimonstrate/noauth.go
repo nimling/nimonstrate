@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/nimling/nimbody/cli"
+	"github.com/nimling/nimbody/v2/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -142,7 +142,7 @@ var noauthCmd = &cobra.Command{
 			})
 		}
 		if len(findings) > 0 {
-			if dir, err := storePath(false, status.URL, "security"); err == nil {
+			if dir, err := storePath(status.URL, "security"); err == nil {
 				_, _ = writeFindings(dir, first.Chart, findings)
 			}
 		}

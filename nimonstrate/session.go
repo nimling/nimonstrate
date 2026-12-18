@@ -20,7 +20,7 @@ import (
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/cdproto/target"
 	"github.com/chromedp/chromedp"
-	"github.com/nimling/nimbody/cli"
+	"github.com/nimling/nimbody/v2/cli"
 )
 
 const (
@@ -39,27 +39,29 @@ type logLine struct {
 }
 
 type Session struct {
-	name       string
-	browser    string
-	mode       string
-	speed      float64
-	instant    bool
-	typing     time.Duration
-	settleBy   time.Duration
-	hold       time.Duration
-	launch     *launch
-	ctx        context.Context
-	cancel     context.CancelFunc
-	width      int
-	height     int
-	scale      float64
-	headless   bool
-	ownTab     bool
-	closeTab   bool
-	human      bool
-	recordPace bool
-	context    cdp.BrowserContextID
-	browserPID int
+	name         string
+	browser      string
+	mode         string
+	speed        float64
+	instant      bool
+	typing       time.Duration
+	settleBy     time.Duration
+	hold         time.Duration
+	launch       *launch
+	ctx          context.Context
+	cancel       context.CancelFunc
+	width        int
+	height       int
+	scale        float64
+	headless     bool
+	ownTab       bool
+	closeTab     bool
+	human        bool
+	recordPace   bool
+	scaleDefault bool
+	recordScale  float64
+	context      cdp.BrowserContextID
+	browserPID   int
 
 	mu           sync.Mutex
 	world        runtime.ExecutionContextID
@@ -168,6 +170,7 @@ func newSession(parent context.Context, options serveOptions) (*Session, error) 
 		var metrics []float64
 		if err := chromedp.Run(ctx, chromedp.Evaluate("[innerWidth, innerHeight, devicePixelRatio]", &metrics)); err == nil && len(metrics) == 3 {
 			session.width, session.height, session.scale = int(metrics[0]), int(metrics[1]), metrics[2]
+			session.scaleDefault = false
 		}
 	}
 	if err := session.prepare(launched != nil || ownTab); err != nil {
@@ -556,21 +559,22 @@ func (s *Session) gone() bool {
 
 func startSession(options serveOptions, launched *launch, browserName string, browserPID int, ownTab bool) *Session {
 	session := &Session{
-		name:       options.Session,
-		browser:    browserName,
-		browserPID: browserPID,
-		launch:     launched,
-		width:      options.Width,
-		height:     options.Height,
-		scale:      options.Scale,
-		headless:   options.Headless,
-		ownTab:     ownTab,
-		mode:       modeWrite,
-		speed:      settingFloat("NIMON_CURSOR_SPEED", 1),
-		typing:     settingDuration("NIMON_TYPING_DELAY", 40*time.Millisecond),
-		settleBy:   settingDuration("NIMON_SETTLE", 4*time.Second),
-		hold:       settingDuration("NIMON_RECORD_HOLD", 400*time.Millisecond),
-		loaded:     make(chan struct{}, 1),
+		name:         options.Session,
+		browser:      browserName,
+		browserPID:   browserPID,
+		launch:       launched,
+		width:        options.Width,
+		height:       options.Height,
+		scale:        options.Scale,
+		scaleDefault: options.ScaleDefault,
+		headless:     options.Headless,
+		ownTab:       ownTab,
+		mode:         modeWrite,
+		speed:        settingFloat("NIMON_CURSOR_SPEED", 1),
+		typing:       settingDuration("NIMON_TYPING_DELAY", 40*time.Millisecond),
+		settleBy:     settingDuration("NIMON_SETTLE", 4*time.Second),
+		hold:         settingDuration("NIMON_RECORD_HOLD", 400*time.Millisecond),
+		loaded:       make(chan struct{}, 1),
 	}
 	session.applyPace(options.Pace == paceHuman)
 	return session
@@ -590,6 +594,7 @@ func newGeckoSession(parent context.Context, options serveOptions, launched *lau
 		var metrics []float64
 		if err := session.pageEval("[innerWidth, innerHeight, devicePixelRatio]", &metrics); err == nil && len(metrics) == 3 {
 			session.width, session.height, session.scale = int(metrics[0]), int(metrics[1]), metrics[2]
+			session.scaleDefault = false
 		}
 	}
 	if err := session.prepare(launched != nil || ownTab); err != nil {
