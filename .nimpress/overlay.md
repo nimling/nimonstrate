@@ -4,7 +4,7 @@ description: "The TypeScript overlay nimon injects into every page: its api, the
 tags: nimon, overlay, typescript, targets, resolver
 order: 5
 ---
-One TypeScript package, `packages/nimonstrate-vite`, published as `@nimling/nimonstrate-vite`. It has two build entries: `dist/overlay.iife.js`, the overlay the Go binary embeds and injects into its isolated world, and `dist/plugin.js`, the Vite plugin, which injects the same overlay into the main world of a dev server. No workspace link: the Go side copies the built IIFE into `nimonstrate/overlay/dist/overlay.js` at build time.
+One TypeScript package, `packages/nimonstrate-vite`, published as `@nimling/nimonstrate-vite`. It has two build entries: `dist/overlay.iife.js`, the overlay the Go binary embeds and injects into its isolated world ([architecture.md](./architecture.md)), and `dist/plugin.js`, the Vite plugin ([vite-plugin.md](./vite-plugin.md)), which injects the same overlay into the main world of a dev server. No workspace link: the Go side copies the built IIFE into `nimonstrate/overlay/dist/overlay.js` at build time.
 
 ## Global
 
@@ -49,11 +49,14 @@ collect() -> collection[]       tables, definition lists and repeated components
 audit() -> signal[]             the frontend security signals of the page, for security
 style(selector) -> design       the computed design tokens of one element
 styleAt(x, y) -> design         the same for the element at a point
+describe(target) -> target     the target of a comment: {selector, label, rect, text, source, styles, attrs, ancestors}
+sourceOf(target) -> {file, line, column} | null   the line that wrote the element, from data-nim-src, then Svelte, Vue, data-source or data-v-file
+targets() -> target[]          every visible element with its target, the map written beside a picture
 ```
 
-## Target grammar
+## Targets
 
-Picked by the prefix inside `resolve`: `nim=<handle>` by `<prefix>-name`, `testid=<id>` by `data-testid`, `step=<test>#<n>` by the parsed tests, `role=<role>[name="<name>"]` first among the clickables `look` lists (a pointer element with no role is `generic`) then any visible element of that role, `text="<exact or substring>"` over visible body text then the names `look` lists, with a bare target or an unknown prefix read as text, `label="<label>"` through `<label for>`, `aria-labelledby`, `aria-label` and placeholder, `css=<selector>`, `ref=<n>` from the last snapshot. Raw `@x,y` never reaches the overlay; Go handles it.
+A target string is resolved by the overlay with the grammar in [cli.md](./cli.md). `@x,y` never reaches it; the cli handles coordinates.
 
 ## Clickable index
 
@@ -61,31 +64,11 @@ A MutationObserver keeps the index: `a[href]`, `button`, `input`, `select`, `tex
 
 ## Test parsing
 
-`tests()` reads every element with `<prefix>`:
-
-```
-data-nim        = clause *( ";" clause )
-clause          = test [ "#" order ] [ action ] [ "->" expect ]
-test            = id ( "/" id )*
-action          = "click" | "dblclick" | "hover" | "focus" | "type:" str | "press:" keys | "select:" str | "check" | "uncheck" | "spot" | "zoom"
-expect          = "visible" | "hidden" | "text:" str | "value:" str | "url:" str | "count" op n
-str             = quoted '...' or a bare token
-```
+`tests()` reads every element with `<prefix>` in the tag grammar of [vite-plugin.md](./vite-plugin.md).
 
 Returns `[{id, start, steps: [{order, action, arg, expect, label, handle, css}]}]`, steps sorted by order, `css` a unique selector Go can hand back to `resolve`. `start` comes from `<prefix>-start` on any element of the test.
 
 ## Rendering
 
-A `popover="manual"` host with a closed shadow root, `pointer-events: none`, `position: fixed; inset: 0`. The cursor is an SVG, the ripple a scaled circle, keycaps a row of rounded boxes, the caption a pill, the dimming an SVG mask with a rounded hole. Transitions are CSS, so the screencast sees them.
+Inside the host of [architecture.md](./architecture.md), `position: fixed; inset: 0`: the cursor is an SVG, the ripple a scaled circle, keycaps a row of rounded boxes, the caption a pill, the dimming an SVG mask with a rounded hole. Transitions are CSS, so the screencast sees them, and the dimming shows in screenshots an agent takes.
 
-## Vite plugin
-
-```
-nimonstrate({ prefix: 'data-nim', overlay: true, autoTag: true, a11y: 'report' | 'augment' | false, strip: true, failOnLeak: true })
-```
-
-1. Serve: `transformIndexHtml` injects `/@nimonstrate/runtime`, the overlay IIFE, hidden. `/@nimonstrate/manifest.json` serves the manifest, also written to `.nimon/manifest.json` at the project root.
-2. `autoTag`: Vue `compilerOptions.nodeTransforms` adds `<prefix>-click` to any element with an `@click` or `v-on:click`; the Vue transform is added to `vite:vue` on its own; Svelte needs `nimonstrate.sveltePreprocess()` added to `preprocess` in `svelte.config`, which does the same for `onclick` and `on:click`.
-3. Manifest: a static scan of `src/**/*.{vue,svelte,html,ts,js}` for `<prefix>="..."` and `<prefix>-start="..."`, giving `{files: {path: [{test, order, handle, start}]}, tests: {id: {files, start}}}`.
-4. Build: the Vue transform drops every static and bound prop starting with the prefix; the Svelte preprocessor removes them with magic-string; `transformIndexHtml` removes them from html; `generateBundle` scans emitted chunks and assets for the prefix and fails the build when `failOnLeak` is set. No runtime ships.
-5. `a11y: 'augment'` sets `aria-label` from `<prefix>-label` in dev only.

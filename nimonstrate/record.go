@@ -1,7 +1,6 @@
 package nimonstrate
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -180,7 +179,7 @@ func (s *Session) restoreScale() {
 	s.mu.Unlock()
 }
 
-func (s *Session) onFrame(data string, at time.Time, ack func()) {
+func (s *Session) onFrame(data []byte, at time.Time, ack func()) {
 	s.mu.Lock()
 	rec := s.recorder
 	s.mu.Unlock()
@@ -202,11 +201,8 @@ func (s *Session) onFrame(data string, at time.Time, ack func()) {
 	rec.writes.Add(1)
 	go func() {
 		defer rec.writes.Done()
-		raw, err := base64.StdEncoding.DecodeString(data)
 		frame := filepath.Join(rec.dir, "frames", file)
-		if err == nil {
-			err = os.WriteFile(frame, raw, 0o644)
-		}
+		err := os.WriteFile(frame, data, 0o644)
 		ack()
 		if err == nil {
 			rec.frameMap(s, frame, at)

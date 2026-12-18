@@ -2,7 +2,6 @@ package nimonstrate
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"reflect"
 	"strings"
@@ -44,13 +43,13 @@ type driver interface {
 	callOn(target handle, function string, args ...any) (json.RawMessage, error)
 	release(target handle)
 	setFiles(target handle, files []string) error
-	mouse(kind input.MouseType, x float64, y float64, button input.MouseButton, count int64, modifiers input.Modifier) error
+	mouse(kind mouseKind, x float64, y float64, button input.MouseButton, count int64, modifiers keyModifier) error
 	wheel(x float64, y float64, dx float64, dy float64) error
 	touch(x float64, y float64) error
 	insertText(text string) error
-	key(key string, modifiers []input.Modifier) error
-	keyDown(key string, modifiers []input.Modifier) error
-	keyUp(key string, modifiers []input.Modifier) error
+	key(key string, modifiers []keyModifier) error
+	keyDown(key string, modifiers []keyModifier) error
+	keyUp(key string, modifiers []keyModifier) error
 	navigate(url string) error
 	history(step int64) error
 	pageInfo() (string, string)
@@ -83,24 +82,59 @@ type driver interface {
 	binding(name string, on bool) error
 	close(withBrowser bool)
 }
-
 type chromium struct {
 	s      *Session
 	mu     sync.Mutex
 	worlds map[string]frameWorld
 }
 
+type endpoint struct {
+	ctx     context.Context
+	session cdp.Session
+}
+
 type frameWorld struct {
-	ctx   context.Context
+	at    endpoint
 	world runtime.ExecutionContextID
 }
 
-func (c *chromium) executor() context.Context {
-	return cdp.WithExecutor(c.s.ctx, chromedp.FromContext(c.s.ctx).Target)
+type grantPermissionsParams struct {
+	Permissions      []browser.PermissionType `json:"permissions"`
+	BrowserContextID cdp.BrowserContextID     `json:"browserContextId,omitempty,omitzero"`
 }
 
-func (c *chromium) browserExecutor() context.Context {
-	return cdp.WithExecutor(c.s.ctx, chromedp.FromContext(c.s.ctx).Browser)
+type emulateNetworkConditionsParams struct {
+	Offline            bool    `json:"offline"`
+	Latency            float64 `json:"latency"`
+	DownloadThroughput float64 `json:"downloadThroughput"`
+	UploadThroughput   float64 `json:"uploadThroughput"`
+}
+
+var (
+	grantPermissions         = cdp.Command[grantPermissionsParams, cdp.Empty]{Method: "Browser.grantPermissions"}
+	emulateNetworkConditions = cdp.Command[emulateNetworkConditionsParams, cdp.Empty]{Method: "Network.emulateNetworkConditions"}
+)
+
+func relay[P, R any](at endpoint, command cdp.Command[P, R], params P) (R, error) {
+	return cdp.Call(at.ctx, at.session, command, params)
+}
+
+func perform[P any](at endpoint, command cdp.Command[P, cdp.Empty], params P) error {
+	_, err := cdp.Call(at.ctx, at.session, command, params)
+	return err
+}
+
+func evaluateIn(at endpoint, params runtime.EvaluateParams) (*runtime.RemoteObject, *runtime.ExceptionDetails, error) {
+	result, err := relay(at, runtime.Evaluate, params)
+	return result.Result, result.ExceptionDetails, err
+}
+
+func (c *chromium) executor() endpoint {
+	return endpoint{ctx: c.s.ctx, session: chromedp.FromContext(c.s.ctx).Target}
+}
+
+func (c *chromium) browserExecutor() endpoint {
+	return endpoint{ctx: c.s.ctx, session: chromedp.FromContext(c.s.ctx).Browser}
 }
 
 func (c *chromium) tab() string {
@@ -118,18 +152,22 @@ func (c *chromium) gone() bool {
 
 func (c *chromium) prepare(sized bool) error {
 	s := c.s
-	var steps []chromedp.Action
-	if sized {
-		steps = append(steps, emulation.SetDeviceMetricsOverride(int64(s.width), int64(s.height), s.scale, false))
-		steps = append(steps, emulation.SetFocusEmulationEnabled(true))
-	}
-	if err := chromedp.Run(s.ctx, append(steps,
-		chromedp.ActionFunc(func(ctx context.Context) error {
-			_, err := page.AddScriptToEvaluateOnNewDocument(overlayBootstrap()).WithWorldName(worldName).Do(ctx)
+	at := c.executor()
+	err := func() error {
+		if sized {
+			if err := perform(at, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{Width: int64(s.width), Height: int64(s.height), DeviceScaleFactor: s.scale}); err != nil {
+				return err
+			}
+			if err := perform(at, emulation.SetFocusEmulationEnabled, emulation.SetFocusEmulationEnabledParams{Enabled: true}); err != nil {
+				return err
+			}
+		}
+		if _, err := relay(at, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{Source: overlayBootstrap(), WorldName: worldName}); err != nil {
 			return err
-		}),
-		page.SetLifecycleEventsEnabled(true),
-	)...); err != nil {
+		}
+		return perform(at, page.SetLifecycleEventsEnabled, page.SetLifecycleEventsEnabledParams{Enabled: true})
+	}()
+	if err != nil {
 		return &cli.Error{Code: cli.ExitFailure, Message: "could not prepare the page", Cause: err}
 	}
 	return c.ensureWorld()
@@ -143,14 +181,19 @@ func (c *chromium) mainFrame() (cdp.FrameID, error) {
 	if frame != "" {
 		return frame, nil
 	}
-	tree, err := page.GetFrameTree().Do(c.executor())
+	tree, err := relay(c.executor(), page.GetFrameTree, cdp.Empty{})
 	if err != nil {
 		return "", err
 	}
 	s.mu.Lock()
-	s.frame = tree.Frame.ID
+	s.frame = tree.FrameTree.Frame.ID
 	s.mu.Unlock()
-	return tree.Frame.ID, nil
+	return tree.FrameTree.Frame.ID, nil
+}
+
+func (c *chromium) isolatedWorld(at endpoint, frame cdp.FrameID) (runtime.ExecutionContextID, error) {
+	created, err := relay(at, page.CreateIsolatedWorld, page.CreateIsolatedWorldParams{FrameID: frame, WorldName: worldName, GrantUniveralAccess: new(true)})
+	return created.ExecutionContextID, err
 }
 
 func (c *chromium) ensureWorld() error {
@@ -167,7 +210,7 @@ func (c *chromium) ensureWorld() error {
 	if err != nil {
 		return err
 	}
-	id, err := page.CreateIsolatedWorld(frame).WithWorldName(worldName).WithGrantUniveralAccess(true).Do(c.executor())
+	id, err := c.isolatedWorld(c.executor(), frame)
 	if err != nil {
 		return &cli.Error{Code: cli.ExitFailure, Message: "could not create the overlay world", Cause: err}
 	}
@@ -188,7 +231,7 @@ func (c *chromium) eval(expression string) (json.RawMessage, error) {
 	if world == 0 {
 		return nil, cli.Refused("the overlay world is not ready", "")
 	}
-	result, exception, err := runtime.Evaluate(expression).WithContextID(world).WithReturnByValue(true).WithAwaitPromise(true).Do(c.executor())
+	result, exception, err := evaluateIn(c.executor(), runtime.EvaluateParams{Expression: expression, ContextID: world, ReturnByValue: new(true), AwaitPromise: new(true)})
 	if err != nil {
 		return nil, err
 	}
@@ -202,7 +245,7 @@ func (c *chromium) eval(expression string) (json.RawMessage, error) {
 }
 
 func (c *chromium) evaluate(expression string) (json.RawMessage, string, error) {
-	result, exception, err := runtime.Evaluate(expression).WithReturnByValue(true).WithAwaitPromise(true).Do(c.executor())
+	result, exception, err := evaluateIn(c.executor(), runtime.EvaluateParams{Expression: expression, ReturnByValue: new(true), AwaitPromise: new(true)})
 	if err != nil {
 		return nil, "", err
 	}
@@ -223,34 +266,33 @@ func (c *chromium) frameWorld(frame string) (frameWorld, error) {
 		c.s.mu.Lock()
 		world := c.s.world
 		c.s.mu.Unlock()
-		return frameWorld{ctx: c.executor(), world: world}, nil
+		return frameWorld{at: c.executor(), world: world}, nil
 	}
 	c.mu.Lock()
 	known, found := c.worlds[frame]
 	c.mu.Unlock()
 	if found {
-		if _, _, err := runtime.Evaluate("__nimonstrate.version").WithContextID(known.world).Do(known.ctx); err == nil {
+		if _, _, err := evaluateIn(known.at, runtime.EvaluateParams{Expression: "__nimonstrate.version", ContextID: known.world}); err == nil {
 			return known, nil
 		}
 	}
-	executor := c.executor()
-	created := page.CreateIsolatedWorld(cdp.FrameID(frame)).WithWorldName(worldName).WithGrantUniveralAccess(true)
-	world, err := created.Do(executor)
+	at := c.executor()
+	world, err := c.isolatedWorld(at, cdp.FrameID(frame))
 	if err != nil {
 		child, _ := chromedp.NewContext(c.s.ctx, chromedp.WithTargetID(target.ID(frame)))
-		if err := chromedp.Run(child); err != nil {
+		if err := chromedp.Do(child); err != nil {
 			return frameWorld{}, &cli.Error{Code: cli.ExitFailure, Message: "could not attach to the frame", Cause: err}
 		}
-		executor = cdp.WithExecutor(child, chromedp.FromContext(child).Target)
-		if world, err = created.Do(executor); err != nil {
+		at = endpoint{ctx: child, session: chromedp.FromContext(child).Target}
+		if world, err = c.isolatedWorld(at, cdp.FrameID(frame)); err != nil {
 			return frameWorld{}, &cli.Error{Code: cli.ExitFailure, Message: "could not create the overlay world in the frame", Cause: err}
 		}
 	}
-	_, exception, err := runtime.Evaluate(overlayBootstrap() + "__nimonstrate.show(false);").WithContextID(world).Do(executor)
+	_, exception, err := evaluateIn(at, runtime.EvaluateParams{Expression: overlayBootstrap() + "__nimonstrate.show(false);", ContextID: world})
 	if err != nil || exception != nil {
 		return frameWorld{}, &cli.Error{Code: cli.ExitFailure, Message: "could not inject the overlay into the frame", Cause: err}
 	}
-	known = frameWorld{ctx: executor, world: world}
+	known = frameWorld{at: at, world: world}
 	c.mu.Lock()
 	if c.worlds == nil {
 		c.worlds = map[string]frameWorld{}
@@ -268,7 +310,7 @@ func (c *chromium) frameEval(frame string, expression string) (json.RawMessage, 
 	if err != nil {
 		return nil, err
 	}
-	result, exception, err := runtime.Evaluate(expression).WithContextID(world.world).WithReturnByValue(true).WithAwaitPromise(true).Do(world.ctx)
+	result, exception, err := evaluateIn(world.at, runtime.EvaluateParams{Expression: expression, ContextID: world.world, ReturnByValue: new(true), AwaitPromise: new(true)})
 	if err != nil {
 		return nil, err
 	}
@@ -290,7 +332,7 @@ func (c *chromium) childFrame(frame string, owner string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	result, exception, err := runtime.Evaluate("__nimonstrate.element(" + string(raw) + ")").WithContextID(world.world).Do(world.ctx)
+	result, exception, err := evaluateIn(world.at, runtime.EvaluateParams{Expression: "__nimonstrate.element(" + string(raw) + ")", ContextID: world.world})
 	if err != nil {
 		return "", err
 	}
@@ -300,11 +342,12 @@ func (c *chromium) childFrame(frame string, owner string) (string, error) {
 	if result == nil || result.ObjectID == "" {
 		return "", cli.Refused("nothing on the page matches "+owner, "")
 	}
-	node, err := dom.DescribeNode().WithObjectID(result.ObjectID).Do(world.ctx)
-	_ = runtime.ReleaseObject(result.ObjectID).Do(world.ctx)
+	described, err := relay(world.at, dom.DescribeNode, dom.DescribeNodeParams{ObjectID: result.ObjectID})
+	_ = perform(world.at, runtime.ReleaseObject, runtime.ReleaseObjectParams{ObjectID: result.ObjectID})
 	if err != nil {
 		return "", err
 	}
+	node := described.Node
 	if node.FrameID == "" {
 		return "", cli.Refused(owner+" resolved to <"+strings.ToLower(node.NodeName)+">, <iframe> was expected", "")
 	}
@@ -320,8 +363,8 @@ func (c *chromium) element(frame string, target string) (handle, bool, error) {
 	if err != nil {
 		return handle{}, false, err
 	}
-	executor := world.ctx
-	result, exception, err := runtime.Evaluate("__nimonstrate.element(" + string(raw) + ")").WithContextID(world.world).Do(executor)
+	at := world.at
+	result, exception, err := evaluateIn(at, runtime.EvaluateParams{Expression: "__nimonstrate.element(" + string(raw) + ")", ContextID: world.world})
 	if err != nil {
 		return handle{}, false, err
 	}
@@ -331,101 +374,108 @@ func (c *chromium) element(frame string, target string) (handle, bool, error) {
 	if result == nil || result.ObjectID == "" {
 		return handle{}, false, nil
 	}
-	node, err := dom.DescribeNode().WithObjectID(result.ObjectID).Do(executor)
-	_ = runtime.ReleaseObject(result.ObjectID).Do(executor)
+	described, err := relay(at, dom.DescribeNode, dom.DescribeNodeParams{ObjectID: result.ObjectID})
+	_ = perform(at, runtime.ReleaseObject, runtime.ReleaseObjectParams{ObjectID: result.ObjectID})
 	if err != nil {
 		return handle{}, false, err
 	}
-	main, err := dom.ResolveNode().WithBackendNodeID(node.BackendNodeID).Do(executor)
+	main, err := relay(at, dom.ResolveNode, dom.ResolveNodeParams{BackendNodeID: described.Node.BackendNodeID})
 	if err != nil {
 		return handle{}, false, err
 	}
-	return handle{object: main.ObjectID, node: node.BackendNodeID, frame: frame}, true, nil
+	return handle{object: main.Object.ObjectID, node: described.Node.BackendNodeID, frame: frame}, true, nil
 }
 
-func (c *chromium) handleExecutor(target handle) context.Context {
+func (c *chromium) handleExecutor(target handle) endpoint {
 	if target.frame == "" {
 		return c.executor()
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if known, found := c.worlds[target.frame]; found {
-		return known.ctx
+		return known.at
 	}
 	return c.executor()
 }
 
 func (c *chromium) callOn(target handle, function string, args ...any) (json.RawMessage, error) {
-	params := runtime.CallFunctionOn(function).WithObjectID(target.object).WithReturnByValue(true).WithAwaitPromise(true)
-	var arguments []*runtime.CallArgument
+	params := runtime.CallFunctionOnParams{FunctionDeclaration: function, ObjectID: target.object, ReturnByValue: new(true), AwaitPromise: new(true)}
 	for _, arg := range args {
 		raw, err := json.Marshal(arg)
 		if err != nil {
 			return nil, err
 		}
-		arguments = append(arguments, &runtime.CallArgument{Value: raw})
+		params.Arguments = append(params.Arguments, &runtime.CallArgument{Value: raw})
 	}
-	result, exception, err := params.WithArguments(arguments).Do(c.handleExecutor(target))
+	called, err := relay(c.handleExecutor(target), runtime.CallFunctionOn, params)
 	if err != nil {
 		return nil, err
 	}
-	if exception != nil {
-		return nil, &cli.Error{Code: cli.ExitFailure, Message: "the function threw: " + exceptionText(exception)}
+	if called.ExceptionDetails != nil {
+		return nil, &cli.Error{Code: cli.ExitFailure, Message: "the function threw: " + exceptionText(called.ExceptionDetails)}
 	}
-	if result == nil || len(result.Value) == 0 {
+	if called.Result == nil || len(called.Result.Value) == 0 {
 		return json.RawMessage("null"), nil
 	}
-	return json.RawMessage(result.Value), nil
+	return json.RawMessage(called.Result.Value), nil
 }
 
 func (c *chromium) release(target handle) {
-	_ = runtime.ReleaseObject(target.object).Do(c.handleExecutor(target))
+	_ = perform(c.handleExecutor(target), runtime.ReleaseObject, runtime.ReleaseObjectParams{ObjectID: target.object})
 }
 
 func (c *chromium) setFiles(target handle, files []string) error {
-	return dom.SetFileInputFiles(files).WithBackendNodeID(target.node).Do(c.handleExecutor(target))
+	return perform(c.handleExecutor(target), dom.SetFileInputFiles, dom.SetFileInputFilesParams{Files: files, BackendNodeID: target.node})
 }
 
-func (c *chromium) mouse(kind input.MouseType, x float64, y float64, button input.MouseButton, count int64, modifiers input.Modifier) error {
-	params := input.DispatchMouseEvent(kind, x, y).WithButton(button).WithModifiers(modifiers)
+func (c *chromium) mouse(kind mouseKind, x float64, y float64, button input.MouseButton, count int64, modifiers keyModifier) error {
+	params := input.DispatchMouseEventParams{Type: kind, X: x, Y: y, Button: button, Modifiers: int64(modifiers)}
 	if count > 0 {
-		params = params.WithClickCount(count)
+		params.ClickCount = count
 	}
-	if kind == input.MouseMoved && button != input.None {
-		params = params.WithButtons(1)
+	if kind == mouseMoved && button != input.MouseButtonNone {
+		params.Buttons = 1
 	}
-	return params.Do(c.executor())
+	return perform(c.executor(), input.DispatchMouseEvent, params)
 }
 
 func (c *chromium) wheel(x float64, y float64, dx float64, dy float64) error {
-	return input.DispatchMouseEvent(input.MouseWheel, x, y).WithDeltaX(dx).WithDeltaY(dy).Do(c.executor())
+	return perform(c.executor(), input.DispatchMouseEvent, input.DispatchMouseEventParams{Type: mouseWheel, X: x, Y: y, DeltaX: dx, DeltaY: dy})
 }
 
 func (c *chromium) touch(x float64, y float64) error {
-	if err := input.DispatchTouchEvent(input.TouchStart, []*input.TouchPoint{{X: x, Y: y}}).Do(c.executor()); err != nil {
+	if err := perform(c.executor(), input.DispatchTouchEvent, input.DispatchTouchEventParams{Type: input.DispatchTouchEventTypeTouchStart, TouchPoints: []*input.TouchPoint{{X: x, Y: y}}}); err != nil {
 		return err
 	}
-	return input.DispatchTouchEvent(input.TouchEnd, []*input.TouchPoint{}).Do(c.executor())
+	return perform(c.executor(), input.DispatchTouchEvent, input.DispatchTouchEventParams{Type: input.DispatchTouchEventTypeTouchEnd, TouchPoints: []*input.TouchPoint{}})
 }
 
 func (c *chromium) insertText(text string) error {
-	return input.InsertText(text).Do(c.executor())
+	return perform(c.executor(), input.InsertText, input.InsertTextParams{Text: text})
 }
 
-func (c *chromium) key(key string, modifiers []input.Modifier) error {
-	return chromedp.Run(c.s.ctx, chromedp.KeyEvent(key, chromedp.KeyModifiers(modifiers...)))
+func chromedpModifiers(modifiers []keyModifier) []chromedp.Modifier {
+	out := make([]chromedp.Modifier, 0, len(modifiers))
+	for _, modifier := range modifiers {
+		out = append(out, chromedp.Modifier(modifier))
+	}
+	return out
 }
 
-func (c *chromium) keyPhase(key string, modifiers []input.Modifier, down bool) error {
+func (c *chromium) key(key string, modifiers []keyModifier) error {
+	return chromedp.Do(c.s.ctx, chromedp.KeyEvent(key, chromedp.KeyModifiers(chromedpModifiers(modifiers)...)))
+}
+
+func (c *chromium) keyPhase(key string, modifiers []keyModifier, down bool) error {
 	for _, r := range key {
 		for _, event := range kb.Encode(r) {
-			if (event.Type == input.KeyUp) == down {
+			if (event.Type == kb.KeyUp) == down {
 				continue
 			}
 			for _, modifier := range modifiers {
-				event.Modifiers |= modifier
+				event.Modifiers |= int64(modifier)
 			}
-			if err := event.Do(c.executor()); err != nil {
+			if err := perform(c.executor(), input.DispatchKeyEvent, *event); err != nil {
 				return err
 			}
 		}
@@ -433,83 +483,83 @@ func (c *chromium) keyPhase(key string, modifiers []input.Modifier, down bool) e
 	return nil
 }
 
-func (c *chromium) keyDown(key string, modifiers []input.Modifier) error {
+func (c *chromium) keyDown(key string, modifiers []keyModifier) error {
 	return c.keyPhase(key, modifiers, true)
 }
 
-func (c *chromium) keyUp(key string, modifiers []input.Modifier) error {
+func (c *chromium) keyUp(key string, modifiers []keyModifier) error {
 	return c.keyPhase(key, modifiers, false)
 }
 
 func (c *chromium) navigate(url string) error {
-	return chromedp.Run(c.s.ctx, chromedp.Navigate(url))
+	return chromedp.Do(c.s.ctx, chromedp.Navigate(url))
 }
 
 func (c *chromium) history(step int64) error {
-	return chromedp.Run(c.s.ctx, chromedp.ActionFunc(func(ctx context.Context) error {
-		if step == 0 {
-			return page.Reload().Do(ctx)
-		}
-		current, entries, err := page.GetNavigationHistory().Do(ctx)
-		if err != nil {
-			return err
-		}
-		next := current + step
-		if next < 0 || next >= int64(len(entries)) {
-			return errNoHistory
-		}
-		return page.NavigateToHistoryEntry(entries[next].ID).Do(ctx)
-	}))
+	at := c.executor()
+	if step == 0 {
+		return perform(at, page.Reload, page.ReloadParams{})
+	}
+	history, err := relay(at, page.GetNavigationHistory, cdp.Empty{})
+	if err != nil {
+		return err
+	}
+	next := history.CurrentIndex + step
+	if next < 0 || next >= int64(len(history.Entries)) {
+		return errNoHistory
+	}
+	return perform(at, page.NavigateToHistoryEntry, page.NavigateToHistoryEntryParams{EntryID: history.Entries[next].ID})
 }
 
 func (c *chromium) pageInfo() (string, string) {
-	var url, title string
-	_ = chromedp.Run(c.s.ctx, chromedp.Location(&url), chromedp.Title(&title))
+	url, err := chromedp.Run(c.s.ctx, chromedp.Location())
+	if err != nil {
+		return "", ""
+	}
+	title, _ := chromedp.Run(c.s.ctx, chromedp.Title())
 	return url, title
 }
 
 func (c *chromium) capture(clip *box, beyond bool) ([]byte, error) {
-	shot := page.CaptureScreenshot().WithFormat(page.CaptureScreenshotFormatPng)
+	params := page.CaptureScreenshotParams{Format: page.CaptureScreenshotFormatPng}
 	if beyond {
-		shot = shot.WithCaptureBeyondViewport(true)
+		params.CaptureBeyondViewport = new(true)
 	}
 	if clip != nil {
-		shot = shot.WithClip(&page.Viewport{X: clip.X, Y: clip.Y, Width: clip.W, Height: clip.H, Scale: 1})
+		params.Clip = &page.Viewport{X: clip.X, Y: clip.Y, Width: clip.W, Height: clip.H, Scale: 1}
 	}
-	return shot.Do(c.executor())
+	shot, err := relay(c.executor(), page.CaptureScreenshot, params)
+	return shot.Data, err
 }
 
 func (c *chromium) dialog(accept bool, text string) error {
-	params := page.HandleJavaScriptDialog(accept)
-	if text != "" {
-		params = params.WithPromptText(text)
-	}
-	return params.Do(c.executor())
+	return perform(c.executor(), page.HandleJavaScriptDialog, page.HandleJavaScriptDialogParams{Accept: accept, PromptText: text})
 }
 
 func (c *chromium) metrics(width int, height int, scale float64) error {
 	if width == 0 {
-		return chromedp.Run(c.s.ctx, emulation.ClearDeviceMetricsOverride())
+		return perform(c.executor(), emulation.ClearDeviceMetricsOverride, cdp.Empty{})
 	}
 	c.s.mu.Lock()
 	mobile, screen := c.s.mobile, c.s.screen
 	c.s.mu.Unlock()
-	params := emulation.SetDeviceMetricsOverride(int64(width), int64(height), scale, mobile)
-	orientation := &emulation.ScreenOrientation{Type: emulation.OrientationTypeLandscapePrimary}
+	params := emulation.SetDeviceMetricsOverrideParams{Width: int64(width), Height: int64(height), DeviceScaleFactor: scale, Mobile: mobile}
+	orientation := &emulation.ScreenOrientation{Type: emulation.ScreenOrientationTypeLandscapePrimary}
 	if screen != nil {
-		params = params.WithScreenWidth(int64(screen.Width)).WithScreenHeight(int64(screen.Height))
+		params.ScreenWidth, params.ScreenHeight = int64(screen.Width), int64(screen.Height)
 		if mobile && screen.Width <= screen.Height {
-			orientation = &emulation.ScreenOrientation{Type: emulation.OrientationTypePortraitPrimary}
+			orientation = &emulation.ScreenOrientation{Type: emulation.ScreenOrientationTypePortraitPrimary}
 		}
 		if mobile && screen.Width > screen.Height {
-			orientation = &emulation.ScreenOrientation{Type: emulation.OrientationTypeLandscapePrimary, Angle: 90}
+			orientation = &emulation.ScreenOrientation{Type: emulation.ScreenOrientationTypeLandscapePrimary, Angle: 90}
 		}
 	}
-	return params.WithScreenOrientation(orientation).Do(c.executor())
+	params.ScreenOrientation = orientation
+	return perform(c.executor(), emulation.SetDeviceMetricsOverride, params)
 }
 
 func (c *chromium) media(features []*emulation.MediaFeature) error {
-	return chromedp.Run(c.s.ctx, emulation.SetEmulatedMedia().WithFeatures(features))
+	return perform(c.executor(), emulation.SetEmulatedMedia, emulation.SetEmulatedMediaParams{Features: features})
 }
 
 func (c *chromium) emulate(next emulateRequest, previous emulateRequest) error {
@@ -520,32 +570,30 @@ func (c *chromium) emulate(next emulateRequest, previous emulateRequest) error {
 	var steps []func() error
 	if changed(func(r emulateRequest) any { return [2]string{r.UserAgent, r.Locale} }) {
 		steps = append(steps, func() error {
-			return emulation.SetUserAgentOverride(next.UserAgent).WithAcceptLanguage(next.Locale).Do(executor)
+			return perform(executor, emulation.SetUserAgentOverride, emulation.SetUserAgentOverrideParams{UserAgent: next.UserAgent, AcceptLanguage: next.Locale})
 		})
 	}
 	if changed(func(r emulateRequest) any { return r.Locale }) {
 		steps = append(steps, func() error {
-			params := emulation.SetLocaleOverride()
-			if next.Locale != "" {
-				params = params.WithLocale(next.Locale)
-			}
-			return params.Do(executor)
+			return perform(executor, emulation.SetLocaleOverride, emulation.SetLocaleOverrideParams{Locale: next.Locale})
 		})
 	}
 	if changed(func(r emulateRequest) any { return r.TimezoneID }) {
-		steps = append(steps, func() error { return emulation.SetTimezoneOverride(next.TimezoneID).Do(executor) })
+		steps = append(steps, func() error {
+			return perform(executor, emulation.SetTimezoneOverride, emulation.SetTimezoneOverrideParams{TimezoneID: next.TimezoneID})
+		})
 	}
 	if changed(func(r emulateRequest) any { return r.Geolocation }) {
 		steps = append(steps, func() error {
 			if next.Geolocation == nil {
-				return emulation.ClearGeolocationOverride().Do(executor)
+				return perform(executor, emulation.ClearGeolocationOverride, cdp.Empty{})
 			}
-			return emulation.SetGeolocationOverride().WithLatitude(next.Geolocation.Latitude).WithLongitude(next.Geolocation.Longitude).WithAccuracy(next.Geolocation.Accuracy).Do(executor)
+			return perform(executor, emulation.SetGeolocationOverride, emulation.SetGeolocationOverrideParams{Latitude: &next.Geolocation.Latitude, Longitude: &next.Geolocation.Longitude, Accuracy: &next.Geolocation.Accuracy})
 		})
 	}
 	if changed(func(r emulateRequest) any { return r.Permissions }) {
 		steps = append(steps, func() error {
-			if err := browser.ResetPermissions().WithBrowserContextID(c.s.context).Do(c.browserExecutor()); err != nil {
+			if err := perform(c.browserExecutor(), browser.ResetPermissions, browser.ResetPermissionsParams{BrowserContextID: c.s.context}); err != nil {
 				return err
 			}
 			mapped, err := protocolPermissions(next.Permissions)
@@ -556,12 +604,12 @@ func (c *chromium) emulate(next emulateRequest, previous emulateRequest) error {
 			for _, one := range mapped {
 				permissions = append(permissions, browser.PermissionType(one))
 			}
-			return browser.GrantPermissions(permissions).WithBrowserContextID(c.s.context).Do(c.browserExecutor())
+			return perform(c.browserExecutor(), grantPermissions, grantPermissionsParams{Permissions: permissions, BrowserContextID: c.s.context})
 		})
 	}
 	if changed(func(r emulateRequest) any { return flagOf(r.Offline) }) {
 		steps = append(steps, func() error {
-			return network.EmulateNetworkConditions(flagOf(next.Offline), 0, -1, -1).Do(executor)
+			return perform(executor, emulateNetworkConditions, emulateNetworkConditionsParams{Offline: flagOf(next.Offline), DownloadThroughput: -1, UploadThroughput: -1})
 		})
 	}
 	if changed(func(r emulateRequest) any { return r.ExtraHTTPHeaders }) {
@@ -570,16 +618,18 @@ func (c *chromium) emulate(next emulateRequest, previous emulateRequest) error {
 			for name, value := range next.ExtraHTTPHeaders {
 				headers[name] = value
 			}
-			return network.SetExtraHTTPHeaders(headers).Do(executor)
+			return perform(executor, network.SetExtraHTTPHeaders, network.SetExtraHTTPHeadersParams{Headers: headers})
 		})
 	}
 	if changed(func(r emulateRequest) any { return r.JavaScriptEnabled == nil || *r.JavaScriptEnabled }) {
 		steps = append(steps, func() error {
-			return emulation.SetScriptExecutionDisabled(next.JavaScriptEnabled != nil && !*next.JavaScriptEnabled).Do(executor)
+			return perform(executor, emulation.SetScriptExecutionDisabled, emulation.SetScriptExecutionDisabledParams{Value: next.JavaScriptEnabled != nil && !*next.JavaScriptEnabled})
 		})
 	}
 	if changed(func(r emulateRequest) any { return flagOf(r.HasTouch) }) {
-		steps = append(steps, func() error { return emulation.SetTouchEmulationEnabled(flagOf(next.HasTouch)).Do(executor) })
+		steps = append(steps, func() error {
+			return perform(executor, emulation.SetTouchEmulationEnabled, emulation.SetTouchEmulationEnabledParams{Enabled: flagOf(next.HasTouch)})
+		})
 	}
 	for _, step := range steps {
 		if err := step(); err != nil {
@@ -591,10 +641,11 @@ func (c *chromium) emulate(next emulateRequest, previous emulateRequest) error {
 
 func (c *chromium) tabs() ([]tab, error) {
 	s := c.s
-	infos, err := target.GetTargets().Do(c.browserExecutor())
+	listed, err := relay(c.browserExecutor(), target.GetTargets, target.GetTargetsParams{})
 	if err != nil {
 		return nil, err
 	}
+	infos := listed.TargetInfos
 	current := chromedp.FromContext(s.ctx).Target.TargetID
 	s.mu.Lock()
 	if s.owned == nil {
@@ -625,7 +676,7 @@ func (c *chromium) tabs() ([]tab, error) {
 func (c *chromium) useTab(id string) error {
 	s := c.s
 	next, _ := chromedp.NewContext(s.ctx, chromedp.WithTargetID(target.ID(id)))
-	if err := chromedp.Run(next); err != nil {
+	if err := chromedp.Do(next); err != nil {
 		return &cli.Error{Code: cli.ExitFailure, Message: "could not attach to the tab", Cause: err}
 	}
 	s.mu.Lock()
@@ -634,67 +685,58 @@ func (c *chromium) useTab(id string) error {
 	s.frame = ""
 	s.mu.Unlock()
 	c.listen()
-	if err := target.ActivateTarget(target.ID(id)).Do(c.browserExecutor()); err != nil {
+	if err := perform(c.browserExecutor(), target.ActivateTarget, target.ActivateTargetParams{TargetID: target.ID(id)}); err != nil {
 		return &cli.Error{Code: cli.ExitFailure, Message: "could not bring the tab forward", Cause: err}
 	}
 	return c.prepare(false)
 }
 
 func (c *chromium) openTab(url string) (string, error) {
-	create := target.CreateTarget(url).WithBackground(true)
-	if c.s.context != "" {
-		create = create.WithBrowserContextID(c.s.context)
-	}
-	id, err := create.Do(c.browserExecutor())
-	return string(id), err
+	created, err := relay(c.browserExecutor(), target.CreateTarget, target.CreateTargetParams{URL: url, Background: new(true), BrowserContextID: c.s.context})
+	return string(created.TargetID), err
 }
 
 func (c *chromium) closeTab(id string) error {
-	return target.CloseTarget(target.ID(id)).Do(c.browserExecutor())
+	return perform(c.browserExecutor(), target.CloseTarget, target.CloseTargetParams{TargetID: target.ID(id)})
 }
 
 func (c *chromium) requestBody(id network.RequestID) (string, error) {
-	return network.GetRequestPostData(id).Do(c.executor())
+	data, err := relay(c.executor(), network.GetRequestPostData, network.GetRequestPostDataParams{RequestID: id})
+	return string(data.PostData), err
 }
 
 func (c *chromium) responseBody(id network.RequestID) (string, error) {
-	data, err := network.GetResponseBody(id).Do(c.executor())
-	return string(data), err
+	data, err := relay(c.executor(), network.GetResponseBody, network.GetResponseBodyParams{RequestID: id})
+	return string(data.Body), err
 }
 
 func (c *chromium) intercept(on bool) error {
 	if !on {
-		return fetch.Disable().Do(c.executor())
+		return perform(c.executor(), fetch.Disable, cdp.Empty{})
 	}
 	c.s.mu.Lock()
 	auth := c.s.emulated.HTTPCredentials != nil
 	c.s.mu.Unlock()
-	return fetch.Enable().WithHandleAuthRequests(auth).WithPatterns([]*fetch.RequestPattern{{URLPattern: "*", RequestStage: fetch.RequestStageRequest}}).Do(c.executor())
+	return perform(c.executor(), fetch.Enable, fetch.EnableParams{HandleAuthRequests: &auth, Patterns: []*fetch.RequestPattern{{URLPattern: "*", RequestStage: fetch.RequestStageRequest}}})
 }
 
 func (c *chromium) continueRequest(id fetch.RequestID, override requestOverrides) {
-	params := fetch.ContinueRequest(id)
-	if override.URL != "" {
-		params = params.WithURL(override.URL)
-	}
-	if override.Method != "" {
-		params = params.WithMethod(override.Method)
-	}
+	params := fetch.ContinueRequestParams{RequestID: id, URL: override.URL, Method: override.Method}
 	if override.Headers != nil {
-		params = params.WithHeaders(headerEntries(override.Headers))
+		params.Headers = headerEntries(override.Headers)
 	}
 	if override.PostData != nil {
-		params = params.WithPostData(base64.StdEncoding.EncodeToString([]byte(*override.PostData)))
+		params.PostData = []byte(*override.PostData)
 	}
-	_ = params.Do(c.executor())
+	_ = perform(c.executor(), fetch.ContinueRequest, params)
 }
 
 func (c *chromium) failRequest(id fetch.RequestID, reason network.ErrorReason) {
-	_ = fetch.FailRequest(id, reason).Do(c.executor())
+	_ = perform(c.executor(), fetch.FailRequest, fetch.FailRequestParams{RequestID: id, ErrorReason: reason})
 }
 
 func (c *chromium) fulfillRequest(id fetch.RequestID, status int, headers []*fetch.HeaderEntry, body []byte) {
-	_ = fetch.FulfillRequest(id, int64(status)).WithResponseHeaders(headers).WithBody(base64.StdEncoding.EncodeToString(body)).Do(c.executor())
+	_ = perform(c.executor(), fetch.FulfillRequest, fetch.FulfillRequestParams{RequestID: id, ResponseCode: int64(status), ResponseHeaders: headers, Body: body})
 }
 
 func (c *chromium) auth(id fetch.RequestID, answer string, username string, password string) {
@@ -702,42 +744,43 @@ func (c *chromium) auth(id fetch.RequestID, answer string, username string, pass
 	if answer == authProvide {
 		response.Username, response.Password = username, password
 	}
-	_ = fetch.ContinueWithAuth(id, response).Do(c.executor())
+	_ = perform(c.executor(), fetch.ContinueWithAuth, fetch.ContinueWithAuthParams{RequestID: id, AuthChallengeResponse: response})
 }
 
 func (c *chromium) chooser(on bool) error {
-	return page.SetInterceptFileChooserDialog(on).Do(c.executor())
+	return perform(c.executor(), page.SetInterceptFileChooserDialog, page.SetInterceptFileChooserDialogParams{Enabled: on})
 }
 
 func (c *chromium) expose() error {
-	return runtime.AddBinding(exposeBinding).Do(c.executor())
+	return perform(c.executor(), runtime.AddBinding, runtime.AddBindingParams{Name: exposeBinding})
 }
 
 func (c *chromium) visit(origin string, expression string) (json.RawMessage, error) {
-	create := target.CreateTarget("about:blank").WithBackground(true)
-	if c.s.context != "" {
-		create = create.WithBrowserContextID(c.s.context)
-	}
-	id, err := create.Do(c.browserExecutor())
+	created, err := relay(c.browserExecutor(), target.CreateTarget, target.CreateTargetParams{URL: "about:blank", Background: new(true), BrowserContextID: c.s.context})
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = target.CloseTarget(id).Do(c.browserExecutor()) }()
+	id := created.TargetID
+	defer func() { _ = perform(c.browserExecutor(), target.CloseTarget, target.CloseTargetParams{TargetID: id}) }()
 	helper, cancel := chromedp.NewContext(c.s.ctx, chromedp.WithTargetID(id))
 	defer cancel()
-	chromedp.ListenTarget(helper, func(ev any) {
+	if err := chromedp.Listen(helper, func(ev any) {
 		if paused, ok := ev.(*fetch.EventRequestPaused); ok {
 			go func() {
-				_ = fetch.FulfillRequest(paused.RequestID, 200).WithResponseHeaders([]*fetch.HeaderEntry{{Name: "Content-Type", Value: "text/html"}}).WithBody(base64.StdEncoding.EncodeToString([]byte("<html></html>"))).Do(cdp.WithExecutor(helper, chromedp.FromContext(helper).Target))
+				_ = perform(endpoint{ctx: helper, session: chromedp.FromContext(helper).Target}, fetch.FulfillRequest, fetch.FulfillRequestParams{RequestID: paused.RequestID, ResponseCode: 200, ResponseHeaders: []*fetch.HeaderEntry{{Name: "Content-Type", Value: "text/html"}}, Body: []byte("<html></html>")})
 			}()
 		}
-	})
+	}); err != nil {
+		return nil, err
+	}
 	var raw json.RawMessage
-	err = chromedp.Run(helper,
-		fetch.Enable().WithPatterns([]*fetch.RequestPattern{{URLPattern: "*", ResourceType: network.ResourceTypeDocument, RequestStage: fetch.RequestStageRequest}}),
+	err = chromedp.Do(helper,
+		chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
+			return perform(endpoint{ctx: ctx, session: t}, fetch.Enable, fetch.EnableParams{Patterns: []*fetch.RequestPattern{{URLPattern: "*", ResourceType: network.ResourceTypeDocument, RequestStage: fetch.RequestStageRequest}}})
+		}),
 		chromedp.Navigate(origin),
-		chromedp.ActionFunc(func(ctx context.Context) error {
-			result, exception, err := runtime.Evaluate(expression).WithReturnByValue(true).WithAwaitPromise(true).Do(ctx)
+		chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
+			result, exception, err := evaluateIn(endpoint{ctx: ctx, session: t}, runtime.EvaluateParams{Expression: expression, ReturnByValue: new(true), AwaitPromise: new(true)})
 			if err != nil {
 				return err
 			}
@@ -754,53 +797,55 @@ func (c *chromium) visit(origin string, expression string) (json.RawMessage, err
 }
 
 func (c *chromium) cookies() ([]*network.Cookie, error) {
-	return storage.GetCookies().WithBrowserContextID(c.s.context).Do(c.browserExecutor())
+	got, err := relay(c.browserExecutor(), storage.GetCookies, storage.GetCookiesParams{BrowserContextID: c.s.context})
+	return got.Cookies, err
 }
 
 func (c *chromium) setCookies(params []*network.CookieParam) error {
-	return storage.SetCookies(params).WithBrowserContextID(c.s.context).Do(c.browserExecutor())
+	return perform(c.browserExecutor(), storage.SetCookies, storage.SetCookiesParams{Cookies: params, BrowserContextID: c.s.context})
 }
 
 func (c *chromium) clearCookies() error {
-	return storage.ClearCookies().WithBrowserContextID(c.s.context).Do(c.browserExecutor())
+	return perform(c.browserExecutor(), storage.ClearCookies, storage.ClearCookiesParams{BrowserContextID: c.s.context})
 }
 
 func (c *chromium) clearOrigin(origin string) error {
-	return storage.ClearDataForOrigin(origin, "all").Do(c.executor())
+	return perform(c.executor(), storage.ClearDataForOrigin, storage.ClearDataForOriginParams{Origin: origin, StorageTypes: "all"})
 }
 
 func (c *chromium) addScript(source string) (string, error) {
-	id, err := page.AddScriptToEvaluateOnNewDocument(source).Do(c.executor())
-	return string(id), err
+	added, err := relay(c.executor(), page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{Source: source})
+	return string(added.Identifier), err
 }
 
 func (c *chromium) removeScript(id string) error {
-	return page.RemoveScriptToEvaluateOnNewDocument(page.ScriptIdentifier(id)).Do(c.executor())
+	return perform(c.executor(), page.RemoveScriptToEvaluateOnNewDocument, page.RemoveScriptToEvaluateOnNewDocumentParams{Identifier: page.ScriptIdentifier(id)})
 }
 
 func (c *chromium) screencast(on bool) error {
 	s := c.s
 	if !on {
-		return page.StopScreencast().Do(c.executor())
+		return perform(c.executor(), page.StopScreencast, cdp.Empty{})
 	}
-	return page.StartScreencast().
-		WithFormat(page.ScreencastFormatJpeg).
-		WithQuality(85).
-		WithMaxWidth(int64(float64(s.width) * s.scale)).
-		WithMaxHeight(int64(float64(s.height) * s.scale)).
-		WithEveryNthFrame(1).
-		Do(c.executor())
+	quality := int64(85)
+	return perform(c.executor(), page.StartScreencast, page.StartScreencastParams{
+		Format:        page.StartScreencastFormatJpeg,
+		Quality:       &quality,
+		MaxWidth:      int64(float64(s.width) * s.scale),
+		MaxHeight:     int64(float64(s.height) * s.scale),
+		EveryNthFrame: 1,
+	})
 }
 
 func (c *chromium) downloads(dir string) error {
-	return browser.SetDownloadBehavior(browser.SetDownloadBehaviorBehaviorAllow).WithDownloadPath(dir).WithEventsEnabled(true).Do(c.browserExecutor())
+	return perform(c.browserExecutor(), browser.SetDownloadBehavior, browser.SetDownloadBehaviorParams{Behavior: browser.SetDownloadBehaviorBehaviorAllow, DownloadPath: dir, EventsEnabled: new(true)})
 }
 
 func (c *chromium) binding(name string, on bool) error {
 	if on {
-		return runtime.AddBinding(name).WithExecutionContextName(worldName).Do(c.executor())
+		return perform(c.executor(), runtime.AddBinding, runtime.AddBindingParams{Name: name, ExecutionContextName: worldName})
 	}
-	return runtime.RemoveBinding(name).Do(c.executor())
+	return perform(c.executor(), runtime.RemoveBinding, runtime.RemoveBindingParams{Name: name})
 }
 
 func (c *chromium) close(withBrowser bool) {
@@ -809,15 +854,15 @@ func (c *chromium) close(withBrowser bool) {
 		return
 	}
 	if withBrowser {
-		_ = browser.Close().Do(c.browserExecutor())
+		_ = perform(c.browserExecutor(), browser.Close, cdp.Empty{})
 		return
 	}
 	switch {
 	case s.context != "":
-		_ = target.DisposeBrowserContext(s.context).Do(c.browserExecutor())
+		_ = perform(c.browserExecutor(), target.DisposeBrowserContext, target.DisposeBrowserContextParams{BrowserContextID: s.context})
 	case s.closeTab:
-		_ = chromedp.Run(s.ctx, page.Close())
+		_ = perform(c.executor(), page.Close, cdp.Empty{})
 	default:
-		_ = chromedp.Run(s.ctx, emulation.ClearDeviceMetricsOverride())
+		_ = perform(c.executor(), emulation.ClearDeviceMetricsOverride, cdp.Empty{})
 	}
 }

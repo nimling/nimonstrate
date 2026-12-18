@@ -104,13 +104,13 @@ type shotRequest struct {
 func mouseButton(name string) (input.MouseButton, error) {
 	switch name {
 	case "", "left":
-		return input.Left, nil
+		return input.MouseButtonLeft, nil
 	case "right":
-		return input.Right, nil
+		return input.MouseButtonRight, nil
 	case "middle":
-		return input.Middle, nil
+		return input.MouseButtonMiddle, nil
 	}
-	return input.None, cli.Rejected("a button is left, right or middle", "")
+	return input.MouseButtonNone, cli.Rejected("a button is left, right or middle", "")
 }
 
 func init() {

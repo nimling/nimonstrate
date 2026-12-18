@@ -26,7 +26,6 @@ const (
 	defaultGifFPS       = "12"
 	defaultGifWidth     = "960"
 	defaultTagPrefix    = "data-nim"
-	defaultAIMode       = "marks"
 	outputTable         = "table"
 	outputJSON          = "json"
 )
@@ -68,7 +67,6 @@ var settings = &cli.Settings{Name: "nimon", Prefix: keyPrefix, Output: output, K
 	{Key: "spotlight_radius", Env: "NIMON_SPOTLIGHT_RADIUS"},
 	{Key: "zoom_scale", Env: "NIMON_ZOOM_SCALE"},
 	{Key: "zoom_duration", Env: "NIMON_ZOOM_DURATION"},
-	{Key: "zoom_ease", Env: "NIMON_ZOOM_EASE"},
 	{Key: "caption_position", Env: "NIMON_CAPTION_POSITION"},
 	{Key: "record_fps", Env: "NIMON_RECORD_FPS"},
 	{Key: "record_format", Env: "NIMON_RECORD_FORMAT"},
@@ -77,7 +75,6 @@ var settings = &cli.Settings{Name: "nimon", Prefix: keyPrefix, Output: output, K
 	{Key: "gif_fps", Env: "NIMON_GIF_FPS"},
 	{Key: "gif_width", Env: "NIMON_GIF_WIDTH"},
 	{Key: "tag_prefix", Env: "NIMON_TAG_PREFIX"},
-	{Key: "ai_mode", Env: "NIMON_AI_MODE"},
 	{Key: "output", Env: "NIMON_OUTPUT", Flag: "json"},
 	{Key: "no_color", Env: "NIMON_NO_COLOR", Flag: "no-color"},
 	{Key: "no_banner", Env: "NIMON_NO_BANNER", Flag: "no-banner"},
@@ -116,14 +113,12 @@ var defaults = map[string]string{
 	"NIMON_SPOTLIGHT_RADIUS": "8",
 	"NIMON_ZOOM_SCALE":       defaultZoomScale,
 	"NIMON_ZOOM_DURATION":    "600ms",
-	"NIMON_ZOOM_EASE":        "ease-in-out",
 	"NIMON_CAPTION_POSITION": "bottom",
 	"NIMON_RECORD_FPS":       defaultRecordFPS,
 	"NIMON_RECORD_FORMAT":    "mp4,gif",
 	"NIMON_GIF_FPS":          defaultGifFPS,
 	"NIMON_GIF_WIDTH":        defaultGifWidth,
 	"NIMON_TAG_PREFIX":       defaultTagPrefix,
-	"NIMON_AI_MODE":          defaultAIMode,
 	"NIMON_OUTPUT":           outputTable,
 	"NIMON_NO_COLOR":         "false",
 	"NIMON_NO_BANNER":        "false",

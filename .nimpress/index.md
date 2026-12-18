@@ -6,7 +6,7 @@ order: 1
 lastUpdated: true
 ---
 
-`nimon` is one Go binary that opens a real browser on your machine, Chromium or Firefox based, walks a page or a whole site with a drawn cursor and keyboard, and writes down what it sees as markdown under `<store>/<host>/`: the features, the data, the design system, the frontend security weaknesses, the bugs and a recording. The same binary is an mcp server and ships the `nimon` and `nimon-pr` skills as a Claude Code plugin, and every model-driven step runs through the `claude` cli, so no API key lives in the tool.
+`nimon` is one Go binary that opens a real browser on your machine, Chromium or Firefox based, walks a page or a whole site with a drawn cursor and keyboard, and writes down what it sees as markdown: the features, the data, the design system, the frontend security weaknesses, the bugs and a recording. The same binary is an mcp server and ships the `nimon` and `nimon-pr` skills as a Claude Code plugin, and every model-driven step runs through the `claude` cli, so no API key lives in the tool.
 
 **Repository**: [nimling/nimonstrate](https://github.com/nimling/nimonstrate) · **Download**: [latest release](https://github.com/nimling/nimonstrate/releases/latest)
 
@@ -31,15 +31,17 @@ The browser is the one thing nimon never installs. A Chromium based browser is d
 
 ## What it does
 
-| Area | Commands | What lands under `<store>/<host>/` |
+A session produces temp data that goes when the session closes. Only what you mark to keep, and what the commands below write, lives in the store, `.nimonstrate/` of the working folder, as `<store>/<host>/<kind>/`; project source such as stories and services is `.nimon/`. The layout is in [cli.md](./cli.md).
+
+| Area | Commands | What they leave |
 |---|---|---|
-| Drive | `open`, `attach`, `go`, `click`, `fill`, `type`, `press`, `run`, `look` | nothing, the session daemon keeps one tab open across commands |
-| Chart | `explore page\|site`, `chart page\|site`, `features` | one `features/` file per capability with a selector and a how-to |
+| Drive | `open`, `attach`, `go`, `click`, `fill`, `type`, `press`, `run`, `look` | nothing; the session daemon keeps one tab open across commands |
+| Chart | `explore page\|site`, `chart page\|site`, `features` | `features/`, one file per capability with a selector and a how-to |
 | Data and design | `collect page\|site`, `design system\|element` | `data/`, `design/DESIGN.md` and clipped element images with their tokens |
 | Audit | `security page\|site`, `security noauth --authorized`, `prep page\|site` | `security/` findings with a verify and fix step, `prep/` search, share, AI crawler and accessibility verdicts |
 | Review | `review page\|site`, `review read`, `bugs` | `bugs/` with a screenshot each, `reviews/<route>.md` |
-| Record | `record start\|stop`, `caption`, `zoom`, `spotlight`, `story start\|stop\|run`, `video edit` | `recordings/` mp4 and gif with chapters, `stories/`, an edited mp4 beside the video |
-| Test | `tests list\|run`, `expect`, `network route\|wait`, `storage save\|load` | junit and json reports and a trace per test |
+| Record | `record start\|stop\|export`, `caption`, `zoom`, `spotlight`, `story start\|stop\|run`, `video edit` | `recordings/` mp4 and gif with chapters once exported, stories in `.nimon/<host>/stories`, an edited mp4 beside the video |
+| Test | `tests list\|run`, `expect`, `network route\|wait`, `storage save\|load` | junit and json reports and a trace per test, in a temp folder unless `--output` names one |
 | Machine | `tools`, `tools install`, `doctor`, `plugin install`, `skill install` | nothing, it reads and sets up this machine |
 
 `nimon help` prints the full manual and `nimon <command> --help` the flags of one command. A terminal gets a table, a pipe and the mcp get json.
@@ -56,4 +58,4 @@ The browser is the one thing nimon never installs. A Chromium based browser is d
 
 ## Releases
 
-`just deploy [major|minor|patch]` bumps `NIMON_VERSION` in `.env` with sbump and pushes the `v*` tag. The tag runs the Release workflow, which builds the overlay, runs the tests, cross compiles the four binaries and attaches them with a `checksums.txt` to the GitHub release. After a deploy, `just install` and `just plugin` refresh the local binary and the plugin.
+`just deploy [major|minor|patch]` bumps `NIMON_VERSION` in `.env` with sbump and pushes the `v*` tag. The tag runs the Release workflow, which builds the overlay, runs the tests, cross compiles the four binaries and attaches them with a `checksums.txt` to the GitHub release. `just install` and `just plugin` then refresh the local binary and the plugin.

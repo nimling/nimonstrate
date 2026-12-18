@@ -4,7 +4,7 @@ description: "@nimling/nimonstrate-vite tags Vue and Svelte markup with data-nim
 tags: nimon, vite, vue, svelte, data-nim, tags
 order: 6
 ---
-Vanilla TypeScript, works with Vue and Svelte. Lives in `packages/nimonstrate-vite` beside the overlay, see [overlay.md](./overlay.md).
+A Vite plugin for Vue and Svelte, in the package of the overlay ([overlay.md](./overlay.md)): it tags markup for tests, injects the overlay in dev and strips every tag from a build.
 
 ```
 nimonstrate({ prefix: 'data-nim', overlay: true, autoTag: true,
@@ -58,8 +58,6 @@ Example:
 
 `tests run <id>` executes the steps in order, waits for each step's element so a test may cross routes, narrates the captions, puts the spotlight on each target and asserts each expect clause.
 
-One parser in `packages/nimonstrate-vite/src/overlay/tags.ts`, shared by the CLI injected world and the Vite runtime; Go receives JSON from it.
-
 ## Specs as code
 
 The plugin serves the runner of a `*.spec.ts`, `*.test.ts` or `*.nimon.ts` file in dev, the way Playwright's webServer and test runner pair, and nothing in a build.
@@ -68,12 +66,3 @@ The plugin serves the runner of a `*.spec.ts`, `*.test.ts` or `*.nimon.ts` file 
 2. `/@nimonstrate/test` is the virtual client module; `@playwright/test` resolves to it, and in the modules a runner entry reaches `fs`, `path` and `url`, with their `node:` names, resolve to it too and `import.meta.url` becomes the module's `file:` url. The runner entry re-exports the module, its default export included, so a Playwright config loads through Vite as well. It holds `test`, `expect`, `Page`, `Locator`, `APIRequestContext`, `defineConfig`, `devices` and the Node calls the runner gives, and sends every call to the daemon over the channel.
 3. `@nimling/nimonstrate-vite/test` exports Playwright compatible type declarations, trimmed from Playwright 1.62.1 to what the client implements. Map `@playwright/test` to it in `tsconfig` `paths` and `tsc` checks a spec. The runtime of the same import is the client module.
 4. A project with no Vite gets the same two paths from the daemon, bundled with esbuild; see [story.md](./story.md).
-
-## AI fallback
-
-Order: tags, role and name, text and label, css, set of marks ref, raw coordinates.
-
-1. `look marks` draws numbered boxes over every clickable from the overlay's index, saves a PNG, and returns `[{ref, role, name, box}]`.
-2. The calling agent reads the image and runs `click ref=12`; with nothing indexed (canvas, odd widgets) it runs `click @x,y` from the screenshot.
-3. `look` and `inspect a11y` are the cheaper text only modes.
-4. No embedded model: the agent driving the cli is the AI. `nimon auto "<goal>"` runs the `claude` cli in print mode with this skill, so the login is Claude Code's own and no api key exists in the tool.

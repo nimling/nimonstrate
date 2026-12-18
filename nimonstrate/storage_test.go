@@ -34,7 +34,7 @@ func TestACookieToAddNeedsAUrlOrADomainAndPath(t *testing.T) {
 		}
 	}
 	param, err := cookieParam(storedCookie{Name: "a", Value: "1", Domain: "x.test", Path: "/", Expires: 1900000000, SameSite: "None", Secure: true})
-	if err != nil || param.Expires == nil || param.SameSite != network.CookieSameSiteNone || !param.Secure {
+	if err != nil || param.Expires == 0 || param.SameSite != network.CookieSameSiteNone || !param.Secure {
 		t.Fatalf("got %+v, %v", param, err)
 	}
 }

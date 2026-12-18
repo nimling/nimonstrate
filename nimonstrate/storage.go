@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/network"
 	"github.com/nimling/nimbody/v2/cli"
 	"github.com/spf13/cobra"
@@ -166,8 +165,7 @@ func cookieParam(cookie storedCookie) (*network.CookieParam, error) {
 		return nil, cli.Rejected("Cookie sameSite is Strict, Lax or None, got "+cookie.SameSite, "")
 	}
 	if cookie.Expires > 0 {
-		expires := cdp.TimeSinceEpoch(time.Unix(int64(cookie.Expires), 0))
-		param.Expires = &expires
+		param.Expires = epochOf(time.Unix(int64(cookie.Expires), 0))
 	}
 	return param, nil
 }

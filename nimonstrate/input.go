@@ -15,6 +15,24 @@ import (
 
 const moveHz = 60
 
+type keyModifier int64
+
+const (
+	keyModifierAlt   keyModifier = 1
+	keyModifierCtrl  keyModifier = 2
+	keyModifierMeta  keyModifier = 4
+	keyModifierShift keyModifier = 8
+)
+
+type mouseKind = input.DispatchMouseEventType
+
+const (
+	mousePressed  = input.DispatchMouseEventTypeMousePressed
+	mouseReleased = input.DispatchMouseEventTypeMouseReleased
+	mouseMoved    = input.DispatchMouseEventTypeMouseMoved
+	mouseWheel    = input.DispatchMouseEventTypeMouseWheel
+)
+
 func (s *Session) cursor() (float64, float64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -49,7 +67,7 @@ func (s *Session) moveTo(x float64, y float64, button input.MouseButton) error {
 	instant := s.instant
 	s.mu.Unlock()
 	if distance < 1 || instant {
-		return s.mouse(input.MouseMoved, x, y, button, 0)
+		return s.mouse(mouseMoved, x, y, button, 0)
 	}
 	duration := s.travel(distance)
 	steps := int(math.Max(2, float64(duration)/float64(time.Second)*moveHz))
@@ -62,7 +80,7 @@ func (s *Session) moveTo(x float64, y float64, button input.MouseButton) error {
 		t := ease(float64(i) / float64(steps))
 		px := (1-t)*(1-t)*fromX + 2*(1-t)*t*controlX + t*t*x
 		py := (1-t)*(1-t)*fromY + 2*(1-t)*t*controlY + t*t*y
-		if err := s.mouse(input.MouseMoved, px, py, button, 0); err != nil {
+		if err := s.mouse(mouseMoved, px, py, button, 0); err != nil {
 			return err
 		}
 		time.Sleep(tick)
@@ -70,14 +88,14 @@ func (s *Session) moveTo(x float64, y float64, button input.MouseButton) error {
 	return nil
 }
 
-func (s *Session) mouse(kind input.MouseType, x float64, y float64, button input.MouseButton, count int64) error {
+func (s *Session) mouse(kind mouseKind, x float64, y float64, button input.MouseButton, count int64) error {
 	s.mu.Lock()
 	held := s.held
 	s.mu.Unlock()
 	if err := s.driver.mouse(kind, x, y, button, count, held); err != nil {
 		return err
 	}
-	if kind == input.MouseMoved {
+	if kind == mouseMoved {
 		s.setCursor(x, y)
 		_, _ = s.overlay("cursor", x, y)
 	}
@@ -100,22 +118,22 @@ func parsePosition(text string) (*point, error) {
 	return &point{X: x, Y: y}, nil
 }
 
-var modifierRunes = map[input.Modifier]string{
-	input.ModifierShift: "\u010d",
-	input.ModifierCtrl:  "\u0105",
-	input.ModifierAlt:   "\u0102",
-	input.ModifierMeta:  "\u0109",
+var modifierRunes = map[keyModifier]string{
+	keyModifierShift: "\u010d",
+	keyModifierCtrl:  "\u0105",
+	keyModifierAlt:   "\u0102",
+	keyModifierMeta:  "\u0109",
 }
 
-func controlOrMeta() input.Modifier {
+func controlOrMeta() keyModifier {
 	if runtime.GOOS == "darwin" {
-		return input.ModifierMeta
+		return keyModifierMeta
 	}
-	return input.ModifierCtrl
+	return keyModifierCtrl
 }
 
-func parseModifiers(names []string) ([]input.Modifier, error) {
-	var out []input.Modifier
+func parseModifiers(names []string) ([]keyModifier, error) {
+	var out []keyModifier
 	for _, name := range names {
 		modifier, found := modifierKeys[strings.ToLower(strings.TrimSpace(name))]
 		if !found {
@@ -126,11 +144,11 @@ func parseModifiers(names []string) ([]input.Modifier, error) {
 	return out, nil
 }
 
-func (s *Session) heldModifiers() []input.Modifier {
+func (s *Session) heldModifiers() []keyModifier {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var out []input.Modifier
-	for _, modifier := range []input.Modifier{input.ModifierAlt, input.ModifierCtrl, input.ModifierMeta, input.ModifierShift} {
+	var out []keyModifier
+	for _, modifier := range []keyModifier{keyModifierAlt, keyModifierCtrl, keyModifierMeta, keyModifierShift} {
 		if s.held&modifier != 0 {
 			out = append(out, modifier)
 		}
@@ -138,8 +156,8 @@ func (s *Session) heldModifiers() []input.Modifier {
 	return out
 }
 
-func (s *Session) holdModifiers(modifiers []input.Modifier) (func(), error) {
-	var added []input.Modifier
+func (s *Session) holdModifiers(modifiers []keyModifier) (func(), error) {
+	var added []keyModifier
 	release := func() {
 		for index := len(added) - 1; index >= 0; index-- {
 			_ = s.keyboard("up", modifierRunes[added[index]])
@@ -162,7 +180,7 @@ func (s *Session) holdModifiers(modifiers []input.Modifier) (func(), error) {
 }
 
 func (s *Session) keyboard(action string, key string) error {
-	modifier, isModifier := input.Modifier(0), false
+	modifier, isModifier := keyModifier(0), false
 	for one, name := range modifierRunes {
 		if name == key {
 			modifier, isModifier = one, true
@@ -236,7 +254,7 @@ func (s *Session) click(request clickRequest) (hit, error) {
 		if request.Trial {
 			return found, nil
 		}
-		if err := s.moveTo(x, y, input.None); err != nil {
+		if err := s.moveTo(x, y, input.MouseButtonNone); err != nil {
 			return hit{}, err
 		}
 		blocked := ""
@@ -253,12 +271,12 @@ func (s *Session) click(request clickRequest) (hit, error) {
 			}
 			_, _ = s.overlay("press", x, y)
 			for i := int64(1); i <= count; i++ {
-				if err := s.mouse(input.MousePressed, x, y, button, i); err != nil {
+				if err := s.mouse(mousePressed, x, y, button, i); err != nil {
 					release()
 					return hit{}, err
 				}
 				time.Sleep(hold)
-				if err := s.mouse(input.MouseReleased, x, y, button, i); err != nil {
+				if err := s.mouse(mouseReleased, x, y, button, i); err != nil {
 					release()
 					return hit{}, err
 				}
@@ -398,7 +416,7 @@ func (s *Session) mouseAction(request mouseRequest) error {
 	pressed := s.button
 	s.mu.Unlock()
 	if pressed == "" {
-		pressed = input.None
+		pressed = input.MouseButtonNone
 	}
 	switch request.Action {
 	case "move":
@@ -407,15 +425,15 @@ func (s *Session) mouseAction(request mouseRequest) error {
 		}
 		for i := 1; i <= request.Steps; i++ {
 			step := float64(i) / float64(request.Steps)
-			if err := s.mouse(input.MouseMoved, x+(request.X-x)*step, y+(request.Y-y)*step, pressed, 0); err != nil {
+			if err := s.mouse(mouseMoved, x+(request.X-x)*step, y+(request.Y-y)*step, pressed, 0); err != nil {
 				return err
 			}
 		}
 		return nil
 	case "down", "up":
-		kind := input.MousePressed
+		kind := mousePressed
 		if request.Action == "up" {
-			kind = input.MouseReleased
+			kind = mouseReleased
 		}
 		if err := s.mouse(kind, x, y, button, max(request.Count, 1)); err != nil {
 			return err
@@ -423,7 +441,7 @@ func (s *Session) mouseAction(request mouseRequest) error {
 		s.mu.Lock()
 		s.button = button
 		if request.Action == "up" {
-			s.button = input.None
+			s.button = input.MouseButtonNone
 		}
 		s.mu.Unlock()
 		if request.Action == "down" {
@@ -443,7 +461,7 @@ func (s *Session) hover(target string, timeout string) (hit, error) {
 	if err != nil {
 		return hit{}, err
 	}
-	if err := s.moveTo(found.CX, found.CY, input.None); err != nil {
+	if err := s.moveTo(found.CX, found.CY, input.MouseButtonNone); err != nil {
 		return hit{}, err
 	}
 	s.afterAction()
@@ -462,19 +480,19 @@ func (s *Session) drag(from string, to string, timeout string) error {
 	if err != nil {
 		return err
 	}
-	if err := s.moveTo(start.CX, start.CY, input.None); err != nil {
+	if err := s.moveTo(start.CX, start.CY, input.MouseButtonNone); err != nil {
 		return err
 	}
 	_, _ = s.overlay("press", start.CX, start.CY)
-	if err := s.mouse(input.MousePressed, start.CX, start.CY, input.Left, 1); err != nil {
+	if err := s.mouse(mousePressed, start.CX, start.CY, input.MouseButtonLeft, 1); err != nil {
 		return err
 	}
 	time.Sleep(80 * time.Millisecond)
-	if err := s.moveTo(end.CX, end.CY, input.Left); err != nil {
+	if err := s.moveTo(end.CX, end.CY, input.MouseButtonLeft); err != nil {
 		return err
 	}
 	time.Sleep(80 * time.Millisecond)
-	if err := s.mouse(input.MouseReleased, end.CX, end.CY, input.Left, 1); err != nil {
+	if err := s.mouse(mouseReleased, end.CX, end.CY, input.MouseButtonLeft, 1); err != nil {
 		return err
 	}
 	_, _ = s.overlay("release")
@@ -489,7 +507,7 @@ func (s *Session) scroll(target string, dy float64, timeout string) error {
 		if err != nil {
 			return err
 		}
-		if err := s.moveTo(found.CX, found.CY, input.None); err != nil {
+		if err := s.moveTo(found.CX, found.CY, input.MouseButtonNone); err != nil {
 			return err
 		}
 		x, y = found.CX, found.CY
@@ -577,10 +595,10 @@ var namedKeys = map[string]string{
 	"end":        kb.End,
 	"pageup":     kb.PageUp,
 	"pagedown":   kb.PageDown,
-	"shift":      modifierRunes[input.ModifierShift],
-	"control":    modifierRunes[input.ModifierCtrl],
-	"alt":        modifierRunes[input.ModifierAlt],
-	"meta":       modifierRunes[input.ModifierMeta],
+	"shift":      modifierRunes[keyModifierShift],
+	"control":    modifierRunes[keyModifierCtrl],
+	"alt":        modifierRunes[keyModifierAlt],
+	"meta":       modifierRunes[keyModifierMeta],
 	"f1":         kb.F1,
 	"f2":         kb.F2,
 	"f3":         kb.F3,
@@ -595,26 +613,26 @@ var namedKeys = map[string]string{
 	"f12":        kb.F12,
 }
 
-var modifierKeys = map[string]input.Modifier{
+var modifierKeys = map[string]keyModifier{
 	"controlormeta": controlOrMeta(),
-	"meta":          input.ModifierMeta,
-	"cmd":           input.ModifierMeta,
-	"command":       input.ModifierMeta,
-	"ctrl":          input.ModifierCtrl,
-	"control":       input.ModifierCtrl,
-	"alt":           input.ModifierAlt,
-	"option":        input.ModifierAlt,
-	"shift":         input.ModifierShift,
+	"meta":          keyModifierMeta,
+	"cmd":           keyModifierMeta,
+	"command":       keyModifierMeta,
+	"ctrl":          keyModifierCtrl,
+	"control":       keyModifierCtrl,
+	"alt":           keyModifierAlt,
+	"option":        keyModifierAlt,
+	"shift":         keyModifierShift,
 }
 
-var modifierLabels = map[input.Modifier]string{
-	input.ModifierMeta:  "⌘",
-	input.ModifierCtrl:  "⌃",
-	input.ModifierAlt:   "⌥",
-	input.ModifierShift: "⇧",
+var modifierLabels = map[keyModifier]string{
+	keyModifierMeta:  "⌘",
+	keyModifierCtrl:  "⌃",
+	keyModifierAlt:   "⌥",
+	keyModifierShift: "⇧",
 }
 
-func parseKeys(text string) (string, []input.Modifier, string, error) {
+func parseKeys(text string) (string, []keyModifier, string, error) {
 	parts := splitKeys(text)
 	if strings.HasSuffix(strings.TrimSpace(text), "+") {
 		return "", nil, "", cli.Rejected("a chord ends with a key, got "+text, "")
@@ -622,7 +640,7 @@ func parseKeys(text string) (string, []input.Modifier, string, error) {
 	if len(parts) == 0 {
 		return "", nil, "", cli.Rejected("name a key such as Enter, Tab or Meta+K", "")
 	}
-	var modifiers []input.Modifier
+	var modifiers []keyModifier
 	var labels []string
 	key := ""
 	for index, part := range parts {
@@ -731,7 +749,7 @@ func (s *Session) selectOption(target string, options []selectOption, timeout st
 		if err != nil {
 			return nil, err
 		}
-		if err := s.moveTo(found.CX, found.CY, input.None); err != nil {
+		if err := s.moveTo(found.CX, found.CY, input.MouseButtonNone); err != nil {
 			return nil, err
 		}
 		object, err := s.elementObject(target, timeout)
@@ -877,7 +895,7 @@ func (s *Session) fill(target string, value string, timeout string) error {
 	if err != nil {
 		return err
 	}
-	if err := s.moveTo(found.CX, found.CY, input.None); err != nil {
+	if err := s.moveTo(found.CX, found.CY, input.MouseButtonNone); err != nil {
 		return err
 	}
 	object, err := s.elementObject(target, timeout)

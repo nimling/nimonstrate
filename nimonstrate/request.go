@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/network"
 	"github.com/nimling/nimbody/v2/cli"
 	"github.com/spf13/cobra"
@@ -148,8 +147,7 @@ func (s *Session) storeCookies(target *url.URL, response *http.Response) {
 			expires = cookie.Expires
 		}
 		if !expires.IsZero() {
-			stamp := cdp.TimeSinceEpoch(expires)
-			param.Expires = &stamp
+			param.Expires = epochOf(expires)
 		}
 		params = append(params, param)
 	}

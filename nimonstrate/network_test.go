@@ -1,7 +1,6 @@
 package nimonstrate
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -181,7 +180,7 @@ func TestExchangeKeepsWholeBodies(t *testing.T) {
 	sent := `{"name":"Door","password":"hunter2"}`
 	s.onRequest(&network.EventRequestWillBeSent{RequestID: "1", Type: network.ResourceTypeFetch, Request: &network.Request{
 		URL: "http://shop.test/api/code", Method: "POST", Headers: network.Headers{"content-type": "application/json"},
-		PostDataEntries: []*network.PostDataEntry{{Bytes: base64.StdEncoding.EncodeToString([]byte(sent))}},
+		PostDataEntries: []*network.PostDataEntry{{Bytes: []byte(sent)}},
 	}})
 	s.onResponse(&network.EventResponseReceived{RequestID: "1", Response: &network.Response{Status: 201, StatusText: "Created", MimeType: "application/json"}})
 	s.onFinished(&network.EventLoadingFinished{RequestID: "1"})

@@ -77,11 +77,11 @@ var geckoKeys = map[string]string{
 	"F12":        "\ue03c",
 }
 
-var geckoModifiers = map[input.Modifier]string{
-	input.ModifierShift: "\ue008",
-	input.ModifierCtrl:  "\ue009",
-	input.ModifierAlt:   "\ue00a",
-	input.ModifierMeta:  "\ue03d",
+var geckoModifiers = map[keyModifier]string{
+	keyModifierShift: "\ue008",
+	keyModifierCtrl:  "\ue009",
+	keyModifierAlt:   "\ue00a",
+	keyModifierMeta:  "\ue03d",
 }
 
 type gecko struct {
@@ -1123,21 +1123,21 @@ func (g *gecko) act(source geckoSource) error {
 
 func geckoButton(button input.MouseButton) int {
 	switch button {
-	case input.Middle:
+	case input.MouseButtonMiddle:
 		return 1
-	case input.Right:
+	case input.MouseButtonRight:
 		return 2
 	}
 	return 0
 }
 
-func (g *gecko) mouse(kind input.MouseType, x float64, y float64, button input.MouseButton, count int64, modifiers input.Modifier) error {
+func (g *gecko) mouse(kind mouseKind, x float64, y float64, button input.MouseButton, count int64, modifiers keyModifier) error {
 	move := geckoAction{Type: "pointerMove", X: math.Round(x), Y: math.Round(y)}
 	actions := []geckoAction{move}
 	switch kind {
-	case input.MousePressed:
+	case mousePressed:
 		actions = append(actions, geckoAction{Type: "pointerDown", Button: geckoButton(button)})
-	case input.MouseReleased:
+	case mouseReleased:
 		actions = append(actions, geckoAction{Type: "pointerUp", Button: geckoButton(button)})
 	}
 	return g.act(geckoSource{Type: "pointer", ID: "mouse", Parameters: &geckoPointer{PointerType: "mouse"}, Actions: actions})
@@ -1193,7 +1193,7 @@ func geckoKey(key string) string {
 	return key
 }
 
-func (g *gecko) keyActions(key string, modifiers []input.Modifier, down bool, up bool) error {
+func (g *gecko) keyActions(key string, modifiers []keyModifier, down bool, up bool) error {
 	value := geckoKey(key)
 	var actions []geckoAction
 	for _, modifier := range modifiers {
@@ -1211,15 +1211,15 @@ func (g *gecko) keyActions(key string, modifiers []input.Modifier, down bool, up
 	return g.act(geckoSource{Type: "key", ID: "keyboard", Actions: actions})
 }
 
-func (g *gecko) key(key string, modifiers []input.Modifier) error {
+func (g *gecko) key(key string, modifiers []keyModifier) error {
 	return g.keyActions(key, modifiers, true, true)
 }
 
-func (g *gecko) keyDown(key string, modifiers []input.Modifier) error {
+func (g *gecko) keyDown(key string, modifiers []keyModifier) error {
 	return g.keyActions(key, nil, true, false)
 }
 
-func (g *gecko) keyUp(key string, modifiers []input.Modifier) error {
+func (g *gecko) keyUp(key string, modifiers []keyModifier) error {
 	return g.keyActions(key, nil, false, true)
 }
 
@@ -1658,8 +1658,8 @@ func geckoSameSite(value string) network.CookieSameSite {
 func (g *gecko) setCookies(params []*network.CookieParam) error {
 	for _, param := range params {
 		cookie := geckoCookie{Name: param.Name, Value: geckoText{Type: "string", Value: param.Value}, Domain: param.Domain, Path: param.Path, Secure: param.Secure, HTTPOnly: param.HTTPOnly, SameSite: strings.ToLower(string(param.SameSite))}
-		if param.Expires != nil {
-			cookie.Expiry = param.Expires.Time().Unix()
+		if param.Expires != 0 {
+			cookie.Expiry = epochTime(param.Expires).Unix()
 		}
 		if err := g.b.send("storage.setCookie", geckoSetCookie{Cookie: cookie, Partition: g.partition()}, nil); err != nil {
 			return err
@@ -1717,7 +1717,11 @@ func (g *gecko) screencast(on bool) error {
 				if err != nil {
 					continue
 				}
-				g.s.onFrame(data, at, func() {})
+				raw, err := base64.StdEncoding.DecodeString(data)
+				if err != nil {
+					continue
+				}
+				g.s.onFrame(raw, at, func() {})
 			}
 		}
 	}()

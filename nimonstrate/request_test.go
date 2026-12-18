@@ -36,9 +36,9 @@ func (d *requestDriver) setCookies(params []*network.CookieParam) error {
 			}
 		}
 		d.jar = kept
-		stored := &network.Cookie{Name: param.Name, Value: param.Value, Domain: param.Domain, Path: param.Path, Secure: param.Secure, Session: param.Expires == nil, Expires: -1}
-		if param.Expires != nil {
-			stored.Expires = float64(param.Expires.Time().Unix())
+		stored := &network.Cookie{Name: param.Name, Value: param.Value, Domain: param.Domain, Path: param.Path, Secure: param.Secure, Session: param.Expires == 0, Expires: -1}
+		if param.Expires != 0 {
+			stored.Expires = float64(epochTime(param.Expires).Unix())
 		}
 		if stored.Expires > 0 && stored.Expires*1000 < float64(time.Now().UnixMilli()) {
 			continue

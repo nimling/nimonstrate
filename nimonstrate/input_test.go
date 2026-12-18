@@ -53,7 +53,7 @@ func (d *pageDriver) callOn(target handle, function string, args ...any) (json.R
 
 func (d *pageDriver) release(handle) {}
 
-func (d *pageDriver) mouse(kind input.MouseType, x float64, y float64, button input.MouseButton, count int64, modifiers input.Modifier) error {
+func (d *pageDriver) mouse(kind mouseKind, x float64, y float64, button input.MouseButton, count int64, modifiers keyModifier) error {
 	d.calls = append(d.calls, "mouse "+string(kind)+" "+ftoa(x)+","+ftoa(y)+" "+string(button)+" "+itoa(int(count))+" "+itoa(int(modifiers)))
 	return nil
 }
@@ -68,17 +68,17 @@ func (d *pageDriver) touch(x float64, y float64) error {
 	return nil
 }
 
-func (d *pageDriver) key(key string, modifiers []input.Modifier) error {
+func (d *pageDriver) key(key string, modifiers []keyModifier) error {
 	d.calls = append(d.calls, "key "+key)
 	return nil
 }
 
-func (d *pageDriver) keyDown(key string, modifiers []input.Modifier) error {
+func (d *pageDriver) keyDown(key string, modifiers []keyModifier) error {
 	d.calls = append(d.calls, "down "+key)
 	return nil
 }
 
-func (d *pageDriver) keyUp(key string, modifiers []input.Modifier) error {
+func (d *pageDriver) keyUp(key string, modifiers []keyModifier) error {
 	d.calls = append(d.calls, "up "+key)
 	return nil
 }
@@ -156,13 +156,13 @@ func TestTapFocusBlurDispatchKeyboardAndMouse(t *testing.T) {
 	if err := s.dispatch("role=button", "click", `{detail`, "0"); err == nil {
 		t.Fatal("an init that is not json is sent")
 	}
-	if err := s.keyboard("down", modifierRunes[input.ModifierShift]); err != nil || s.held != input.ModifierShift {
+	if err := s.keyboard("down", modifierRunes[keyModifierShift]); err != nil || s.held != keyModifierShift {
 		t.Fatalf("keyboard down Shift holds %v: %v", s.held, err)
 	}
 	if err := s.typeText("", "ab", 0, ""); err != nil || strings.Join(driven.kept("key"), "|") != "key a|key b" {
 		t.Fatalf("type is not one key event a character: %v", driven.calls)
 	}
-	if err := s.keyboard("up", modifierRunes[input.ModifierShift]); err != nil || s.held != 0 {
+	if err := s.keyboard("up", modifierRunes[keyModifierShift]); err != nil || s.held != 0 {
 		t.Fatalf("keyboard up Shift leaves %v", s.held)
 	}
 	if err := s.insert("cd", 0); err != nil || strings.Join(driven.kept("insert"), "") != "insert cd" {
@@ -171,10 +171,10 @@ func TestTapFocusBlurDispatchKeyboardAndMouse(t *testing.T) {
 	if err := s.mouseAction(mouseRequest{Action: "move", X: 10, Y: 20, Steps: 2}); err != nil || strings.Join(driven.kept("mouse mouseMoved"), "|") != "mouse mouseMoved 5.00,10.00 none 0 0|mouse mouseMoved 10.00,20.00 none 0 0" {
 		t.Fatalf("a move in two steps is %v", driven.kept("mouse mouseMoved"))
 	}
-	if err := s.mouseAction(mouseRequest{Action: "down", Button: "right"}); err != nil || s.button != input.Right {
+	if err := s.mouseAction(mouseRequest{Action: "down", Button: "right"}); err != nil || s.button != input.MouseButtonRight {
 		t.Fatalf("mouse down holds %v: %v", s.button, err)
 	}
-	if err := s.mouseAction(mouseRequest{Action: "up", Button: "right"}); err != nil || s.button != input.None {
+	if err := s.mouseAction(mouseRequest{Action: "up", Button: "right"}); err != nil || s.button != input.MouseButtonNone {
 		t.Fatalf("mouse up leaves %v", s.button)
 	}
 	if err := s.mouseAction(mouseRequest{Action: "wheel", DX: 1, DY: 300}); err != nil || strings.Join(driven.kept("wheel"), "") != "wheel 1.00,300.00" {

@@ -2,8 +2,10 @@ package nimonstrate
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,6 +22,7 @@ import (
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/cdproto/target"
 	"github.com/chromedp/chromedp"
+	chromeremote "github.com/chromedp/chromedp/remote"
 	"github.com/nimling/nimbody/v2/cli"
 )
 
@@ -68,7 +71,7 @@ type Session struct {
 	frame        cdp.FrameID
 	cursorX      float64
 	cursorY      float64
-	held         input.Modifier
+	held         keyModifier
 	button       input.MouseButton
 	console      []logLine
 	requests     []logLine
@@ -147,7 +150,7 @@ func newSession(parent context.Context, options serveOptions) (*Session, error) 
 			dropTab(wsURL, options.Target, browserContext)
 		}
 	}()
-	allocCtx, allocCancel := chromedp.NewRemoteAllocator(parent, wsURL, chromedp.NoModifyURL)
+	allocCtx, allocCancel := chromeremote.NewAllocator(parent, wsURL)
 	var contextOptions []chromedp.ContextOption
 	if options.Target != "" {
 		contextOptions = append(contextOptions, chromedp.WithTargetID(target.ID(options.Target)))
@@ -156,7 +159,7 @@ func newSession(parent context.Context, options serveOptions) (*Session, error) 
 	stop := func() { allocCancel(); cancel() }
 	session := startSession(options, launched, browserName, browserPID, ownTab)
 	session.ctx, session.cancel, session.closeTab, session.context = ctx, stop, closeTab, browserContext
-	if err := chromedp.Run(ctx); err != nil {
+	if err := chromedp.Do(ctx); err != nil {
 		session.cancel()
 		return nil, &cli.Error{Code: cli.ExitFailure, Message: "could not attach to the browser", Cause: err}
 	}
@@ -164,11 +167,10 @@ func newSession(parent context.Context, options serveOptions) (*Session, error) 
 	session.driver = driven
 	driven.listen()
 	if options.Focus {
-		_ = target.ActivateTarget(target.ID(options.Target)).Do(driven.browserExecutor())
+		_ = perform(driven.browserExecutor(), target.ActivateTarget, target.ActivateTargetParams{TargetID: target.ID(options.Target)})
 	}
 	if launched == nil && !ownTab {
-		var metrics []float64
-		if err := chromedp.Run(ctx, chromedp.Evaluate("[innerWidth, innerHeight, devicePixelRatio]", &metrics)); err == nil && len(metrics) == 3 {
+		if metrics, err := chromedp.Run(ctx, chromedp.Evaluate[[]float64]("[innerWidth, innerHeight, devicePixelRatio]")); err == nil && len(metrics) == 3 {
 			session.width, session.height, session.scale = int(metrics[0]), int(metrics[1]), metrics[2]
 			session.scaleDefault = false
 		}
@@ -184,7 +186,7 @@ func newSession(parent context.Context, options serveOptions) (*Session, error) 
 func (c *chromium) listen() {
 	s := c.s
 	owner := s.ctx
-	chromedp.ListenTarget(s.ctx, func(ev any) {
+	_ = chromedp.Listen(s.ctx, func(ev any) {
 		s.mu.Lock()
 		bound := s.ctx == owner
 		s.mu.Unlock()
@@ -218,9 +220,9 @@ func (c *chromium) listen() {
 			go s.onDialog(dialogEvent{Type: event.Type.String(), Message: event.Message, DefaultValue: event.DefaultPrompt})
 		case *page.EventFileChooserOpened:
 			go func(node cdp.BackendNodeID, multiple bool) {
-				resolved, err := dom.ResolveNode().WithBackendNodeID(node).Do(c.executor())
+				resolved, err := relay(c.executor(), dom.ResolveNode, dom.ResolveNodeParams{BackendNodeID: node})
 				if err == nil {
-					s.onChooser(strconv.FormatInt(int64(node), 10), handle{object: resolved.ObjectID, node: node}, multiple)
+					s.onChooser(strconv.FormatInt(int64(node), 10), handle{object: resolved.Object.ObjectID, node: node}, multiple)
 				}
 			}(event.BackendNodeID, event.Mode == page.FileChooserOpenedModeSelectMultiple)
 		case *fetch.EventAuthRequired:
@@ -232,11 +234,11 @@ func (c *chromium) listen() {
 			s.emit("websocket", socketEvent{ID: string(event.RequestID), URL: event.URL})
 		case *network.EventWebSocketFrameSent:
 			if event.Response != nil {
-				s.emit("websocket.frame", socketEvent{ID: string(event.RequestID), Sent: true, Payload: event.Response.PayloadData, Opcode: int(event.Response.Opcode)})
+				s.emit("websocket.frame", socketEvent{ID: string(event.RequestID), Sent: true, Payload: socketPayload(event.Response), Opcode: int(event.Response.Opcode)})
 			}
 		case *network.EventWebSocketFrameReceived:
 			if event.Response != nil {
-				s.emit("websocket.frame", socketEvent{ID: string(event.RequestID), Payload: event.Response.PayloadData, Opcode: int(event.Response.Opcode)})
+				s.emit("websocket.frame", socketEvent{ID: string(event.RequestID), Payload: socketPayload(event.Response), Opcode: int(event.Response.Opcode)})
 			}
 		case *network.EventWebSocketClosed:
 			s.emit("websocket.close", socketEvent{ID: string(event.RequestID)})
@@ -296,10 +298,12 @@ func (c *chromium) listen() {
 			}
 		case *page.EventScreencastFrame:
 			at := time.Now()
-			if event.Metadata != nil && event.Metadata.Timestamp != nil {
-				at = event.Metadata.Timestamp.Time()
+			if event.Metadata != nil && event.Metadata.Timestamp != 0 {
+				at = epochTime(event.Metadata.Timestamp)
 			}
-			s.onFrame(event.Data, at, func() { _ = page.ScreencastFrameAck(event.SessionID).Do(c.executor()) })
+			s.onFrame(event.Data, at, func() {
+				_ = perform(c.executor(), page.ScreencastFrameAck, page.ScreencastFrameAckParams{SessionID: event.SessionID})
+			})
 		case *fetch.EventRequestPaused:
 			go s.onPaused(event)
 		case *runtime.EventBindingCalled:
@@ -407,46 +411,55 @@ func (s *Session) frameInto(frame frameScope, result any, method string, args ..
 	return json.Unmarshal(raw, result)
 }
 
-func browserConnection(ctx context.Context, wsURL string) (context.Context, context.CancelFunc, error) {
+func browserConnection(ctx context.Context, wsURL string) (endpoint, context.CancelFunc, error) {
 	ctx, cancel := context.WithCancel(ctx)
-	connection, err := chromedp.NewBrowser(ctx, wsURL)
-	if err != nil {
+	failed := func(err error) (endpoint, context.CancelFunc, error) {
 		cancel()
-		return nil, nil, &cli.Error{Code: cli.ExitFailure, Message: "could not reach the browser", Cause: err}
+		return endpoint{}, nil, &cli.Error{Code: cli.ExitFailure, Message: "could not reach the browser", Cause: err}
 	}
-	return cdp.WithExecutor(ctx, connection), cancel, nil
+	conn, err := chromeremote.DialContext(ctx, wsURL)
+	if err != nil {
+		return failed(err)
+	}
+	connection, err := chromedp.NewBrowserTransport(ctx, conn)
+	if err != nil {
+		_ = conn.Close()
+		return failed(err)
+	}
+	return endpoint{ctx: ctx, session: connection}, cancel, nil
 }
 
 func newTab(ctx context.Context, wsURL string, options serveOptions) (string, cdp.BrowserContextID, bool, error) {
-	executor, cancel, err := browserConnection(ctx, wsURL)
+	at, cancel, err := browserConnection(ctx, wsURL)
 	if err != nil {
 		return "", "", false, err
 	}
 	defer cancel()
-	targets, err := target.GetTargets().Do(executor)
+	listed, err := relay(at, target.GetTargets, target.GetTargetsParams{})
 	if err != nil {
 		return "", "", false, err
 	}
-	private, err := target.GetBrowserContexts().Do(executor)
+	contexts, err := relay(at, target.GetBrowserContexts, cdp.Empty{})
 	if err != nil {
 		return "", "", false, err
 	}
+	private := contexts.BrowserContextIDs
 	var pages []*target.Info
-	for _, info := range targets {
+	for _, info := range listed.TargetInfos {
 		if info.Type == "page" && !slices.Contains(private, info.BrowserContextID) {
 			pages = append(pages, info)
 		}
 	}
 	if options.Isolated {
-		created, err := target.CreateBrowserContext().Do(executor)
+		created, err := relay(at, target.CreateBrowserContext, target.CreateBrowserContextParams{})
 		if err != nil {
 			return "", "", false, &cli.Error{Code: cli.ExitFailure, Message: "could not open a private context in the browser", Cause: err}
 		}
-		tab, err := target.CreateTarget("about:blank").WithBrowserContextID(created).WithNewWindow(true).WithBackground(true).Do(executor)
+		tab, err := relay(at, target.CreateTarget, target.CreateTargetParams{URL: "about:blank", BrowserContextID: created.BrowserContextID, NewWindow: new(true), Background: new(true)})
 		if err != nil {
 			return "", "", false, &cli.Error{Code: cli.ExitFailure, Message: "could not open a tab in the private context", Cause: err}
 		}
-		return string(tab), created, true, nil
+		return string(tab.TargetID), created.BrowserContextID, true, nil
 	}
 	if !options.NewTab {
 		free := func(info *target.Info) bool {
@@ -463,24 +476,24 @@ func newTab(ctx context.Context, wsURL string, options serveOptions) (string, cd
 			}
 		}
 	}
-	tab, err := target.CreateTarget("about:blank").WithBackground(true).WithNewWindow(len(pages) == 0).Do(executor)
+	tab, err := relay(at, target.CreateTarget, target.CreateTargetParams{URL: "about:blank", Background: new(true), NewWindow: new(len(pages) == 0)})
 	if err != nil {
 		return "", "", false, &cli.Error{Code: cli.ExitFailure, Message: "could not open a tab in the browser", Cause: err}
 	}
-	return string(tab), "", options.NewTab, nil
+	return string(tab.TargetID), "", options.NewTab, nil
 }
 
 func dropTab(wsURL string, tab string, created cdp.BrowserContextID) {
-	executor, cancel, err := browserConnection(context.Background(), wsURL)
+	at, cancel, err := browserConnection(context.Background(), wsURL)
 	if err != nil {
 		return
 	}
 	defer cancel()
 	if created != "" {
-		_ = target.DisposeBrowserContext(created).Do(executor)
+		_ = perform(at, target.DisposeBrowserContext, target.DisposeBrowserContextParams{BrowserContextID: created})
 		return
 	}
-	_ = target.CloseTarget(target.ID(tab)).Do(executor)
+	_ = perform(at, target.CloseTarget, target.CloseTargetParams{TargetID: target.ID(tab)})
 }
 
 var errNoHistory = errors.New("no page that way")
@@ -609,4 +622,20 @@ func (s *Session) shared() bool {
 		return driven.b.dependents() > 0
 	}
 	return false
+}
+
+func epochTime(stamp cdp.TimeSinceEpoch) time.Time {
+	seconds := float64(stamp)
+	return time.Unix(int64(seconds), int64((seconds-math.Floor(seconds))*1e9))
+}
+
+func epochOf(at time.Time) cdp.TimeSinceEpoch {
+	return cdp.TimeSinceEpoch(float64(at.UnixNano()) / 1e9)
+}
+
+func socketPayload(frame *network.WebSocketFrame) string {
+	if frame.Opcode == 1 {
+		return string(frame.PayloadData)
+	}
+	return base64.StdEncoding.EncodeToString(frame.PayloadData)
 }

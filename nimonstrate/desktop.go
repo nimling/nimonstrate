@@ -20,7 +20,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chromedp/cdproto/input"
 	"github.com/chromedp/chromedp/kb"
 	"github.com/nimling/nimbody/v2/cli"
 	"github.com/spf13/cobra"
@@ -1099,7 +1098,7 @@ var macKeys = map[string]int{
 	kb.F7: 0x62, kb.F8: 0x64, kb.F9: 0x65, kb.F10: 0x6D, kb.F11: 0x67, kb.F12: 0x6F,
 }
 
-var macFlags = map[input.Modifier]uint64{input.ModifierShift: 0x20000, input.ModifierCtrl: 0x40000, input.ModifierAlt: 0x80000, input.ModifierMeta: 0x100000}
+var macFlags = map[keyModifier]uint64{keyModifierShift: 0x20000, keyModifierCtrl: 0x40000, keyModifierAlt: 0x80000, keyModifierMeta: 0x100000}
 
 var macText = map[string]string{
 	kb.Enter: "\r", kb.Tab: "\t", kb.Backspace: "\x7f", kb.Escape: "\x1b", kb.Delete: "\uF728",
@@ -1131,9 +1130,9 @@ func desktopPress(request desktopRequest) error {
 	if !named {
 		text = key
 	}
-	if shifted, found := macShifted[key]; found && flags&macFlags[input.ModifierShift] != 0 {
+	if shifted, found := macShifted[key]; found && flags&macFlags[keyModifierShift] != 0 {
 		text = shifted
-	} else if !named && flags&macFlags[input.ModifierShift] != 0 {
+	} else if !named && flags&macFlags[keyModifierShift] != 0 {
 		text = strings.ToUpper(key)
 	}
 	var acted desktopActed

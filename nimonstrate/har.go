@@ -301,8 +301,8 @@ func (s *Session) harRequest(event *network.EventRequestWillBeSent) {
 	}
 	headers := harHeaders(plainHeaders(event.Request.Headers))
 	started := time.Now()
-	if event.WallTime != nil {
-		started = event.WallTime.Time()
+	if event.WallTime != 0 {
+		started = epochTime(event.WallTime)
 	}
 	entry := &harEntry{
 		StartedDateTime: started.UTC().Format(time.RFC3339Nano),

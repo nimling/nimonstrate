@@ -2,7 +2,6 @@ package nimonstrate
 
 import (
 	"bytes"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -191,9 +190,7 @@ func (s *Session) exchangesSince(seq int) []exchange {
 func postEntries(entries []*network.PostDataEntry) string {
 	var out strings.Builder
 	for _, entry := range entries {
-		if raw, err := base64.StdEncoding.DecodeString(entry.Bytes); err == nil {
-			out.Write(raw)
-		}
+		out.Write(entry.Bytes)
 	}
 	return out.String()
 }

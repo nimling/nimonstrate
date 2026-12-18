@@ -73,11 +73,11 @@ func (s *Session) discoverRoutes() ([]routeFound, error) {
 		if err != nil {
 			continue
 		}
-		if err := s.moveTo(hit.CX, hit.CY, input.None); err != nil {
+		if err := s.moveTo(hit.CX, hit.CY, input.MouseButtonNone); err != nil {
 			continue
 		}
-		_ = s.mouse(input.MousePressed, hit.CX, hit.CY, input.Left, 1)
-		_ = s.mouse(input.MouseReleased, hit.CX, hit.CY, input.Left, 1)
+		_ = s.mouse(mousePressed, hit.CX, hit.CY, input.MouseButtonLeft, 1)
+		_ = s.mouse(mouseReleased, hit.CX, hit.CY, input.MouseButtonLeft, 1)
 		s.settleVisual(2 * time.Second)
 		now, _ := s.pageInfo()
 		parsed, err := url.Parse(now)

@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chromedp/cdproto/input"
 	"github.com/chromedp/chromedp/kb"
 	"github.com/nimling/nimbody/v2/cli"
 
@@ -127,7 +126,7 @@ func init() {
 	rootCmd.AddCommand(modeCmd)
 }
 
-func (s *Session) guardKey(key string, modifiers []input.Modifier, label string) error {
+func (s *Session) guardKey(key string, modifiers []keyModifier, label string) error {
 	if !s.readOnly() {
 		return nil
 	}

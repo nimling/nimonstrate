@@ -354,7 +354,7 @@ var (
 
 var storyCmd = &cobra.Command{
 	Use:     "story",
-	Short:   "Processes written in natural language under " + projectDirName + "/stories, run as tests and recorded",
+	Short:   "Processes written in natural language under " + projectDirName + "/<host>/stories, run as tests and recorded",
 	GroupID: groupProject,
 }
 
