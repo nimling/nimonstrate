@@ -186,6 +186,9 @@ func accessibilityWindow(id: Int) -> AXUIElement {
             return candidate
         }
     }
+    if CGDisplayIsAsleep(CGMainDisplayID()) != 0 {
+        fail("the display is asleep, and \(target.app) answers no accessibility window while it is; wake the display and run again")
+    }
     fail("\(target.app) reports no accessibility window at the frame of window \(id)")
 }
 

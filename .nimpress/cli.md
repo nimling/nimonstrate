@@ -81,7 +81,7 @@ nimon
   security page|site [route|url] [--out; site: --depth 0 --max 200]   audit your own frontend: readable secrets, access-control risks, missing headers
   security apis | list|show|export [route|url] | noauth [--authorized]   the same-origin API calls the session has seen; the findings on record, severity first; refetch the seen API calls with no credentials and flag any that still return data
   design system|element [url|target]                              DESIGN.md from live styles, or one element as image plus tokens
-  desktop windows [app]                                           the windows on screen with id, app, title, layer and frame; macOS only, no session
+  desktop windows [app]                                           the windows on screen with id, app, title, layer and frame; macOS only, no session; every desktop command refuses while the display is asleep
   desktop shot <app> [--window --out]                             a png of one window as it is rendered, captured by window id without bringing the app forward, with the tree as a json map beside it
   desktop tree <app> [--window --depth]                           the accessibility tree the app reports for the window: role, subrole, identifier, title or value, frame, enabled, focused
   desktop click <app> <target> [--window]                         a role:name or a text of the tree, by its press action or a mouse event at its centre

@@ -72,6 +72,9 @@ func TestScriptAndStoryDriveACalculatorWindow(t *testing.T) {
 	}
 	output := t.TempDir()
 	code, out := nimon(t, binary, project, nil, "tests", "run", "--reporter", "json", "--output", output, "--workers", "1")
+	if code != 0 && strings.Contains(out, "the display is asleep") {
+		t.Skip("the display is asleep, a native window is not driven while it is")
+	}
 	if code != 0 && strings.Contains(out, "Accessibility permission") {
 		t.Skip("Accessibility permission is missing for the test host")
 	}
