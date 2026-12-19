@@ -85,6 +85,8 @@ func launchBrowser(ctx context.Context, profile string, headless bool, width int
 	return launchExecutable(ctx, executable, profile, headless, width, height)
 }
 
+const launchPatience = 30 * time.Second
+
 func launchExecutable(ctx context.Context, executable string, profile string, headless bool, width int, height int) (*launch, error) {
 	dir, err := profileDir(profile)
 	if err != nil {
@@ -140,7 +142,7 @@ func launchExecutable(ctx context.Context, executable string, profile string, he
 		return nil, &cli.Error{Code: cli.ExitFailure, Message: "could not start " + executable, Cause: err}
 	}
 
-	wsURL, err := waitDevTools(ctx, dir, cmd, 12*time.Second)
+	wsURL, err := waitDevTools(ctx, dir, cmd, launchPatience)
 	if err != nil {
 		_ = cmd.Process.Kill()
 		return nil, err
@@ -246,7 +248,7 @@ func launchBiDi(ctx context.Context, executable string, name string, dir string,
 	}
 	exited := make(chan error, 1)
 	go func() { exited <- cmd.Wait() }()
-	deadline := time.Now().Add(30 * time.Second)
+	deadline := time.Now().Add(launchPatience)
 	for time.Now().Before(deadline) {
 		select {
 		case err := <-exited:

@@ -488,7 +488,7 @@ func TestRunAttachesToARunningBrowserAndLeavesItAsItWas(t *testing.T) {
 	})
 	shortHome(t)
 	port := 0
-	for deadline := time.Now().Add(30 * time.Second); port == 0 && time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+	for deadline := time.Now().Add(90 * time.Second); port == 0 && time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
 		if server, found := bidiServerIn(profile); found {
 			port = server.Port
 		}

@@ -172,3 +172,24 @@ func TestTheMCPServerCarriesNimonsOwnInstructions(t *testing.T) {
 		t.Fatalf("the mcp instructions are %q", text)
 	}
 }
+
+func TestABrowserThatIsSlowToOpenItsPortIsWaitedFor(t *testing.T) {
+	if testing.Short() {
+		t.Skip("a slow launch is skipped with -short")
+	}
+	pinHome(t)
+	slow := filepath.Join(t.TempDir(), "slow-browser")
+	script := "#!/bin/sh\nfor a in \"$@\"; do case \"$a\" in --user-data-dir=*) dir=\"${a#--user-data-dir=}\";; esac; done\nsleep 15\nprintf '9\\n/devtools/browser/slow\\n' > \"$dir/DevToolsActivePort\"\nexec sleep 60\n"
+	if err := os.WriteFile(slow, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	started := time.Now()
+	launched, err := launchExecutable(t.Context(), slow, "slow", true, 800, 600)
+	if err != nil {
+		t.Fatalf("a browser that opens its port after 15s is refused after %s: %v", time.Since(started).Round(time.Second), err)
+	}
+	t.Cleanup(func() { _ = launched.cmd.Process.Kill() })
+	if launched.wsURL != "ws://127.0.0.1:9/devtools/browser/slow" || time.Since(started) < 15*time.Second {
+		t.Fatalf("the launch answered %s after %s", launched.wsURL, time.Since(started).Round(time.Second))
+	}
+}
