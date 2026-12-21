@@ -73,6 +73,8 @@ jobs:
           Or with Homebrew:
 
           \`\`\`sh
+          brew tap nimling/tap
+          brew trust nimling/tap
           brew install nimling/tap/nimon
           \`\`\`
           EOF

@@ -40,9 +40,11 @@ The reference is in [.nimpress/](.nimpress/): the [cli reference](.nimpress/cli.
 
 ### Homebrew
 
-The tap installs the binary for your machine with shell completion.
+The tap installs the binary for your machine with shell completion. Homebrew loads a formula from a tap outside its own only once the tap is trusted.
 
 ```sh
+brew tap nimling/tap
+brew trust nimling/tap
 brew install nimling/tap/nimon
 nimon tools install
 nimon plugin install
