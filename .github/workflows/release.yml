@@ -69,9 +69,40 @@ jobs:
           \`\`\`
 
           \`nimon-darwin-arm64\` is Apple silicon, \`nimon-darwin-amd64\` an Intel Mac, \`nimon-linux-*\` Linux.
+
+          Or with Homebrew:
+
+          \`\`\`sh
+          brew install nimling/tap/nimon
+          \`\`\`
           EOF
           if gh release view "$VERSION" >/dev/null 2>&1; then
             gh release upload "$VERSION" dist/*.tar.gz dist/checksums.txt --clobber
           else
             gh release create "$VERSION" dist/*.tar.gz dist/checksums.txt --title "nimon $VERSION" --notes-file notes.md --verify-tag
           fi
+      - name: Homebrew
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAP_KEY: ${{ secrets.HOMEBREW_TAP_KEY }}
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+        run: |
+          sh scripts/homebrew-formula.sh "$VERSION" "${{ github.repository }}" > nimon.rb
+          mkdir -p ~/.ssh
+          printf '%s\n' "$TAP_KEY" > ~/.ssh/tap
+          chmod 600 ~/.ssh/tap
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/tap -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+          git clone git@github.com:nimling/homebrew-tap.git tap
+          mkdir -p tap/Formula
+          cp nimon.rb tap/Formula/nimon.rb
+          cd tap
+          git add Formula/nimon.rb
+          if git diff --cached --quiet; then
+            echo "the tap already holds nimon $VERSION"
+            exit 0
+          fi
+          git commit -m "nimon ${VERSION#v}"
+          git push

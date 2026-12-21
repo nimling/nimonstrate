@@ -38,6 +38,21 @@ The reference is in [.nimpress/](.nimpress/): the [cli reference](.nimpress/cli.
 
 [![Download nimon](https://img.shields.io/badge/Download-nimon_for_macOS_and_Linux-6966da?style=for-the-badge&logo=github&logoColor=white&labelColor=1d1d33)](https://github.com/nimling/nimonstrate/releases/latest)
 
+### Homebrew
+
+The tap installs the binary for your machine with shell completion.
+
+```sh
+brew install nimling/tap/nimon
+nimon tools install
+nimon plugin install
+nimon doctor
+```
+
+`brew upgrade nimon` follows each release: on every tag the Release workflow renders `Formula/nimon.rb` with `scripts/homebrew-formula.sh` and pushes it to [nimling/homebrew-tap](https://github.com/nimling/homebrew-tap).
+
+### From the release
+
 Download the archive for your machine from the [latest release](https://github.com/nimling/nimonstrate/releases/latest): `nimon-darwin-arm64`, `nimon-darwin-amd64`, `nimon-linux-amd64` or `nimon-linux-arm64`. Each holds the one `nimon` binary.
 
 ```sh
