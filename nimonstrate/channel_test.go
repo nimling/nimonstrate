@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -312,11 +313,23 @@ func inheritedEnv() []string {
 	return kept
 }
 
+func nimonEnv(t *testing.T, extra []string) []string {
+	return append(append(inheritedEnv(), "NIMON_BROWSER=Brave", "NIMON_PROFILE="+testProfile(t), "NIMON_HEADLESS=true", "NIMON_BROWSER_ARGS="+mockKeychain), extra...)
+}
+
+func TestABrowserOfATestNeverAsksTheKeychain(t *testing.T) {
+	t.Setenv("NIMON_BROWSER_ARGS", "")
+	env := nimonEnv(t, nil)
+	if !slices.Contains(env, "NIMON_BROWSER_ARGS="+mockKeychain) || slices.Contains(env, "NIMON_BROWSER_ARGS=") {
+		t.Fatalf("a test run of the binary launches its browser without %s: %v", mockKeychain, env)
+	}
+}
+
 func nimon(t *testing.T, binary string, dir string, env []string, args ...string) (int, string) {
 	t.Helper()
 	command := exec.Command(binary, append(args, "--no-banner", "--no-color")...)
 	command.Dir = dir
-	command.Env = append(append(inheritedEnv(), "NIMON_BROWSER=Brave", "NIMON_PROFILE="+testProfile(t), "NIMON_HEADLESS=true"), env...)
+	command.Env = nimonEnv(t, env)
 	out, err := command.CombinedOutput()
 	if err == nil {
 		return 0, string(out)
