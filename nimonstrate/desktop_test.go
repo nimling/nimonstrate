@@ -213,6 +213,18 @@ func TestDesktopFindResolvesARoleAndNameOrAText(t *testing.T) {
 	}
 }
 
+func TestDesktopFindFallsBackToTheValueOfATitledElement(t *testing.T) {
+	root := desktopFixture(
+		desktopElement{Role: "AXStaticText", Title: "Edit field", Value: "12", Frame: box{X: 120, Y: 120, W: 80, H: 16}},
+	)
+
+	for target, wanted := range map[string]bool{"statictext:12": true, "statictext:Edit field": true, "statictext:1": false, "button:12": false} {
+		if _, _, found := desktopFind(root, target); found != wanted {
+			t.Fatalf("%q is found %v, wanted %v", target, found, wanted)
+		}
+	}
+}
+
 func TestDesktopDesignRejectsUnreadableInputBeforeItReachesTheApp(t *testing.T) {
 	home := pinHome(t)
 

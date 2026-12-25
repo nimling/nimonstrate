@@ -319,6 +319,11 @@ func desktopFind(root desktopElement, target string) (desktopElement, string, bo
 			wanted := strings.ToLower(target)
 			return strings.Contains(strings.ToLower(element.Title), wanted) || strings.Contains(strings.ToLower(element.Value), wanted)
 		})
+	if typed {
+		matchers = append(matchers, func(element *desktopElement) bool {
+			return strings.TrimPrefix(strings.ToLower(element.Role), "ax") == role && strings.EqualFold(element.Value, name)
+		})
+	}
 	for _, matches := range matchers {
 		var found *desktopElement
 		var at string
