@@ -82,13 +82,19 @@ nimon
   security apis | list|show|export [route|url] | noauth [--authorized]   the same-origin API calls the session has seen; the findings on record, severity first; refetch the seen API calls with no credentials and flag any that still return data
   design system|element [url|target]                              DESIGN.md from live styles, or one element as image plus tokens
   desktop windows [app]                                           the windows on screen with id, app, title, layer and frame; macOS only, no session; every desktop command refuses while the display is asleep
-  desktop shot <app> [--window --out]                             a png of one window as it is rendered, captured by window id without bringing the app forward, with the tree as a json map beside it
+  desktop shot [app] [--window | --display n] [--region --max-side --out --burst n --interval 200ms --stats --against <png> --fail-blank --fail-still]   a png of one window as it is rendered, captured by window id without bringing the app forward, with the tree as a json map beside it, or of a whole display; --burst writes numbered frames and a contact sheet with what changed between them; the fail flags exit 1 on a blank render or on no change
+  desktop text <app> [--window --find <s|/re/> --region]          the text read from the pixels by the macOS Vision framework, with boxes in window points; exit 1 when --find matches nothing
   desktop tree <app> [--window --depth]                           the accessibility tree the app reports for the window: role, subrole, identifier, title or value, frame, enabled, focused
-  desktop click <app> <target> [--window]                         a role:name or a text of the tree, by its press action or a mouse event at its centre
+  desktop click <app> <target|@x,y> [--window --ocr --button --double --hold --modifiers]   a role:name or a text of the tree, by its press action or a mouse event at its centre; @x,y a point of the window; --ocr a text read from the pixels
+  desktop press <app> <keys> [--window --hold --repeat --background]   a key or a chord, held for --hold, the window brought forward first
+  desktop move <app> <x,y> [--steps] | drag <app> <x,y> <x,y> [--button --hold --steps --modifiers] | scroll <app> <dx,dy> [--at x,y] | focus <app>   the mouse at points of the window, which is brought forward first and must be uncovered
   desktop type <app> <text> [--window]                            type into the focused element as key events sent to the app process
   desktop menu <app> <menu> <item> [--window]                     pick an item of the menu bar by the menu title and the item title
   desktop design <app> [--window --tokens <file> --step 4 --interval 500ms]   clipped text, overlap, controls under 24 pt, spacing off the step, edges 1 to 3 pt off, text contrast under 4.5, motion between two captures --interval apart with reduce motion on in the system, skipped with it off, and with --tokens colour and spacing off a token; no model, exit 1 on a finding
   desktop expect <app> <target> [--window --text --visible --enabled]   assert the element is in the tree, holds the text, is visible or enabled; exit 1 when it does not hold
+  image stats <png> [--region --fail-blank --blank-share --tolerance]   size, luminance, black, white and top colour percent, dominant colours, edge density and blank, of any png, no model
+  image diff <before> <after> [more...] [--region --fail-still --min-share --tolerance]   percent changed, boxes of the changed regions and each step; exit 1 on no change with --fail-still
+  image text <png> [--find <s|/re/> --region]                     the text in a picture with boxes in pixels, macOS only
   report [url]                                                    one document of features, data, prep, security and bugs, recurring findings rolled up, changes since last run
   resize <WxH|mobile|tablet|desktop|wide>                         set the viewport so the page relayouts
   download <target>   downloads                                  save a triggered download in the temp folder of the session, and list them

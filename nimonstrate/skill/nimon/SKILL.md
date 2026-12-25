@@ -17,7 +17,7 @@ This file is the core. The flags and the behaviour of each command are in the fi
 nimon run 'caption "Apply the coupon"' 'type label="Coupon" SUMMER25' 'click role=button[name="Apply"]' 'expect css=#out text:"Discount applied"' 'shot'
 ```
 
-2. A picture comes back inline. Under mcp the `shot`, `look marks` and `desktop shot` tools return their png in the result, and `run` returns the picture of every `shot` step, also when a later step fails, up to 20 pictures and 8 MB a call. Take a picture through the mcp tool, never through the cli followed by a Read of the file. A `close` line in the same `run` is safe: the pictures of the steps before it are moved to `<tmp>/nimon/runs/` first and live there for ten minutes.
+2. A picture comes back inline. Under mcp the `shot`, `look marks` and `desktop shot` tools return their png in the result, the contact sheet for a `--burst`, and `run` returns the picture of every `shot` step, also when a later step fails, up to 20 pictures and 8 MB a call. Take a picture through the mcp tool, never through the cli followed by a Read of the file. A `close` line in the same `run` is safe: the pictures of the steps before it are moved to `<tmp>/nimon/runs/` first and live there for ten minutes.
 
 3. Look before acting, in text. `look` lists every clickable with its role, name and ref, and costs no image. `look --find <words>` keeps only the elements whose role, name or link holds every word, so finding one control costs a line instead of the page. `look marks` adds a screenshot with the refs drawn, for a target with no name.
 
@@ -134,9 +134,10 @@ Every command, under the reference that holds its flags.
 47. `comment`: a note on a point, a region or an element that leads back to the code, in `references/comments.md`.
 48. `prep`, `security`: how ready a page is for the outside world, and an audit of the frontend, in `references/checks.md`.
 49. `design`: the visual system of a host or one element as tokens, in `references/design.md`.
-50. `desktop`: a native macOS app, in `references/desktop.md`.
-51. `config`, `doctor`, `tools`, `skill`, `plugin`, `mcp`, `completion`, `version`, `help`: the tooling, in `references/settings.md`.
-52. `pr`: `pr prepare <n|sha|from..to>` writes what a change claims and the surface it touches; the `nimon-pr` skill holds the flow.
+50. `desktop`: a native macOS app, in `references/desktop.md`: windows and displays captured whole, by region, scaled or as a burst with a contact sheet, text read from the pixels, the accessibility tree, and clicks, held keys, drags and scrolls at points for an app with no tree.
+51. `image`: any png, a browser `shot` included, measured without a model: `image stats <png> [--region x,y,w,h --fail-blank]` gives size, mean luminance, near black and near white percent, the most common colour and its percent, dominant colours, edge density and `blank`; `image diff <before> <after> [more...] [--fail-still]` the percent changed, the boxes of the changed regions and each step of a series; `image text <png> [--find <s> --region]` the text with its boxes, in pixels. In `references/images.md`.
+52. `config`, `doctor`, `tools`, `skill`, `plugin`, `mcp`, `completion`, `version`, `help`: the tooling, in `references/settings.md`.
+53. `pr`: `pr prepare <n|sha|from..to>` writes what a change claims and the surface it touches; the `nimon-pr` skill holds the flow.
 
 ## References
 
@@ -156,4 +157,5 @@ Every command, under the reference that holds its flags.
 | [checks.md](references/checks.md) | a page is scored with `prep` or audited with `security` |
 | [design.md](references/design.md) | the design tokens of a host or one element are to be written down |
 | [desktop.md](references/desktop.md) | a native macOS app is driven, asserted on or its design checked |
+| [images.md](references/images.md) | a png is measured, compared or read for its text |
 | [settings.md](references/settings.md) | a setting, a named config, the output flags, an exit code or a missing tool is in question |

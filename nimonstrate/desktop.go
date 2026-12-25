@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -40,6 +41,10 @@ const (
 	desktopMotionFloor     = 0.1
 	desktopMotionInterval  = 500 * time.Millisecond
 	desktopColourProfile   = "/System/Library/ColorSync/Profiles/sRGB Profile.icc"
+	desktopBurstDefault    = 200 * time.Millisecond
+	desktopBurstCeiling    = 60
+	desktopHoldCeiling     = 30 * time.Second
+	desktopRepeatCeiling   = 100
 )
 
 type desktopWindow struct {
@@ -248,10 +253,17 @@ func desktopTree(window desktopWindow, depth int) (desktopElement, error) {
 }
 
 func desktopCapture(window desktopWindow, file string) error {
+	if err := desktopGrab(file, "window "+strconv.Itoa(window.ID), "-l", strconv.Itoa(window.ID)); err != nil {
+		return err
+	}
+	return desktopProfile(file)
+}
+
+func desktopGrab(file string, what string, source ...string) error {
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 		return err
 	}
-	out, err := exec.Command("screencapture", "-x", "-o", "-l", strconv.Itoa(window.ID), file).CombinedOutput()
+	out, err := exec.Command("screencapture", append(append([]string{"-x", "-o"}, source...), file)...).CombinedOutput()
 	if err != nil || !fileExists(file) {
 		var access desktopAccess
 		if err := desktopCall(&access, "access"); err != nil {
@@ -260,8 +272,12 @@ func desktopCapture(window desktopWindow, file string) error {
 		if !access.Screen {
 			return desktopDenied("screen")
 		}
-		return &cli.Error{Code: cli.ExitFailure, Message: "screencapture did not write window " + strconv.Itoa(window.ID) + ": " + strings.TrimSpace(string(out)), Cause: err}
+		return &cli.Error{Code: cli.ExitFailure, Message: "screencapture did not write " + what + ": " + strings.TrimSpace(string(out)), Cause: err}
 	}
+	return nil
+}
+
+func desktopProfile(file string) error {
 	if out, err := exec.Command("sips", "-m", desktopColourProfile, file).CombinedOutput(); err != nil {
 		return &cli.Error{Code: cli.ExitFailure, Message: "sips did not convert the capture to sRGB: " + strings.TrimSpace(string(out)), Cause: err}
 	}
@@ -767,6 +783,24 @@ var (
 	desktopExpectText  string
 	desktopVisible     bool
 	desktopEnabled     bool
+
+	desktopRegion        string
+	desktopDisplay       int
+	desktopMaxSide       int
+	desktopBurst         int
+	desktopBurstInterval time.Duration
+	desktopStats         bool
+	desktopAgainst       string
+	desktopOCR           bool
+	desktopDouble        bool
+	desktopButton        string
+	desktopHold          time.Duration
+	desktopModifiers     []string
+	desktopSteps         int
+	desktopAt            string
+	desktopRepeat        int
+	desktopBackground    bool
+	desktopSought        string
 )
 
 var desktopCmd = &cobra.Command{
@@ -795,39 +829,17 @@ var desktopWindowsCmd = &cobra.Command{
 }
 
 var desktopShotCmd = &cobra.Command{
-	Use:         "shot <app> [--window title] [--out file]",
-	Short:       "A png of one window of a native app as it is rendered, captured by window id without bringing the app forward",
-	Example:     "  nimon desktop shot Slyed --out slyed.png",
+	Use:         "shot [app] [--window title | --display n] [--region x,y,w,h] [--max-side px] [--burst n] [--out file]",
+	Short:       "A png of one window of a native app as it is rendered, captured by window id without bringing the app forward, or of a whole display; --burst writes numbered frames and a contact sheet, --stats and the fail flags measure the picture without a model",
+	Example:     "  nimon desktop shot Slyed --out slyed.png\n  nimon desktop shot Slyed --region 0,28,800,600 --max-side 1200 --stats --fail-blank\n  nimon desktop shot Slyed --burst 9 --interval 150ms --fail-still\n  nimon desktop shot --display 1 --max-side 1600",
 	Annotations: map[string]string{"mcp": "read", cli.AnnotationMCPImage: "path"},
-	Args:        cobra.ExactArgs(1),
+	Args:        cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		window, err := desktopWindowFor(args[0], desktopWindowTitle)
-		if err != nil {
-			return err
+		app := ""
+		if len(args) == 1 {
+			app = args[0]
 		}
-		file := desktopOut
-		if file == "" {
-			dir, err := desktopStore(args[0], "shots")
-			if err != nil {
-				return err
-			}
-			file = filepath.Join(dir, slugify(orDefault(window.Title, "window"))+"-"+time.Now().Format("150405")+".png")
-		} else if !filepath.IsAbs(file) {
-			file = filepath.Join(workDir(), file)
-		}
-		if err := desktopCapture(window, file); err != nil {
-			return err
-		}
-		if root, err := desktopTree(window, 0); err == nil {
-			list, _ := desktopTargets(root, window.Frame)
-			_ = writeJSON(mapFile(file), list)
-		}
-		reply := map[string]string{"path": file, "box": ftoa(window.Frame.W) + "x" + ftoa(window.Frame.H)}
-		if machine(cmd.OutOrStdout()) {
-			return printValue(cmd.OutOrStdout(), reply)
-		}
-		cmd.Println(file)
-		return nil
+		return desktopShoot(cmd, app)
 	},
 }
 
@@ -857,12 +869,20 @@ var desktopTreeCmd = &cobra.Command{
 }
 
 var desktopClickCmd = &cobra.Command{
-	Use:     "click <app> <target>",
-	Short:   "Click an element of a native app, a role:name or a text from its tree, by its accessibility press action or a mouse event at its centre",
-	Example: "  nimon desktop click Slyed button:Save",
-	Args:    cobra.ExactArgs(2),
+	Use:         "click <app> <target|@x,y> [--ocr] [--button --double --hold --modifiers]",
+	Short:       "Click in a native app: a role:name or a text from its tree, by its accessibility press action or a mouse event at its centre; @x,y a point of the window in points; with --ocr a text read from the pixels",
+	Example:     "  nimon desktop click Slyed button:Save\n  nimon desktop click Game @640,360 --button right\n  nimon desktop click Game \"New game\" --ocr",
+	Annotations: map[string]string{"mcp": "write"},
+	Args:        cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		clicked, err := desktopClick(desktopRequest{App: args[0], Window: desktopWindowTitle, Target: args[1]})
+		var clicked desktopClicked
+		var err error
+		_, _, point := parsePoint(args[1])
+		if point || desktopOCR || desktopDouble || cmd.Flags().Changed("button") || cmd.Flags().Changed("hold") || cmd.Flags().Changed("modifiers") {
+			clicked, err = desktopClickAt(args[0], args[1])
+		} else {
+			clicked, err = desktopClick(desktopRequest{App: args[0], Window: desktopWindowTitle, Target: args[1]})
+		}
 		if err != nil {
 			return err
 		}
@@ -1022,6 +1042,566 @@ var desktopExpectCmd = &cobra.Command{
 			return printValue(cmd.OutOrStdout(), held)
 		}
 		cmd.Println(held.Element + " holds")
+		return nil
+	},
+}
+
+type desktopShotReply struct {
+	Box    string         `json:"box"`
+	Path   string         `json:"path"`
+	Scale  float64        `json:"scale,omitempty"`
+	Frames []desktopFrame `json:"frames,omitempty"`
+	Stats  *pictureStats  `json:"stats,omitempty"`
+	Motion *pictureDiff   `json:"motion,omitempty"`
+	Diff   *pictureDiff   `json:"diff,omitempty"`
+}
+
+type desktopFrame struct {
+	Path         string  `json:"path"`
+	AtMS         int64   `json:"at_ms"`
+	ChangedShare float64 `json:"changed_share"`
+	Blank        bool    `json:"blank"`
+}
+
+func desktopShotValid(app string) error {
+	switch {
+	case desktopDisplay < 0:
+		return cli.Rejected("--display counts from 1, the main display", "")
+	case desktopDisplay == 0 && app == "":
+		return cli.Rejected("name the app, or take a whole display with --display 1", "")
+	case desktopDisplay > 0 && (app != "" || desktopWindowTitle != ""):
+		return cli.Rejected("--display captures a whole display and takes no app and no --window", "")
+	case desktopBurst != 0 && (desktopBurst < 2 || desktopBurst > desktopBurstCeiling):
+		return cli.Rejected("--burst is 2 to "+strconv.Itoa(desktopBurstCeiling)+" frames, got "+strconv.Itoa(desktopBurst), "")
+	case desktopBurstInterval <= 0 || desktopBurstInterval > desktopHoldCeiling:
+		return cli.Rejected("--interval is a positive duration up to "+desktopHoldCeiling.String()+", got "+desktopBurstInterval.String(), "")
+	case desktopMaxSide < 0:
+		return cli.Rejected("--max-side is a number of pixels, got "+strconv.Itoa(desktopMaxSide), "")
+	case desktopBurst > 0 && desktopAgainst != "":
+		return cli.Rejected("--against compares one capture with an earlier one and --burst compares its own frames, pass one", "")
+	case pictureFailStill && desktopBurst == 0 && desktopAgainst == "":
+		return cli.Rejected("--fail-still needs something to compare, pass --burst or --against", "")
+	}
+	if desktopRegion != "" {
+		if _, err := parseRect(desktopRegion); err != nil {
+			return err
+		}
+	}
+	if desktopAgainst != "" && !fileExists(picturePath(desktopAgainst)) {
+		return cli.Refused("no picture at "+picturePath(desktopAgainst), "")
+	}
+	return pictureLimit.valid()
+}
+
+func desktopDisplayFrame(number int) (box, error) {
+	var access desktopAccess
+	if err := desktopCall(&access, "access"); err != nil {
+		return box{}, err
+	}
+	if !access.Screen {
+		return box{}, desktopDenied("screen")
+	}
+	var frames []box
+	if err := desktopCall(&frames, "displays"); err != nil {
+		return box{}, err
+	}
+	if number > len(frames) {
+		return box{}, cli.Refused("there is no display "+strconv.Itoa(number)+", the displays are 1 to "+strconv.Itoa(len(frames)), "")
+	}
+	return frames[number-1], nil
+}
+
+func desktopShoot(cmd *cobra.Command, app string) error {
+	if err := desktopShotValid(app); err != nil {
+		return err
+	}
+	var window desktopWindow
+	var frame box
+	var err error
+	kind, what, source := app, "", []string{}
+	if desktopDisplay > 0 {
+		if frame, err = desktopDisplayFrame(desktopDisplay); err != nil {
+			return err
+		}
+		kind, what, source = "display", "display "+strconv.Itoa(desktopDisplay), []string{"-D", strconv.Itoa(desktopDisplay)}
+		window.Title = what
+	} else {
+		if window, err = desktopWindowFor(app, desktopWindowTitle); err != nil {
+			return err
+		}
+		frame, what, source = window.Frame, "window "+strconv.Itoa(window.ID), []string{"-l", strconv.Itoa(window.ID)}
+	}
+	file := desktopOut
+	if file == "" {
+		dir, err := desktopStore(kind, "shots")
+		if err != nil {
+			return err
+		}
+		file = filepath.Join(dir, slugify(orDefault(window.Title, "window"))+"-"+time.Now().Format("150405")+".png")
+	} else {
+		file = picturePath(file)
+	}
+	files := []string{file}
+	if desktopBurst > 0 {
+		files = files[:0]
+		for index := range desktopBurst {
+			files = append(files, strings.TrimSuffix(file, filepath.Ext(file))+fmt.Sprintf("-%02d.png", index+1))
+		}
+	}
+	var region box
+	shown := box{W: frame.W, H: frame.H}
+	if desktopRegion != "" {
+		region, _ = parseRect(desktopRegion)
+		if shown = shown.intersect(region); shown.W <= 0 || region.W <= 0 || region.H <= 0 {
+			return cli.Refused("the region "+desktopRegion+" is outside the "+ftoa(frame.W)+" x "+ftoa(frame.H)+" points of "+what, "")
+		}
+	}
+	var against []byte
+	if desktopAgainst != "" {
+		if against, err = os.ReadFile(picturePath(desktopAgainst)); err != nil {
+			return err
+		}
+	}
+	at := make([]int64, len(files))
+	started := time.Now()
+	for index, one := range files {
+		time.Sleep(time.Until(started.Add(time.Duration(index) * desktopBurstInterval)))
+		at[index] = time.Since(started).Milliseconds()
+		if err := desktopGrab(one, what, source...); err != nil {
+			return err
+		}
+	}
+	reply := desktopShotReply{Box: ftoa(shown.W) + "x" + ftoa(shown.H), Path: file}
+	measured := desktopStats || pictureFailBlank || pictureFailStill || desktopAgainst != "" || desktopBurst > 0
+	processed := measured || desktopRegion != "" || desktopMaxSide > 0
+	var renders []*image.RGBA
+	var blank []string
+	for _, one := range files {
+		if err := desktopProfile(one); err != nil {
+			return err
+		}
+		if !processed {
+			continue
+		}
+		img, err := pictureRead(one)
+		if err != nil {
+			return err
+		}
+		scale := float64(img.Bounds().Dx()) / frame.W
+		if desktopRegion != "" {
+			if img, err = pictureCrop(img, region, scale); err != nil {
+				return err
+			}
+		}
+		if measured {
+			stats := pictureMeasure(img, pictureLimit)
+			stats.Path = one
+			if stats.Blank {
+				blank = append(blank, one)
+			}
+			reply.Stats = &stats
+		}
+		full := img.Bounds().Dx()
+		img = pictureShrink(img, desktopMaxSide)
+		reply.Scale = round2(scale * float64(img.Bounds().Dx()) / float64(full))
+		if desktopRegion != "" || desktopMaxSide > 0 {
+			if err := pictureWrite(one, img); err != nil {
+				return err
+			}
+		}
+		if reply.Stats != nil {
+			reply.Stats.Width, reply.Stats.Height = img.Bounds().Dx(), img.Bounds().Dy()
+		}
+		renders = append(renders, img)
+	}
+	if desktopBurst > 0 {
+		moved := pictureCompare(renders, pictureLimit)
+		reply.Motion = &moved.pictureDiff
+		for index, one := range files {
+			entry := desktopFrame{Path: one, AtMS: at[index], Blank: slices.Contains(blank, one)}
+			if index > 0 && index-1 < len(moved.Steps) {
+				entry.ChangedShare = moved.Steps[index-1]
+			}
+			reply.Frames = append(reply.Frames, entry)
+		}
+		if err := pictureWrite(file, pictureSheet(renders, pictureSheetCell)); err != nil {
+			return err
+		}
+	}
+	if against != nil {
+		before, _, err := image.Decode(bytes.NewReader(against))
+		if err != nil {
+			return cli.Rejected(desktopAgainst+" is not a readable picture: "+err.Error(), "")
+		}
+		compared := pictureCompare([]*image.RGBA{pictureRGBA(before), renders[0]}, pictureLimit)
+		reply.Diff = &compared.pictureDiff
+	}
+	if desktopDisplay == 0 && desktopBurst == 0 {
+		if root, err := desktopTree(window, 0); err == nil {
+			list, _ := desktopTargets(root, window.Frame)
+			if desktopRegion != "" {
+				list = clipTargets(list, &shown)
+			}
+			_ = writeJSON(mapFile(file), list)
+		}
+	}
+	if machine(cmd.OutOrStdout()) || measured {
+		if err := printValue(cmd.OutOrStdout(), reply); err != nil {
+			return err
+		}
+	} else {
+		cmd.Println(file)
+	}
+	if pictureFailBlank && len(blank) > 0 {
+		return &cli.Error{Code: cli.ExitFailure, Message: "a blank render: " + strings.Join(blank, ", ")}
+	}
+	if pictureFailStill && (reply.Motion != nil && !reply.Motion.Changed || reply.Diff != nil && !reply.Diff.Changed) {
+		return &cli.Error{Code: cli.ExitFailure, Message: "nothing changed in " + what}
+	}
+	return nil
+}
+
+func desktopRead(window desktopWindow, regionText string, find string) ([]pictureLine, error) {
+	temp, err := os.MkdirTemp("", "nimon-text-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(temp)
+	file := filepath.Join(temp, "window.png")
+	if err := desktopCapture(window, file); err != nil {
+		return nil, err
+	}
+	img, err := pictureRead(file)
+	if err != nil {
+		return nil, err
+	}
+	scale := float64(img.Bounds().Dx()) / window.Frame.W
+	origin := box{}
+	if regionText != "" {
+		region, err := parseRect(regionText)
+		if err != nil {
+			return nil, err
+		}
+		if img, err = pictureCrop(img, region, scale); err != nil {
+			return nil, err
+		}
+		origin = box{X: math.Max(0, region.X), Y: math.Max(0, region.Y)}
+		if err := pictureWrite(file, img); err != nil {
+			return nil, err
+		}
+	}
+	lines, err := pictureLines(file, find)
+	if err != nil {
+		return nil, err
+	}
+	return pictureLinesPlaced(lines, scale, origin), nil
+}
+
+func desktopPick(lines []pictureLine, wanted string) (pictureLine, error) {
+	exact := []pictureLine{}
+	for _, line := range lines {
+		if strings.EqualFold(strings.TrimSpace(line.Text), wanted) {
+			exact = append(exact, line)
+		}
+	}
+	if len(exact) > 0 {
+		lines = exact
+	}
+	if len(lines) == 1 {
+		return lines[0], nil
+	}
+	if len(lines) == 0 {
+		return pictureLine{}, cli.Refused("no text in the window matches "+wanted, "nimon desktop text <app> prints what is read")
+	}
+	places := []string{}
+	for _, line := range lines {
+		places = append(places, strconv.Quote(line.Text)+" at @"+ftoa(line.CX)+","+ftoa(line.CY))
+	}
+	return pictureLine{}, cli.Refused(strconv.Itoa(len(lines))+" texts match "+wanted+": "+strings.Join(places, ", "), "click one of the points, or narrow the text")
+}
+
+type desktopPointer struct {
+	Action string
+	From   [2]float64
+	To     [2]float64
+	Button string
+	Clicks int
+	Hold   time.Duration
+	Steps  int
+	Flags  uint64
+}
+
+func (p desktopPointer) args(window desktopWindow) []string {
+	number := func(value float64) string { return strconv.FormatFloat(value, 'f', -1, 64) }
+	return []string{"mouse", strconv.Itoa(window.ID), p.Action, number(p.From[0]), number(p.From[1]), number(p.To[0]), number(p.To[1]),
+		orDefault(p.Button, "left"), strconv.Itoa(max(1, p.Clicks)), strconv.FormatInt(p.Hold.Milliseconds(), 10), strconv.Itoa(max(1, p.Steps)), strconv.FormatUint(p.Flags, 10)}
+}
+
+func desktopPoint(text string) ([2]float64, error) {
+	x, y, ok := parsePoint("@" + strings.TrimPrefix(text, "@"))
+	if !ok {
+		return [2]float64{}, cli.Rejected("a point is x,y in points of the window, got "+text, "")
+	}
+	return [2]float64{x, y}, nil
+}
+
+func desktopInputFlags() (uint64, error) {
+	if _, err := mouseButton(desktopButton); err != nil {
+		return 0, err
+	}
+	if desktopHold < 0 || desktopHold > desktopHoldCeiling {
+		return 0, cli.Rejected("--hold is a duration up to "+desktopHoldCeiling.String()+", got "+desktopHold.String(), "")
+	}
+	var flags uint64
+	for _, name := range desktopModifiers {
+		modifier, found := modifierKeys[strings.ToLower(strings.TrimSpace(name))]
+		if !found {
+			return 0, cli.Rejected("a modifier is Alt, Control, ControlOrMeta, Meta or Shift, got "+name, "")
+		}
+		flags |= macFlags[modifier]
+	}
+	return flags, nil
+}
+
+func desktopSend(app string, pointer desktopPointer) (desktopActed, error) {
+	var acted desktopActed
+	window, err := desktopWindowFor(app, desktopWindowTitle)
+	if err != nil {
+		return acted, err
+	}
+	return acted, desktopCall(&acted, pointer.args(window)...)
+}
+
+func desktopClickAt(app string, target string) (desktopClicked, error) {
+	flags, err := desktopInputFlags()
+	if err != nil {
+		return desktopClicked{}, err
+	}
+	pointer := desktopPointer{Action: "click", Button: desktopButton, Clicks: 1, Hold: desktopHold, Flags: flags}
+	if desktopDouble {
+		pointer.Clicks = 2
+	}
+	label := target
+	x, y, point := parsePoint(target)
+	window, err := desktopWindowFor(app, desktopWindowTitle)
+	if err != nil {
+		return desktopClicked{}, err
+	}
+	switch {
+	case point:
+		pointer.From = [2]float64{x, y}
+	case desktopOCR:
+		lines, err := desktopRead(window, "", target)
+		if err != nil {
+			return desktopClicked{}, err
+		}
+		line, err := desktopPick(lines, target)
+		if err != nil {
+			return desktopClicked{}, err
+		}
+		pointer.From, label = [2]float64{line.CX, line.CY}, "text "+strconv.Quote(line.Text)
+	default:
+		_, element, _, err := desktopResolve(app, desktopWindowTitle, target)
+		if err != nil {
+			return desktopClicked{}, err
+		}
+		pointer.From = [2]float64{element.Frame.X + element.Frame.W/2 - window.Frame.X, element.Frame.Y + element.Frame.H/2 - window.Frame.Y}
+		label = element.label()
+	}
+	var acted desktopActed
+	if err := desktopCall(&acted, pointer.args(window)...); err != nil {
+		return desktopClicked{}, err
+	}
+	return desktopClicked{Element: label, Via: acted.Via, X: acted.X, Y: acted.Y}, nil
+}
+
+type desktopStroke struct {
+	Code  int
+	Flags uint64
+	Text  string
+}
+
+var macModifierCodes = map[keyModifier]int{keyModifierShift: 0x38, keyModifierCtrl: 0x3B, keyModifierAlt: 0x3A, keyModifierMeta: 0x37}
+
+func desktopKeys(keys string) (desktopStroke, error) {
+	if modifier, found := modifierKeys[strings.ToLower(strings.TrimSpace(keys))]; found {
+		return desktopStroke{Code: macModifierCodes[modifier], Flags: macFlags[modifier]}, nil
+	}
+	key, modifiers, _, err := parseKeys(keys)
+	if err != nil {
+		return desktopStroke{}, err
+	}
+	code, known := macKeys[key]
+	if !known {
+		return desktopStroke{}, cli.Rejected("no key code for "+keys+" on macOS", "")
+	}
+	stroke := desktopStroke{Code: code}
+	for _, modifier := range modifiers {
+		stroke.Flags |= macFlags[modifier]
+	}
+	text, named := macText[key]
+	if !named {
+		text = key
+	}
+	if shifted, found := macShifted[key]; found && stroke.Flags&macFlags[keyModifierShift] != 0 {
+		text = shifted
+	} else if !named && stroke.Flags&macFlags[keyModifierShift] != 0 {
+		text = strings.ToUpper(key)
+	}
+	stroke.Text = text
+	return stroke, nil
+}
+
+var desktopPressCmd = &cobra.Command{
+	Use:         "press <app> <keys> [--hold duration] [--repeat n] [--background]",
+	Short:       "Press a key or a chord such as Enter, w, Shift+w or Meta+S in a native app, held for --hold; the window is brought forward first",
+	Example:     "  nimon desktop press Game w --hold 2s\n  nimon desktop press Slyed Meta+S",
+	Annotations: map[string]string{"mcp": "write"},
+	Args:        cobra.ExactArgs(2),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		stroke, err := desktopKeys(args[1])
+		if err != nil {
+			return err
+		}
+		if _, err := desktopInputFlags(); err != nil {
+			return err
+		}
+		if desktopRepeat < 1 || desktopRepeat > desktopRepeatCeiling || desktopHold*time.Duration(desktopRepeat) > desktopHoldCeiling {
+			return cli.Rejected("--repeat is 1 to "+strconv.Itoa(desktopRepeatCeiling)+" and --hold times --repeat up to "+desktopHoldCeiling.String(), "")
+		}
+		window, err := desktopWindowFor(args[0], desktopWindowTitle)
+		if err != nil {
+			return err
+		}
+		focus := "front"
+		if desktopBackground {
+			focus = "background"
+		}
+		var acted desktopActed
+		if err := desktopCall(&acted, "keys", strconv.Itoa(window.ID), strconv.Itoa(window.PID), strconv.Itoa(stroke.Code), strconv.FormatUint(stroke.Flags, 10), stroke.Text, strconv.FormatInt(desktopHold.Milliseconds(), 10), strconv.Itoa(desktopRepeat), focus); err != nil {
+			return err
+		}
+		return desktopDone(cmd, map[string]any{"pressed": args[1], "held_ms": desktopHold.Milliseconds(), "times": desktopRepeat}, "pressed "+args[1])
+	},
+}
+
+func desktopDone(cmd *cobra.Command, reply any, line string) error {
+	if machine(cmd.OutOrStdout()) {
+		return printValue(cmd.OutOrStdout(), reply)
+	}
+	cmd.Println(line)
+	return nil
+}
+
+var desktopFocusCmd = &cobra.Command{
+	Use:         "focus <app>",
+	Short:       "Bring a window of a native app to the front",
+	Example:     "  nimon desktop focus Slyed",
+	Annotations: map[string]string{"mcp": "write"},
+	Args:        cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		window, err := desktopWindowFor(args[0], desktopWindowTitle)
+		if err != nil {
+			return err
+		}
+		var acted desktopActed
+		if err := desktopCall(&acted, "focus", strconv.Itoa(window.ID)); err != nil {
+			return err
+		}
+		return desktopDone(cmd, map[string]any{"focused": args[0], "window": window.Title}, args[0]+" is in front")
+	},
+}
+
+func desktopPointed(cmd *cobra.Command, app string, pointer desktopPointer, points ...string) error {
+	flags, err := desktopInputFlags()
+	if err != nil {
+		return err
+	}
+	pointer.Flags = flags
+	for index, text := range points {
+		point, err := desktopPoint(text)
+		if err != nil {
+			return err
+		}
+		if index == 0 {
+			pointer.From = point
+		} else {
+			pointer.To = point
+		}
+	}
+	acted, err := desktopSend(app, pointer)
+	if err != nil {
+		return err
+	}
+	return desktopDone(cmd, acted, pointer.Action+" done")
+}
+
+var desktopMoveCmd = &cobra.Command{
+	Use:         "move <app> <x,y> [--steps n]",
+	Short:       "Move the mouse to a point of a native app window, in points from its top left corner; the window is brought forward first",
+	Example:     "  nimon desktop move Game 640,360 --steps 20",
+	Annotations: map[string]string{"mcp": "write"},
+	Args:        cobra.ExactArgs(2),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return desktopPointed(cmd, args[0], desktopPointer{Action: "move", Steps: desktopSteps}, args[1])
+	},
+}
+
+var desktopDragCmd = &cobra.Command{
+	Use:         "drag <app> <from x,y> <to x,y> [--button --hold --steps --modifiers]",
+	Short:       "Drag with the mouse between two points of a native app window, in points from its top left corner; the window is brought forward first",
+	Example:     "  nimon desktop drag Game 200,300 500,300 --button right",
+	Annotations: map[string]string{"mcp": "write"},
+	Args:        cobra.ExactArgs(3),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return desktopPointed(cmd, args[0], desktopPointer{Action: "drag", Button: desktopButton, Hold: desktopHold, Steps: desktopSteps}, args[1], args[2])
+	},
+}
+
+var desktopScrollCmd = &cobra.Command{
+	Use:         "scroll <app> <dx,dy> [--at x,y]",
+	Short:       "Turn the mouse wheel over a native app window by dx,dy pixels, a positive dy scrolls down, at the window centre or --at; the window is brought forward first",
+	Example:     "  nimon desktop scroll Slyed 0,400",
+	Annotations: map[string]string{"mcp": "write"},
+	Args:        cobra.ExactArgs(2),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		by, err := desktopPoint(args[1])
+		if err != nil {
+			return err
+		}
+		at := desktopAt
+		if at == "" {
+			window, err := desktopWindowFor(args[0], desktopWindowTitle)
+			if err != nil {
+				return err
+			}
+			at = ftoa(window.Frame.W/2) + "," + ftoa(window.Frame.H/2)
+		}
+		return desktopPointed(cmd, args[0], desktopPointer{Action: "scroll", To: by}, at)
+	},
+}
+
+var desktopTextCmd = &cobra.Command{
+	Use:         "text <app> [--find s|/re/] [--region x,y,w,h]",
+	Short:       "Read the text of a native app window from its pixels through the macOS Vision framework, for apps with no accessibility tree: text, confidence, box and centre in points of the window; with --find only the matches, exit 1 when there is none",
+	Example:     "  nimon desktop text Game\n  nimon desktop text Game --find \"New game\"",
+	Annotations: map[string]string{"mcp": "read"},
+	Args:        cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		window, err := desktopWindowFor(args[0], desktopWindowTitle)
+		if err != nil {
+			return err
+		}
+		lines, err := desktopRead(window, desktopRegion, desktopSought)
+		if err != nil {
+			return err
+		}
+		if err := printValue(cmd.OutOrStdout(), lines); err != nil {
+			return err
+		}
+		if desktopSought != "" && len(lines) == 0 {
+			return &cli.Error{Code: cli.ExitFailure, Message: "no text in " + args[0] + " matches " + desktopSought}
+		}
 		return nil
 	},
 }
@@ -1219,6 +1799,31 @@ func desktopExpectRetried(request desktopRequest) (desktopHeld, error) {
 func init() {
 	desktopCmd.PersistentFlags().StringVar(&desktopWindowTitle, "window", "", "the window whose title holds this, the frontmost window of the app by default")
 	desktopShotCmd.Flags().StringVar(&desktopOut, "out", "", "write the png to this path instead of <store>/<app>/shots")
+	desktopShotCmd.Flags().StringVar(&desktopRegion, "region", "", "only x,y,w,h of the window or display, in points from its top left corner")
+	desktopShotCmd.Flags().IntVar(&desktopDisplay, "display", 0, "capture a whole display instead of a window, 1 is the main one; takes no app")
+	desktopShotCmd.Flags().IntVar(&desktopMaxSide, "max-side", 0, "scale the png down so its longer side is at most this many pixels")
+	desktopShotCmd.Flags().IntVar(&desktopBurst, "burst", 0, "capture this many frames, 2 to 60, as <file>-01.png onward, and <file>.png as their contact sheet; the json carries what changed between them")
+	desktopShotCmd.Flags().DurationVar(&desktopBurstInterval, "interval", desktopBurstDefault, "how far apart the frames of --burst start, as fast as the capture allows when shorter than one capture")
+	desktopShotCmd.Flags().BoolVar(&desktopStats, "stats", false, "add statistics of the picture to the json, as image stats prints them")
+	desktopShotCmd.Flags().StringVar(&desktopAgainst, "against", "", "an earlier png taken with the same flags; the json carries what changed since")
+	desktopShotCmd.Flags().BoolVar(&pictureFailBlank, "fail-blank", false, "exit 1 when a capture is blank or one solid colour")
+	desktopShotCmd.Flags().BoolVar(&pictureFailStill, "fail-still", false, "exit 1 when nothing changed across --burst or since --against")
+	pictureLimitFlags(desktopShotCmd, true, true)
+	desktopClickCmd.Flags().BoolVar(&desktopOCR, "ocr", false, "find the target as text read from the pixels and click its centre, for an app with no accessibility tree")
+	desktopClickCmd.Flags().BoolVar(&desktopDouble, "double", false, "double click, by a mouse event")
+	for _, command := range []*cobra.Command{desktopClickCmd, desktopDragCmd} {
+		command.Flags().StringVar(&desktopButton, "button", "left", "left, right or middle, by a mouse event")
+		command.Flags().DurationVar(&desktopHold, "hold", 0, "how long the button is held down before it is released or dragged, by a mouse event")
+		command.Flags().StringSliceVar(&desktopModifiers, "modifiers", nil, "keys held through the mouse event: Alt, Control, Meta, Shift")
+	}
+	desktopMoveCmd.Flags().IntVar(&desktopSteps, "steps", 1, "how many mouse move events the way is split into")
+	desktopDragCmd.Flags().IntVar(&desktopSteps, "steps", 20, "how many mouse move events the way is split into")
+	desktopScrollCmd.Flags().StringVar(&desktopAt, "at", "", "the point x,y of the window the wheel turns over, its centre by default")
+	desktopPressCmd.Flags().DurationVar(&desktopHold, "hold", 0, "how long the key is held down, up to 30s")
+	desktopPressCmd.Flags().IntVar(&desktopRepeat, "repeat", 1, "how many times the key is pressed")
+	desktopPressCmd.Flags().BoolVar(&desktopBackground, "background", false, "send the key to the app process without bringing the window forward, which games ignore")
+	desktopTextCmd.Flags().StringVar(&desktopRegion, "region", "", "read only x,y,w,h of the window, in points from its top left corner")
+	desktopTextCmd.Flags().StringVar(&desktopSought, "find", "", "only the text holding this, ignoring case, with the box of the match, or lines matching /pattern/; exit 1 when nothing does")
 	desktopTreeCmd.Flags().IntVar(&desktopDepth, "depth", 0, "how many levels of the tree to read, the whole tree by default")
 	desktopDesignCmd.Flags().StringVar(&desktopTokensFile, "tokens", "", "a json of colors, radii, sizes and spacing; every sampled colour and measured gap off a token is a finding")
 	desktopDesignCmd.Flags().Float64Var(&desktopStep, "step", desktopStepDefault, "the base step in points a gap between siblings is held to")
@@ -1283,6 +1888,6 @@ func init() {
 		}
 		return desktopExpectRetried(request)
 	}
-	desktopCmd.AddCommand(desktopWindowsCmd, desktopShotCmd, desktopTreeCmd, desktopClickCmd, desktopTypeCmd, desktopMenuCmd, desktopDesignCmd, desktopExpectCmd)
+	desktopCmd.AddCommand(desktopWindowsCmd, desktopShotCmd, desktopTreeCmd, desktopClickCmd, desktopTypeCmd, desktopMenuCmd, desktopDesignCmd, desktopExpectCmd, desktopTextCmd, desktopPressCmd, desktopFocusCmd, desktopMoveCmd, desktopDragCmd, desktopScrollCmd)
 	rootCmd.AddCommand(desktopCmd)
 }

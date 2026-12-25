@@ -2,6 +2,8 @@ import AppKit
 import ApplicationServices
 import CoreGraphics
 import Foundation
+import ImageIO
+import Vision
 
 struct Frame: Codable {
     var x: Double
@@ -50,6 +52,12 @@ struct Motion: Codable {
 struct Failure: Codable {
     var error: String
     var permission: String
+}
+
+struct Line: Codable {
+    var text: String
+    var confidence: Double
+    var box: Frame
 }
 
 func emit<T: Encodable>(_ value: T) -> Never {
@@ -280,6 +288,221 @@ func menu(pid: Int, menu: String, item: String) -> Acted {
     return Acted(via: "press", x: 0, y: 0)
 }
 
+func displays() -> [Frame] {
+    var count: UInt32 = 0
+    var ids = [CGDirectDisplayID](repeating: 0, count: 16)
+    guard CGGetActiveDisplayList(16, &ids, &count) == .success else {
+        fail("the window server returned no display list")
+    }
+    return ids.prefix(Int(count)).map { id in
+        let bounds = CGDisplayBounds(id)
+        return Frame(x: Double(bounds.minX), y: Double(bounds.minY), w: Double(bounds.width), h: Double(bounds.height))
+    }
+}
+
+func topmost(at point: CGPoint?) -> Int {
+    guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+        fail("the window server returned no window list")
+    }
+    for info in list {
+        let found = window(from: info)
+        let alpha = (info[kCGWindowAlpha as String] as? Double) ?? 1
+        if alpha <= 0 || found.layer < 0 {
+            continue
+        }
+        if let point = point {
+            let area = CGRect(x: found.frame.x, y: found.frame.y, width: found.frame.w, height: found.frame.h)
+            if found.layer < 20 && area.contains(point) {
+                return found.pid
+            }
+        } else if found.layer == 0 {
+            return found.pid
+        }
+    }
+    return 0
+}
+
+func front(id: Int, at point: CGPoint?) {
+    trusted()
+    if CGDisplayIsAsleep(CGMainDisplayID()) != 0 {
+        fail("the display is asleep, and no window takes input while it is; wake the display and run again")
+    }
+    let target = window(id: id)
+    let app = application(target.pid)
+    AXUIElementSetAttributeValue(app, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+    NSRunningApplication(processIdentifier: pid_t(target.pid))?.activate()
+    if let list = attribute(app, kAXWindowsAttribute) as? [AXUIElement] {
+        for candidate in list {
+            let found = frame(of: candidate)
+            if abs(found.x - target.frame.x) <= 1 && abs(found.y - target.frame.y) <= 1 && abs(found.w - target.frame.w) <= 1 && abs(found.h - target.frame.h) <= 1 {
+                AXUIElementPerformAction(candidate, kAXRaiseAction as CFString)
+                break
+            }
+        }
+    }
+    for _ in 0..<40 {
+        usleep(50000)
+        if topmost(at: point) == target.pid {
+            return
+        }
+    }
+    fail("\(target.app) did not come to the front, so no event was sent: another window is over the point or holds the focus")
+}
+
+func post(_ event: CGEvent?, flags: UInt64) {
+    guard let event = event else {
+        fail("could not create the input event")
+    }
+    event.flags = CGEventFlags(rawValue: flags)
+    event.post(tap: .cghidEventTap)
+}
+
+func modifierCodes(_ flags: UInt64) -> [(CGKeyCode, UInt64)] {
+    let all: [(CGKeyCode, UInt64)] = [(59, 0x40000), (58, 0x80000), (56, 0x20000), (55, 0x100000)]
+    return all.filter { flags & $0.1 != 0 }
+}
+
+func keys(id: Int, pid: Int, code: Int, flags: UInt64, text: String, hold: Int, times: Int, forward: Bool) -> Acted {
+    if forward {
+        front(id: id, at: nil)
+    } else {
+        trusted()
+    }
+    signal(SIGINT, SIG_IGN)
+    signal(SIGTERM, SIG_IGN)
+    let units = Array(text.utf16)
+    let alone = code >= 54 && code <= 62
+    let modifiers = alone ? [] : modifierCodes(flags)
+    func send(_ key: CGKeyCode, _ down: Bool, _ held: UInt64, _ characters: [UniChar]) {
+        guard let event = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: down) else {
+            fail("could not create the key event")
+        }
+        event.flags = CGEventFlags(rawValue: held)
+        if !characters.isEmpty {
+            event.keyboardSetUnicodeString(stringLength: characters.count, unicodeString: characters)
+        }
+        if forward {
+            event.post(tap: .cghidEventTap)
+        } else {
+            event.postToPid(pid_t(pid))
+        }
+        usleep(8000)
+    }
+    for round in 0..<max(1, times) {
+        if round > 0 {
+            usleep(60000)
+        }
+        var held: UInt64 = 0
+        for modifier in modifiers {
+            held |= modifier.1
+            send(modifier.0, true, held, [])
+        }
+        send(CGKeyCode(code), true, flags, units)
+        usleep(useconds_t(max(30, hold) * 1000))
+        send(CGKeyCode(code), false, alone ? 0 : flags, units)
+        for modifier in modifiers.reversed() {
+            held &= ~modifier.1
+            send(modifier.0, false, held, [])
+        }
+    }
+    return Acted(via: "event", x: 0, y: 0)
+}
+
+func pointer(id: Int, action: String, from: CGPoint, to: CGPoint, button: String, clicks: Int, hold: Int, steps: Int, flags: UInt64) -> Acted {
+    let target = window(id: id)
+    func screen(_ point: CGPoint) -> CGPoint {
+        if point.x < 0 || point.y < 0 || Double(point.x) >= target.frame.w || Double(point.y) >= target.frame.h {
+            fail("the point \(point.x),\(point.y) is outside the window of \(target.frame.w) x \(target.frame.h) points")
+        }
+        return CGPoint(x: target.frame.x + Double(point.x), y: target.frame.y + Double(point.y))
+    }
+    let start = screen(from)
+    let end = action == "drag" ? screen(to) : start
+    front(id: id, at: start)
+    signal(SIGINT, SIG_IGN)
+    signal(SIGTERM, SIG_IGN)
+    let kinds: [String: (CGMouseButton, CGEventType, CGEventType, CGEventType)] = [
+        "left": (.left, .leftMouseDown, .leftMouseUp, .leftMouseDragged),
+        "right": (.right, .rightMouseDown, .rightMouseUp, .rightMouseDragged),
+        "middle": (.center, .otherMouseDown, .otherMouseUp, .otherMouseDragged),
+    ]
+    let kind = kinds[button] ?? kinds["left"]!
+    var last = CGEvent(source: nil)?.location ?? start
+    func send(_ type: CGEventType, _ point: CGPoint, state: Int = 0) {
+        let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: kind.0)
+        event?.setIntegerValueField(.mouseEventDeltaX, value: Int64((point.x - last.x).rounded()))
+        event?.setIntegerValueField(.mouseEventDeltaY, value: Int64((point.y - last.y).rounded()))
+        if state > 0 {
+            event?.setIntegerValueField(.mouseEventClickState, value: Int64(state))
+        }
+        last = point
+        post(event, flags: flags)
+        usleep(16000)
+    }
+    func travel(_ type: CGEventType, _ begin: CGPoint, _ finish: CGPoint) {
+        for step in 1...max(1, steps) {
+            let part = Double(step) / Double(max(1, steps))
+            send(type, CGPoint(x: begin.x + (finish.x - begin.x) * part, y: begin.y + (finish.y - begin.y) * part))
+        }
+    }
+    switch action {
+    case "move":
+        travel(.mouseMoved, last, start)
+    case "click":
+        send(.mouseMoved, start)
+        for count in 1...max(1, clicks) {
+            send(kind.1, start, state: count)
+            usleep(useconds_t(max(30, hold) * 1000))
+            send(kind.2, start, state: count)
+        }
+    case "drag":
+        send(.mouseMoved, start)
+        send(kind.1, start, state: 1)
+        usleep(useconds_t(max(50, hold) * 1000))
+        travel(kind.3, start, end)
+        send(kind.2, end, state: 1)
+    case "scroll":
+        send(.mouseMoved, start)
+        post(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: Int32(-to.y), wheel2: Int32(-to.x), wheel3: 0), flags: flags)
+    default:
+        fail("no mouse action \(action)")
+    }
+    usleep(30000)
+    return Acted(via: "event", x: Double(end.x), y: Double(end.y))
+}
+
+func recognise(path: String, needle: String) -> [Line] {
+    guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil), let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+        fail("no readable picture at \(path)")
+    }
+    let request = VNRecognizeTextRequest()
+    request.recognitionLevel = .accurate
+    request.usesLanguageCorrection = false
+    do {
+        try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+    } catch {
+        fail("the Vision framework did not read the picture: \(error.localizedDescription)")
+    }
+    let width = Double(image.width)
+    let height = Double(image.height)
+    var lines: [Line] = []
+    for observation in request.results ?? [] {
+        guard let candidate = observation.topCandidates(1).first else { continue }
+        var bounds = observation.boundingBox
+        if !needle.isEmpty {
+            guard let range = candidate.string.range(of: needle, options: .caseInsensitive) else { continue }
+            if let part = try? candidate.boundingBox(for: range) {
+                bounds = part.boundingBox
+            }
+        }
+        lines.append(Line(
+            text: candidate.string,
+            confidence: Double(candidate.confidence),
+            box: Frame(x: Double(bounds.minX) * width, y: (1 - Double(bounds.maxY)) * height, w: Double(bounds.width) * width, h: Double(bounds.height) * height)))
+    }
+    return lines.sorted { ($0.box.y, $0.box.x) < ($1.box.y, $1.box.x) }
+}
+
 let arguments = Array(CommandLine.arguments.dropFirst())
 
 switch arguments.first ?? "" {
@@ -299,6 +522,18 @@ case "press" where arguments.count == 5:
     emit(press(pid: Int(arguments[1]) ?? 0, code: Int(arguments[2]) ?? 0, flags: UInt64(arguments[3]) ?? 0, text: arguments[4]))
 case "menu" where arguments.count == 4:
     emit(menu(pid: Int(arguments[1]) ?? 0, menu: arguments[2], item: arguments[3]))
+case "displays":
+    emit(displays())
+case "focus" where arguments.count == 2:
+    front(id: Int(arguments[1]) ?? 0, at: nil)
+    emit(Acted(via: "raise", x: 0, y: 0))
+case "keys" where arguments.count == 9:
+    emit(keys(id: Int(arguments[1]) ?? 0, pid: Int(arguments[2]) ?? 0, code: Int(arguments[3]) ?? 0, flags: UInt64(arguments[4]) ?? 0, text: arguments[5], hold: Int(arguments[6]) ?? 0, times: Int(arguments[7]) ?? 1, forward: arguments[8] == "front"))
+case "mouse" where arguments.count == 12:
+    let numbers = arguments[3...6].map { Double($0) ?? 0 }
+    emit(pointer(id: Int(arguments[1]) ?? 0, action: arguments[2], from: CGPoint(x: numbers[0], y: numbers[1]), to: CGPoint(x: numbers[2], y: numbers[3]), button: arguments[7], clicks: Int(arguments[8]) ?? 1, hold: Int(arguments[9]) ?? 0, steps: Int(arguments[10]) ?? 1, flags: UInt64(arguments[11]) ?? 0))
+case "ocr" where arguments.count == 3:
+    emit(recognise(path: arguments[1], needle: arguments[2]))
 default:
-    fail("usage: access | motion | windows | tree <window> <depth> | click <window> <path> | type <pid> <text> | press <pid> <keycode> <flags> <text> | menu <pid> <menu> <item>")
+    fail("usage: access | motion | windows | displays | tree <window> <depth> | click <window> <path> | type <pid> <text> | press <pid> <keycode> <flags> <text> | menu <pid> <menu> <item> | focus <window> | keys <window> <pid> <keycode> <flags> <text> <hold> <times> <front|background> | mouse <window> <action> <x> <y> <x2> <y2> <button> <clicks> <hold> <steps> <flags> | ocr <png> <needle>")
 }
