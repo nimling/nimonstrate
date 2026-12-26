@@ -24,7 +24,7 @@ var (
 	verboseFlag  bool
 )
 
-const mcpInstructions = "The nimon tools drive a real browser on this machine. Carry a whole step of a flow in one run call, one command line per argument, instead of one call per action. A picture comes back in the result of shot, look marks and run, so a png is never read from disk afterwards. Read a page with look before a shot, and close the session when the flow is done. A tool that changes a page the user is signed in to needs the user's confirmation first."
+const mcpInstructions = "The nimon tools drive a real browser on this machine. Carry a whole step of a flow in one run call, one command line per argument, instead of one call per action. A picture comes back in the result of shot, look marks and run, so a png is never read from disk afterwards. Read a page with look before a shot, and close the session when the flow is done. The android tools drive an Android device over adb, and pick it with serial when more than one is ready. A tool that changes a page the user is signed in to needs the user's confirmation first."
 
 var rootCmd = &cobra.Command{
 	Use:           "nimon",

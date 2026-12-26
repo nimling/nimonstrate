@@ -92,6 +92,15 @@ nimon
   desktop menu <app> <menu> <item> [--window]                     pick an item of the menu bar by the menu title and the item title
   desktop design <app> [--window --tokens <file> --step 4 --interval 500ms]   clipped text, overlap, controls under 24 pt, spacing off the step, edges 1 to 3 pt off, text contrast under 4.5, motion between two captures --interval apart with reduce motion on in the system, skipped with it off, and with --tokens colour and spacing off a token; no model, exit 1 on a finding
   desktop expect <app> <target> [--window --text --visible --enabled]   assert the element is in the tree, holds the text, is visible or enabled; exit 1 when it does not hold
+  android devices | connect <host:port>                           the devices adb knows, and one added over TCP; every android command takes --serial or ANDROID_SERIAL, the only ready device by default; no session
+  android shot [--out --region x,y,w,h --max-side px]             a png of the screen, its scale in png pixels per screen pixel
+  android tree [--depth]                                          the uiautomator tree; a screen that never goes idle has none
+  android tap <target|@x,y> [--hold] | swipe <x,y> <x,y> [--duration]   an id, text, description or class:name of the tree, or screen pixels; --hold is a long press
+  android press <key>... [--long --repeat] | type <text>          TV remote, media and gamepad keys or any KEYCODE_ name; printable ASCII text
+  android launch <package[/activity]> | stop <package> | activity   start and force stop an app, and the one in the foreground
+  android logcat [tag:priority]... [--grep re --lines n --follow d]   the last lines, or new ones for a while
+  android install <apk> [--downgrade --grant]                     adb install -r, a write a protected config asks about
+  android record start [--name --size --bit-rate] | status | stop [--mp4 --gif] | export <id> [--format]   screenrecord on the device in three minute parts joined by ffmpeg; export keeps it under <store>/android-<serial>/recordings
   image stats <png> [--region --fail-blank --blank-share --tolerance]   size, luminance, black, white and top colour percent, dominant colours, edge density and blank, of any png, no model
   image diff <before> <after> [more...] [--region --fail-still --min-share --tolerance]   percent changed, boxes of the changed regions and each step; exit 1 on no change with --fail-still
   image text <png> [--find <s|/re/> --region]                     the text in a picture with boxes in pixels, macOS only

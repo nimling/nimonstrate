@@ -1,6 +1,6 @@
 ---
 name: nimon
-description: Drive a real browser through a feature or a fix with the nimon cli and record it to mp4 or gif, and write and run browser tests. Use when a page has to be seen rather than asserted, when a flow is to be recorded, when browser tests are to be written, recorded or run in parallel like Playwright tests, when a process written in natural language is to be run as a test, when tagged tests in a project's markup are to be run, when a page or a site is to be charted or its features written down, or when a project's nimon settings, services or stories are to be read or written, or when a native macOS app is to be verified, tested or its design checked.
+description: Drive a real browser through a feature or a fix with the nimon cli and record it to mp4 or gif, and write and run browser tests. Use when a page has to be seen rather than asserted, when a flow is to be recorded, when browser tests are to be written, recorded or run in parallel like Playwright tests, when a process written in natural language is to be run as a test, when tagged tests in a project's markup are to be run, when a page or a site is to be charted or its features written down, or when a project's nimon settings, services or stories are to be read or written, or when a native macOS app is to be verified, tested or its design checked, or when an Android phone, TV box or emulator is to be remote controlled, screenshotted or screen recorded over adb.
 ---
 
 # nimon
@@ -138,6 +138,7 @@ Every command, under the reference that holds its flags.
 51. `image`: any png, a browser `shot` included, measured without a model: `image stats <png> [--region x,y,w,h --fail-blank]` gives size, mean luminance, near black and near white percent, the most common colour and its percent, dominant colours, edge density and `blank`; `image diff <before> <after> [more...] [--fail-still]` the percent changed, the boxes of the changed regions and each step of a series; `image text <png> [--find <s> --region]` the text with its boxes, in pixels. In `references/images.md`.
 52. `config`, `doctor`, `tools`, `skill`, `plugin`, `mcp`, `completion`, `version`, `help`: the tooling, in `references/settings.md`.
 53. `pr`: `pr prepare <n|sha|from..to>` writes what a change claims and the surface it touches; the `nimon-pr` skill holds the flow.
+54. `android`: an Android device or emulator over adb, in `references/android.md`: screenshot, screen recording to mp4 or gif past three minutes, tap, swipe, TV remote and gamepad keys, text, the UI tree, launch and stop, the foreground activity, logcat and apk install.
 
 ## References
 
@@ -157,5 +158,6 @@ Every command, under the reference that holds its flags.
 | [checks.md](references/checks.md) | a page is scored with `prep` or audited with `security` |
 | [design.md](references/design.md) | the design tokens of a host or one element are to be written down |
 | [desktop.md](references/desktop.md) | a native macOS app is driven, asserted on or its design checked |
+| [android.md](references/android.md) | an Android device or emulator is driven, screenshotted or recorded |
 | [images.md](references/images.md) | a png is measured, compared or read for its text |
 | [settings.md](references/settings.md) | a setting, a named config, the output flags, an exit code or a missing tool is in question |
