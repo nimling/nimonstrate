@@ -28,6 +28,7 @@ const (
 	accountKeyPrefix    = "account-"
 	accountProfileStart = "account-"
 	accountSessionStart = "account-"
+	accountsHolder      = "accounts"
 	accountIdle         = "10m"
 	accountPause        = 3 * time.Second
 	accountLoginWait    = 5 * time.Minute
@@ -458,34 +459,79 @@ func (a account) driver() (steered, string, error) {
 	return steered{session: a.session(), env: []string{"NIMON_BROWSER=" + path, "NIMON_NEW_BROWSER=false"}, mode: a.Mode}, name, nil
 }
 
+// open puts the account on its platform in one browser instance that every
+// account shares: the holder session owns the instance and its profile, and
+// each account is a tab of it, so the accounts are tabs of one window, never a
+// window each. A tab-of session owns only its tab, so closing it never ends
+// the instance.
 func (a account) open(d steered, headed bool, start string) error {
-	if status, open := d.status(); open {
+	if err := a.openHolder(d, headed); err != nil {
+		return err
+	}
+	if _, open := d.status(); open {
+		if start != "" && start != "about:blank" {
+			if err := a.visit(d, start); err != nil {
+				return err
+			}
+		}
+	} else if _, err := d.run("open", start, "--tab-of", accountsHolder); err != nil {
+		return err
+	}
+	_, err := d.run("mode", a.Mode)
+	return err
+}
+
+// leave ends the session of the account and leaves the instance the accounts
+// share running for the others in it. The instance ends with the last account.
+func (a account) leave(d steered) error {
+	if _, err := d.run("close"); err != nil {
+		return err
+	}
+	for _, entry := range readRegistry() {
+		if entry.State == stateLive && entry.Session != a.session() && strings.HasPrefix(entry.Session, accountSessionStart) {
+			return nil
+		}
+	}
+	holder := d
+	holder.session = accountsHolder
+	if _, up := holder.status(); up {
+		_, err := holder.run("close", "--browser")
+		return err
+	}
+	return nil
+}
+
+// openHolder makes sure the one shared instance is up. It opens a window for a
+// headed sign in and runs headless otherwise; a headless holder is replaced
+// when a window is asked for, but a window holding sign in tabs is left alone
+// when a headless read comes in, so a read never shuts a sign in window.
+func (a account) openHolder(d steered, headed bool) error {
+	holder := d
+	holder.session = accountsHolder
+	if status, up := holder.status(); up {
 		if !headed || !status.Headless {
 			return nil
 		}
-		if _, err := d.run("close", "--browser"); err != nil {
+		if _, err := holder.run("close", "--browser"); err != nil {
 			return err
 		}
 	}
-	args := []string{"open", start, "--profile", a.Profile}
-	opened := d
-	if _, stored := storedProfile(a.Profile); !stored {
+	args := []string{"open", "about:blank", "--profile", accountsHolder}
+	opened := holder
+	if _, stored := storedProfile(accountsHolder); !stored {
 		store, err := a.profileStore()
 		if err != nil {
 			return err
 		}
 		args = append(args, "--store")
-		opened.env = append(append([]string{}, d.env...), "NIMON_STORE="+store)
+		opened.env = append(append([]string{}, holder.env...), "NIMON_STORE="+store)
 	}
 	if headed {
 		args = append(args, "--focus", "--idle", "0")
 	} else {
 		args = append(args, "--headless", "--idle", accountIdle)
 	}
-	if _, err := opened.run(args...); err != nil {
-		return err
-	}
-	_, err := d.run("mode", a.Mode)
+	_, err := opened.run(args...)
 	return err
 }
 
@@ -544,7 +590,7 @@ func (a account) signIn(headed bool, wait time.Duration) (accountState, error) {
 		return accountState{}, err
 	}
 	if headed {
-		return a.signInByHand(d, held, browser, wait)
+		return one(signInByHand([]account{a}, wait))
 	}
 	if err := a.open(d, false, "about:blank"); err != nil {
 		return accountState{}, err
@@ -562,7 +608,17 @@ func (a account) signIn(headed bool, wait time.Duration) (accountState, error) {
 			return state, err
 		}
 	}
-	return a.signInByHand(d, held, browser, wait)
+	if err := a.leave(d); err != nil {
+		return state, err
+	}
+	return one(signInByHand([]account{a}, wait))
+}
+
+func one(states []accountState, err error) (accountState, error) {
+	if len(states) == 0 {
+		return accountState{}, err
+	}
+	return states[0], err
 }
 
 func (a account) fillLogin(d steered, held platform, browser string, secret accountSecret) (accountState, error) {
@@ -584,31 +640,100 @@ func (a account) fillLogin(d steered, held platform, browser string, secret acco
 	return a.state(d, held, browser, "the credentials in the "+a.Secret)
 }
 
-func (a account) signInByHand(d steered, held platform, browser string, wait time.Duration) (accountState, error) {
-	if err := a.open(d, true, held.Login.URL); err != nil {
-		return accountState{}, err
+// signInByHand opens the login pages of the accounts in a browser nothing
+// drives: it is started plainly on the profile the accounts share, the way a
+// person starts it, one tab per account, since a sign in is refused in a
+// browser that a tool controls. It waits until the person quits the browser,
+// then reads headless which accounts are signed in.
+func signInByHand(accounts []account, wait time.Duration) ([]accountState, error) {
+	first := accounts[0]
+	d, _, err := first.driver()
+	if err != nil {
+		return nil, err
 	}
-	defer func() { _, _ = d.run("close", "--browser") }()
-	deadline := time.Now().Add(wait)
-	silent := 0
-	for {
-		state, err := a.state(d, held, browser, "by hand in the window that opened")
-		if err == nil && state.SignedIn {
-			return state, nil
-		}
-		if _, open := d.status(); open {
-			silent = 0
-		} else {
-			silent++
-		}
-		if silent >= accountLoginSilent {
-			return state, cli.Unauthenticated("the window of "+a.Name+" was closed before it was signed in to "+held.Name, "nimon account login "+a.Name+" --headed opens it again.")
-		}
-		if time.Now().After(deadline) {
-			return state, cli.Unauthenticated("nobody signed "+a.Name+" in to "+held.Name+" within "+wait.String(), "nimon account login "+a.Name+" --headed opens the window again.")
-		}
-		time.Sleep(accountLoginPoll)
+	_, path, err := first.browser()
+	if err != nil {
+		return nil, err
 	}
+	pages := []string{}
+	for _, a := range accounts {
+		held, err := findPlatform(a.Platform)
+		if err != nil {
+			return nil, err
+		}
+		pages = append(pages, held.Login.URL)
+		if own, _, err := a.driver(); err == nil {
+			if _, open := own.status(); open {
+				_ = a.leave(own)
+			}
+		}
+	}
+	holder := d
+	holder.session = accountsHolder
+	if _, stored := storedProfile(accountsHolder); !stored {
+		if err := first.openHolder(d, false); err != nil {
+			return nil, err
+		}
+	}
+	if _, up := holder.status(); up {
+		if _, err := holder.run("close", "--browser"); err != nil {
+			return nil, err
+		}
+	}
+	dir, stored := storedProfile(accountsHolder)
+	if !stored {
+		return nil, cli.Refused("the profile "+accountsHolder+" the accounts share is not stored", "")
+	}
+	executable := path
+	if strings.HasSuffix(path, ".app") {
+		executable = filepath.Join(path, "Contents", "MacOS", strings.TrimSuffix(filepath.Base(path), ".app"))
+	}
+	args := []string{"--user-data-dir=" + dir, "--no-first-run", "--no-default-browser-check"}
+	if kind := kindOf(executable); kind != nil && kind.BiDi {
+		args = []string{"--profile", dir, "--no-remote"}
+	}
+	window := exec.Command(executable, append(args, pages...)...)
+	if err := window.Start(); err != nil {
+		return nil, err
+	}
+	fmt.Fprintln(os.Stderr, "nimon: sign in in the window that opened, one tab per account, then quit that browser; nimon reads who is signed in once it is gone")
+	gone := make(chan struct{})
+	go func() { _ = window.Wait(); close(gone) }()
+	select {
+	case <-gone:
+	case <-time.After(wait):
+		return nil, cli.Unauthenticated("the sign in window was still open after "+wait.String(), "Quit that browser when you are signed in, then nimon account status <name> says who is in.")
+	}
+	states := []accountState{}
+	var missing []string
+	for _, a := range accounts {
+		held, err := findPlatform(a.Platform)
+		if err != nil {
+			return states, err
+		}
+		own, browser, err := a.driver()
+		if err != nil {
+			return states, err
+		}
+		if err := a.open(own, false, "about:blank"); err != nil {
+			return states, err
+		}
+		if err := a.visit(own, held.Home); err != nil {
+			return states, err
+		}
+		state, err := a.state(own, held, browser, "by hand in the window that opened")
+		if err != nil {
+			return states, err
+		}
+		states = append(states, state)
+		if !state.SignedIn {
+			missing = append(missing, a.Name)
+		}
+	}
+	if len(missing) > 0 {
+		return states, cli.Unauthenticated("not signed in: "+strings.Join(missing, ", "), "nimon account login "+strings.Join(missing, " ")+" --headed opens the window again.")
+	}
+	return states, nil
 }
 
 func (a account) view() accountView {
@@ -842,7 +967,7 @@ var accountRemoveCmd = &cobra.Command{
 		}
 		if d, _, err := found.driver(); err == nil {
 			if _, open := d.status(); open {
-				_, _ = d.run("close", "--browser")
+				_ = found.leave(d)
 			}
 		}
 		found.dropSecret()
@@ -869,27 +994,47 @@ var accountRemoveCmd = &cobra.Command{
 }
 
 var accountLoginCmd = &cobra.Command{
-	Use:     "login <name>",
-	Short:   "Sign an account in and keep the login in its profile: reuses the login already there, else fills the username and password from the keychain headless, and only when that cannot finish or a check needs a person does a window open for the wait; --headed goes straight to a window",
-	Example: "  nimon account login research",
-	Args:    cobra.ExactArgs(1),
+	Use:     "login <name>...",
+	Short:   "Sign accounts in and keep the logins in the profile they share: reuses the login already there, else fills the username and password from the keychain headless; when that cannot finish, or with --headed, the login pages open as tabs of one browser that nothing drives, for a person to sign in and quit",
+	Example: "  nimon account login research\n  nimon account login linkedin reddit x facebook --headed",
+	Args:    cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		found, err := findAccount(args[0])
-		if err != nil {
-			return err
-		}
 		wait, err := parseDuration(accountWait, accountLoginWait)
 		if err != nil {
 			return cli.Rejected("--wait is a duration such as 5m, got "+accountWait, "")
 		}
-		state, err := found.signIn(accountHeaded, wait)
-		if err != nil {
-			if state.Account != "" {
-				_ = printValue(cmd.OutOrStdout(), state)
+		found := []account{}
+		for _, name := range args {
+			one, err := findAccount(name)
+			if err != nil {
+				return err
+			}
+			found = append(found, one)
+		}
+		if accountHeaded {
+			states, err := signInByHand(found, wait)
+			if len(states) > 0 {
+				_ = printValue(cmd.OutOrStdout(), states)
 			}
 			return err
 		}
-		return printValue(cmd.OutOrStdout(), state)
+		states := []accountState{}
+		var failed error
+		for _, one := range found {
+			state, err := one.signIn(false, wait)
+			if state.Account != "" {
+				states = append(states, state)
+			}
+			if err != nil && failed == nil {
+				failed = err
+			}
+		}
+		if len(states) == 1 && len(found) == 1 {
+			_ = printValue(cmd.OutOrStdout(), states[0])
+		} else if len(states) > 0 {
+			_ = printValue(cmd.OutOrStdout(), states)
+		}
+		return failed
 	},
 }
 
@@ -968,7 +1113,7 @@ var accountCloseCmd = &cobra.Command{
 			return err
 		}
 		if _, open := d.status(); open {
-			if _, err := d.run("close", "--browser"); err != nil {
+			if err := found.leave(d); err != nil {
 				return err
 			}
 		}

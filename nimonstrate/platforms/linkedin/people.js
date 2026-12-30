@@ -6,8 +6,8 @@
     const card = link.closest('li') || link.parentElement
     const lines = (card?.innerText || link.innerText).split('\n').map(line => line.trim()).filter(Boolean)
     const name = (link.innerText.trim().split('\n')[0] || lines[0] || '').replace(/\s+View .*$/i, '')
-    if (!name || /linkedin member|linkedin-medlem/i.test(name)) continue
-    const held = seen.get(url) || { name, headline: '', degree: '', url }
+    if (!name || /linkedin member|linkedin-medlem|kolleg|coworker|works? here|jobber her/i.test(name)) continue
+    const held = seen.get(url) || { name: name.trim(), headline: '', degree: '', url }
     held.headline = held.headline || lines.find(line => line !== name && line.length > 12 && !/^(connect|follow|message|koble til|følg|melding)$/i.test(line) && !/mutual connection|felles forbindelse/i.test(line)) || ''
     held.degree = held.degree || (lines.find(line => /^[·•\s]*(1st|2nd|3rd\+?|1\.|2\.|3\.\+?)/.test(line)) || '').replace(/^[·•\s]+/, '')
     seen.set(url, held)

@@ -439,8 +439,21 @@ func (c *chromium) mouse(kind mouseKind, x float64, y float64, button input.Mous
 	return perform(c.executor(), input.DispatchMouseEvent, params)
 }
 
+// wheelParams carries both deltas of a wheel event even when one is zero: the
+// generated params leave a zero delta out, and the browser refuses a wheel
+// event that lacks either.
+type wheelParams struct {
+	Type   input.DispatchMouseEventType `json:"type"`
+	X      float64                      `json:"x"`
+	Y      float64                      `json:"y"`
+	DeltaX float64                      `json:"deltaX"`
+	DeltaY float64                      `json:"deltaY"`
+}
+
+var dispatchWheel = cdp.Command[wheelParams, cdp.Empty]{Method: input.CommandDispatchMouseEvent}
+
 func (c *chromium) wheel(x float64, y float64, dx float64, dy float64) error {
-	return perform(c.executor(), input.DispatchMouseEvent, input.DispatchMouseEventParams{Type: mouseWheel, X: x, Y: y, DeltaX: dx, DeltaY: dy})
+	return perform(c.executor(), dispatchWheel, wheelParams{Type: mouseWheel, X: x, Y: y, DeltaX: dx, DeltaY: dy})
 }
 
 func (c *chromium) touch(x float64, y float64) error {

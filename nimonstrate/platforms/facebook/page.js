@@ -8,7 +8,7 @@
   const items = [...main.querySelectorAll('[role="article"]')].filter(card => !card.parentElement?.closest('[role="article"]')).map(card => {
     const whole = text(card)
     const said = [...card.querySelectorAll('[data-ad-preview="message"], [data-ad-comet-preview="message"], [dir="auto"]')].map(text).filter(Boolean).sort((a, b) => b.length - a.length)[0] || ''
-    const author = card.querySelector('h2 a, h3 a, h4 a, strong a')
+    const author = card.querySelector('h2 a, h3 a, h4 a, strong a') || [...card.querySelectorAll('a[href]')].find(link => text(link).length > 1 && !/^\d+\s?[smhdwy]$|^\d+\s?(min|hr|t|u|d)/i.test(text(link)))
     const stamp = [...card.querySelectorAll('a[href*="/posts/"], a[href*="/permalink"], a[href*="story_fbid"], a[href*="/videos/"], a[href*="/photos/"], a[href*="/reel/"]')][0]
     const counts = whole.split('\n').map(line => line.trim())
     return {
@@ -24,8 +24,8 @@
   }).filter(item => item.text || item.url)
   return {
     url: location.origin + location.pathname,
-    name: head || document.title.split('|')[0].trim(),
-    category: top.find(line => /·/.test(line) && line.length < 120) || '',
+    name: head || top[0] || document.title.split('|')[0].trim(),
+    category: top.slice(0, 12).find(line => line.length < 60 && /(company|organi[sz]ation|business|brand|community|media|news|shop|store|service|agency|school|university|artist|public figure|nonprofit|government|selskap|bedrift|organisasjon)/i.test(line) && !/followers|følgere/i.test(line)) || '',
     followers: figure(/([\d.,\s]+[KMkm]?)\s+(followers|følgere)/i),
     likes: figure(/([\d.,\s]+[KMkm]?)\s+(likes|liker)/i),
     members: figure(/([\d.,\s]+[KMkm]?)\s+(members|medlemmer)/i),

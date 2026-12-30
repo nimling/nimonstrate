@@ -6,7 +6,7 @@ login:
   url: https://www.facebook.com/login/
   user: "css=#email, input[name=email]"
   pass: "css=#pass, input[name=pass]"
-signed_in: "document.cookie.includes('c_user=') && !/^\\/(login|checkpoint|recover)/.test(location.pathname)"
+signed_in: "document.cookie.includes('c_user=') && !/^\\/(login|checkpoint|recover|confirmemail|two_step_verification|auth_platform|privacy\\/consent)/.test(location.pathname)"
 blocked: "/^\\/checkpoint/.test(location.pathname) || /confirm it.s you|we suspended your account|security check|you.re temporarily blocked/i.test(document.title + ' ' + document.body.innerText.slice(0, 600))"
 pages:
   - name: search
