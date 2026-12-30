@@ -37,7 +37,8 @@ operations:
     args:
       - {name: name, about: the subreddit without r/, required: true}
       - {name: sort, about: "hot, new, top, rising or controversial", default: hot}
-    url: https://www.reddit.com/r/${name}/${sort}/
+      - {name: time, about: "for top and controversial: hour, day, week, month, year or all", default: day}
+    url: https://www.reddit.com/r/${name}/${sort}/?t=${time}
     page: listing
   - name: about
     about: what a subreddit is and how many it holds
