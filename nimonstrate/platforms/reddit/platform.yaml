@@ -4,7 +4,7 @@ hosts: [www.reddit.com, reddit.com, old.reddit.com, new.reddit.com]
 home: https://www.reddit.com/
 login:
   url: https://www.reddit.com/login/
-signed_in: "document.cookie.includes('token_v2') || !!document.querySelector('#expand-user-drawer-button, faceplate-tracker[noun=\"user_drawer\"], #USER_DROPDOWN_ID, .user a[href*=\"/user/\"]')"
+signed_in: "!document.querySelector('a[href*=\"/login\"], #login-button') && !!document.querySelector('#expand-user-drawer-button, faceplate-tracker[noun=\"user_drawer\"], #USER_DROPDOWN_ID, .user a[href*=\"/user/\"]')"
 blocked: "/prove your humanity|verify you are human|blocked by network security|whoa there, pardner/i.test(document.title + ' ' + document.body.innerText.slice(0, 600))"
 pages:
   - name: thread
