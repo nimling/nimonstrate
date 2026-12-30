@@ -41,9 +41,8 @@ const (
 )
 
 var (
-	accountName     = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
-	headlessBrowser = []string{"Chrome", "Chromium", "Brave", "Edge", "Thorium", "Vivaldi", "Chrome Beta", "Brave Beta", "Edge Beta", "Firefox", "LibreWolf", "Waterfox", "Floorp", "Zen"}
-	modeRank        = map[string]int{modeRead: 1, modePost: 2, modeWrite: 3}
+	accountName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+	modeRank    = map[string]int{modeRead: 1, modePost: 2, modeWrite: 3}
 )
 
 type account struct {
@@ -292,22 +291,13 @@ func (a account) dropSecret() {
 	}
 }
 
-func detectBrowser() (string, string, error) {
-	for _, name := range headlessBrowser {
-		kind := kindNamed(name)
-		if kind == nil {
-			continue
-		}
-		if path := installedPath(kind); path != "" {
-			return kind.Name, path, nil
-		}
-	}
-	return "", "", cli.Refused("no browser nimon can run headless is installed on this machine", "Install one of "+strings.Join(headlessBrowser, ", ")+"; nimon tools prints the command.")
-}
-
 func (a account) browser() (string, string, error) {
 	if a.Browser == "" || a.Browser == browserAuto {
-		return detectBrowser()
+		path, name, _ := chosenBrowser()
+		if path == "" {
+			return "", "", cli.Refused(name+" is not installed, and it is the browser nimon runs", "nimon config set browser=<"+browserNames()+"> picks another.")
+		}
+		return name, path, nil
 	}
 	if kind := kindNamed(a.Browser); kind != nil {
 		path := installedPath(kind)
@@ -606,8 +596,11 @@ func (a account) signInByHand(d steered, held platform, browser string, wait tim
 	deadline := time.Now().Add(wait)
 	for {
 		state, err := a.state(d, held, browser, "by hand in the window that opened")
-		if err != nil || state.SignedIn {
-			return state, err
+		if err == nil && state.SignedIn {
+			return state, nil
+		}
+		if _, open := d.status(); !open {
+			return state, cli.Unauthenticated("the window of "+a.Name+" was closed before it was signed in to "+held.Name, "nimon account login "+a.Name+" --headed opens it again.")
 		}
 		if time.Now().After(deadline) {
 			return state, cli.Unauthenticated("nobody signed "+a.Name+" in to "+held.Name+" within "+wait.String(), "nimon account login "+a.Name+" --headed opens the window again.")
@@ -965,7 +958,7 @@ func init() {
 		flags.StringVar(&accountUserFrom, "user-env", "", "an environment variable holding the username, preferred over --user")
 		flags.StringVar(&accountPassFrom, "pass-env", "", "the environment variable holding the password, stored in the keychain; a password is never a flag value")
 		flags.BoolVar(&accountPassStdin, "pass-stdin", false, "read the password from the first line of stdin, stored in the keychain")
-		flags.StringVar(&accountBrowser, "browser", browserAuto, "auto detects an installed browser that runs headless, or a name such as Chrome, or a path")
+		flags.StringVar(&accountBrowser, "browser", browserAuto, "auto is the browser nimon runs, the default browser of this machine unless NIMON_BROWSER names another; or a browser name, or a path")
 		flags.StringVar(&accountMode, "mode", modeRead, "the most the account may do: read, post or write")
 		flags.StringVar(&accountPauseFlag, "pause", accountPause.String(), "the least time between two pages the account opens")
 		flags.StringSliceVar(&accountOps, "operations", nil, "the operations the account may run, comma separated; all that its mode allows when empty")

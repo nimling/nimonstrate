@@ -14,7 +14,7 @@ One browser runs per profile and every session is a tab in it: `open`, every com
 
 Never launch a second browser: use the default session, or `--session <name>` for a second tab, `--isolated` for a tab with its own cookies and storage; `--new-browser` with another `--profile` is the explicit exception.
 
-The browser is Brave unless `browser` names another, `nimon config set browser=Chrome`, a name Brave, Chrome and Edge with their Beta, Nightly, Dev and Canary channels, Chromium, Thorium, Arc, Dia, Vivaldi, Opera, Opera GX, Comet, Helium, Yandex, Zen, Firefox with Developer Edition and Nightly, LibreWolf, Waterfox or Floorp, or a path to a .app or an executable.
+The browser is the default browser of the machine unless `browser` names another, `nimon config set browser=Zen`, a name Brave, Chrome and Edge with their Beta, Nightly, Dev and Canary channels, Chromium, Thorium, Arc, Dia, Vivaldi, Opera, Opera GX, Comet, Helium, Yandex, Slyb, Zen, Firefox with Developer Edition and Nightly, LibreWolf, Waterfox or Floorp, or a path to a .app or an executable.
 
 A route resolves against `NIMON_BASE_URL`. `ready` is an http url answering below 500 or `log:<regex>`. A ready service is reused. `--session` or `NIMON_SESSION` names a second session.
 

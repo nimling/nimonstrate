@@ -84,7 +84,7 @@ var settings = &cli.Settings{Name: "nimon", Prefix: keyPrefix, Output: output, K
 }}
 
 var defaults = map[string]string{
-	"NIMON_BROWSER":          defaultBrowserName,
+	"NIMON_BROWSER":          "",
 	"NIMON_PROFILE":          defaultProfile,
 	"NIMON_NEW_BROWSER":      "false",
 	"NIMON_NEW_TAB":          "false",

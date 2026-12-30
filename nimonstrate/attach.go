@@ -76,6 +76,7 @@ var browserKinds = []browserKind{
 	{Name: "Helium", Markers: []string{"Helium.app/Contents/MacOS/"}, App: "Helium", DataDir: map[string]string{"darwin": "Library/Application Support/net.imput.helium"}},
 	{Name: "Yandex", Markers: []string{"Yandex.app/Contents/MacOS/", "yandex-browser", "yandex_browser"}, App: "Yandex", Bins: []string{"yandex-browser"}, DataDir: map[string]string{"darwin": "Library/Application Support/Yandex/YandexBrowser", "linux": ".config/yandex-browser"}},
 	{Name: "Safari", Markers: []string{"Safari.app/Contents/MacOS/Safari"}, App: "Safari"},
+	{Name: "Slyb", Markers: []string{"Slyb.app/Contents/MacOS/", "/slyb"}, App: "Slyb", Bins: []string{"slyb"}, BiDi: true},
 	{Name: "Zen", Markers: []string{"Zen.app/Contents/MacOS/", "zen-browser"}, App: "Zen", Bins: []string{"zen-browser", "zen"}, DataDir: map[string]string{"darwin": "Library/Application Support/zen", "linux": ".zen"}, BiDi: true},
 	{Name: "LibreWolf", Markers: []string{"LibreWolf.app/Contents/MacOS/", "/librewolf"}, App: "LibreWolf", Bins: []string{"librewolf"}, DataDir: map[string]string{"darwin": "Library/Application Support/librewolf", "linux": ".librewolf"}, BiDi: true},
 	{Name: "Waterfox", Markers: []string{"Waterfox.app/Contents/MacOS/", "/waterfox"}, App: "Waterfox", Bins: []string{"waterfox"}, DataDir: map[string]string{"darwin": "Library/Application Support/Waterfox", "linux": ".waterfox"}, BiDi: true},

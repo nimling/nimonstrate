@@ -164,12 +164,28 @@ func TestOverlayBurst(t *testing.T) {
 	t.Fatal("no overlay tool")
 }
 
-func TestBrowserDefaultsToBrave(t *testing.T) {
+func TestTheBrowserIsTheDefaultOfTheMachineUntilOneIsConfigured(t *testing.T) {
 	pinHome(t)
+	was := systemBrowser
+	t.Cleanup(func() { systemBrowser = was })
 
 	okCLI(t, "config", "get")
-	if _, name, source := chosenBrowser(); name != defaultBrowserName || source != "the default browser" {
-		t.Fatalf("with nothing configured the browser is %s from %s, not Brave", name, source)
+	systemBrowser = func() string { return "/Applications/Zen.app" }
+	if path, name, source := chosenBrowser(); path != "/Applications/Zen.app" || name != "Zen" || source != systemSource {
+		t.Fatalf("with nothing configured the browser is %s at %s from %s", name, path, source)
+	}
+	systemBrowser = func() string { return "/Applications/Slyb.app" }
+	if _, name, source := chosenBrowser(); name != "Slyb" || source != systemSource {
+		t.Fatalf("got %s from %s", name, source)
+	}
+	systemBrowser = func() string { return "/Applications/Safari.app" }
+	if _, name, source := chosenBrowser(); name == "Safari" || !strings.Contains(source, "the default Safari cannot be driven") {
+		t.Fatalf("a default nimon cannot drive gave %s from %s", name, source)
+	}
+	for _, name := range fallbackOrder {
+		if strings.Contains(name, "Chrome") {
+			t.Fatal("Chrome is never picked unless it is configured or the default of the machine")
+		}
 	}
 	okCLI(t, "config", "set", "browser=Chrome")
 	okCLI(t, "config", "get")

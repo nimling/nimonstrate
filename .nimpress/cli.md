@@ -195,7 +195,7 @@ An action waits for its target to be attached, visible, still, enabled and the e
 
 | Key | Default |
 |---|---|
-| `NIMON_BROWSER` | `Brave`; a browser name as the [front page](./index.md) lists them, found where it installs, or a path to a .app or an executable |
+| `NIMON_BROWSER` | the default browser of the machine; a browser name as the [front page](./index.md) lists them, found where it installs, or a path to a .app or an executable |
 | `NIMON_PROFILE` | `default` |
 | `NIMON_NEW_BROWSER` | `false`; launch a browser of its own instead of reusing the running one, `open --new-browser` |
 | `NIMON_NEW_TAB` | `false`; open a tab of its own, closed with the session, instead of driving a tab no live session holds, `open --new-tab` |

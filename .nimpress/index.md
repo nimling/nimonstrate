@@ -27,7 +27,7 @@ nimon plugin install
 nimon doctor
 ```
 
-The browser is the one thing nimon never installs. A Chromium based browser is driven over the DevTools protocol: Brave, Chrome and Edge with their Beta, Nightly, Dev and Canary channels, Chromium, Thorium, Arc, Dia, Vivaldi, Opera, Opera GX, Comet, Helium and Yandex. A Firefox based one is driven over WebDriver BiDi: Zen, Firefox with Developer Edition and Nightly, LibreWolf, Waterfox and Floorp. `nimon config set browser=<name|path>` picks it; Safari and other WebKit browsers serve no remote protocol and are not driven.
+The browser is the one thing nimon never installs. A Chromium based browser is driven over the DevTools protocol: Brave, Chrome and Edge with their Beta, Nightly, Dev and Canary channels, Chromium, Thorium, Arc, Dia, Vivaldi, Opera, Opera GX, Comet, Helium and Yandex. A Firefox based one is driven over WebDriver BiDi: Slyb, Zen, Firefox with Developer Edition and Nightly, LibreWolf, Waterfox and Floorp. `nimon config set browser=<name|path>` picks it; Safari and other WebKit browsers serve no remote protocol and are not driven.
 
 ## What it does
 
