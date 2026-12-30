@@ -410,8 +410,8 @@ func carriedServer(t *testing.T) *httptest.Server {
 }
 
 func TestRunnerGatesConsoleAndCarriesValues(t *testing.T) {
-	if _, err := browserExecutable(); err != nil {
-		t.Skip("no browser to run the tests in: " + err.Error())
+	if installedPath(kindNamed(testBrowser)) == "" {
+		t.Skip("no browser to run the tests in: " + testBrowser + " is not installed")
 	}
 	pkg, err := os.Getwd()
 	if err != nil {
@@ -437,7 +437,7 @@ func TestRunnerGatesConsoleAndCarriesValues(t *testing.T) {
 	clearSettings(t)
 	t.Setenv("NIMON_NO_BANNER", "true")
 	t.Setenv("NIMON_NO_COLOR", "true")
-	t.Setenv("NIMON_BROWSER", "Brave")
+	t.Setenv("NIMON_BROWSER", testBrowser)
 	t.Setenv("NIMON_HEADLESS", "true")
 	t.Setenv("NIMON_BROWSER_ARGS", mockKeychain)
 	work := filepath.Join(home, "work")

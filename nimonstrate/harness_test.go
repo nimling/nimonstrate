@@ -38,6 +38,8 @@ func pinHome(t *testing.T) string {
 
 const mockKeychain = "--use-mock-keychain --password-store=basic"
 
+const testBrowser = "Brave"
+
 func shortHome(t *testing.T) string {
 	t.Helper()
 
@@ -147,8 +149,8 @@ func buildCLI(t *testing.T) builtCLI {
 	if testing.Short() {
 		t.Skip("a browser run is skipped with -short")
 	}
-	if _, err := browserExecutable(); err != nil {
-		t.Skip("no browser to run in: " + err.Error())
+	if installedPath(kindNamed(testBrowser)) == "" {
+		t.Skip("no browser to run in: " + testBrowser + " is not installed")
 	}
 	pkg, err := os.Getwd()
 	if err != nil {
@@ -165,7 +167,7 @@ func buildCLI(t *testing.T) builtCLI {
 	clearSettings(t)
 	t.Setenv("NIMON_NO_BANNER", "true")
 	t.Setenv("NIMON_NO_COLOR", "true")
-	t.Setenv("NIMON_BROWSER", "Brave")
+	t.Setenv("NIMON_BROWSER", testBrowser)
 	t.Setenv("NIMON_HEADLESS", "true")
 	t.Setenv("NIMON_BROWSER_ARGS", mockKeychain)
 	if err := os.MkdirAll(filepath.Join(built.work, ".git"), 0o755); err != nil {
