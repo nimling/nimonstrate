@@ -556,7 +556,7 @@ var (
 
 var platformCmd = &cobra.Command{
 	Use:     "platform",
-	Short:   "The platforms nimon knows by their pages, linkedin and reddit built in and your own under " + projectDirName + "/" + platformsDirName + ": where each signs in, the pages it reads and the operations it runs",
+	Short:   "The platforms nimon knows by their pages, linkedin, reddit, x and facebook built in and your own under " + projectDirName + "/" + platformsDirName + ": where each signs in, the pages it reads and the operations it runs",
 	GroupID: groupProject,
 }
 
@@ -603,7 +603,7 @@ var platformShowCmd = &cobra.Command{
 
 var indexCmd = &cobra.Command{
 	Use:     "index [url]",
-	Short:   "Read the open page with the reader its platform has for it, a linkedin company or a reddit thread, print it as json and write it under <store>/<host>/data; --account indexes in the session of an account",
+	Short:   "Read the open page with the reader its platform has for it, a linkedin company, a reddit thread, an x profile or a facebook page, print it as json and write it under <store>/<host>/data; --account indexes in the session of an account",
 	Example: "  nimon index https://www.reddit.com/r/golang/ --account research",
 	GroupID: groupProject,
 	Args:    cobra.MaximumNArgs(1),

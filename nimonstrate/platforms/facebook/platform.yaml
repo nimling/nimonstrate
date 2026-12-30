@@ -1,0 +1,127 @@
+name: facebook
+about: Facebook, read from the pages a signed in account sees
+hosts: [www.facebook.com, facebook.com, m.facebook.com, web.facebook.com]
+home: https://www.facebook.com/
+login:
+  url: https://www.facebook.com/login/
+  user: "css=#email, input[name=email]"
+  pass: "css=#pass, input[name=pass]"
+signed_in: "document.cookie.includes('c_user=') && !/^\\/(login|checkpoint|recover)/.test(location.pathname)"
+blocked: "/^\\/checkpoint/.test(location.pathname) || /confirm it.s you|we suspended your account|security check|you.re temporarily blocked/i.test(document.title + ' ' + document.body.innerText.slice(0, 600))"
+pages:
+  - name: search
+    about: the pages, people, groups or posts a search finds
+    match: "^/search/"
+    read: search.js
+  - name: group
+    about: a group, its description, size and newest posts
+    match: "^/groups/[^/]+"
+    read: page.js
+  - name: about
+    about: the about section of a page or a profile, its contact details and facts
+    match: "^/[^/]+/(about|about_[a-z_]+)/?($|\\?)|^/profile\\.php\\?.*sk=about"
+    read: about.js
+  - name: post
+    about: one post with the comments shown under it
+    match: "^/([^/]+/(posts|videos|photos)/|permalink\\.php|story\\.php|watch/|reel/|share/)"
+    read: page.js
+  - name: feed
+    about: the feed of the signed in account
+    match: "^/?($|\\?)"
+    read: page.js
+  - name: page
+    about: a page or a profile, its name, category, followers and newest posts
+    match: "^/(profile\\.php|[^/]+/?($|\\?))"
+    read: page.js
+operations:
+  - name: page
+    about: a page or a profile and its newest posts
+    args:
+      - {name: name, about: the handle from its url, required: true}
+    url: https://www.facebook.com/${name}/
+    scroll: 3
+    page: page
+  - name: about
+    about: the about section of a page or a profile
+    args:
+      - {name: name, about: the handle from its url, required: true}
+    url: https://www.facebook.com/${name}/about
+    page: about
+  - name: group
+    about: a group and its newest posts
+    args:
+      - {name: name, about: the id or the handle from its url, required: true}
+    url: https://www.facebook.com/groups/${name}/
+    scroll: 3
+    page: group
+  - name: post
+    about: one post and its comments
+    args:
+      - {name: url, about: the full url of the post, required: true}
+    url: ${url}
+    scroll: 1
+    page: post
+  - name: search-pages
+    about: pages matching a query
+    args:
+      - {name: query, about: a name or a field, required: true}
+    url: https://www.facebook.com/search/pages/?q=${query}
+    scroll: 1
+    page: search
+  - name: search-people
+    about: people matching a query
+    args:
+      - {name: query, about: a name, required: true}
+    url: https://www.facebook.com/search/people/?q=${query}
+    scroll: 1
+    page: search
+  - name: search-groups
+    about: groups matching a query
+    args:
+      - {name: query, about: a name or a field, required: true}
+    url: https://www.facebook.com/search/groups/?q=${query}
+    scroll: 1
+    page: search
+  - name: search-posts
+    about: posts matching a query
+    args:
+      - {name: query, about: the words to search for, required: true}
+    url: https://www.facebook.com/search/posts/?q=${query}
+    scroll: 2
+    page: search
+  - name: feed
+    about: the feed of the signed in account
+    url: https://www.facebook.com/
+    scroll: 3
+    page: feed
+  - name: write
+    about: publish a text post from the account
+    mode: post
+    args:
+      - {name: text, about: the post, required: true}
+    url: https://www.facebook.com/
+    goal: "Start a post from the box at the top of the feed, write this text and publish it: ${text}"
+  - name: comment
+    about: comment on a post
+    mode: post
+    args:
+      - {name: url, about: the full url of the post, required: true}
+      - {name: text, about: the comment, required: true}
+    url: ${url}
+    goal: "Write this comment on the post that is open and send it: ${text}"
+  - name: react
+    about: react to a post
+    mode: post
+    args:
+      - {name: url, about: the full url of the post, required: true}
+      - {name: reaction, about: "like, love, care, haha, wow, sad or angry", default: like}
+    url: ${url}
+    goal: "Give the post that is open the reaction ${reaction}, unless this account already reacted to it."
+  - name: message
+    about: send a message to a page or a person from its message button
+    mode: post
+    args:
+      - {name: name, about: the handle from its url, required: true}
+      - {name: text, about: the message, required: true}
+    url: https://www.facebook.com/${name}/
+    goal: "Open the message box from the Message button, write this text and send it: ${text}. If there is no Message button, stop and say so."

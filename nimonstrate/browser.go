@@ -236,7 +236,9 @@ func launchBiDi(ctx context.Context, executable string, name string, dir string,
 	for _, extra := range strings.Fields(Setting("NIMON_BROWSER_ARGS")) {
 		args = append(args, extra)
 	}
-	args = append(args, "about:blank")
+	if headless {
+		args = append(args, "about:blank")
+	}
 	cmd := exec.Command(executable, args...)
 	cmd.Stdout = os.Stderr
 	cmd.Stderr = os.Stderr

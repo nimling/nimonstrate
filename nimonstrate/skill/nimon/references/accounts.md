@@ -11,7 +11,7 @@ account status <name>                                      signed in, or stopped
 account open <name> [url]                                  the session of the account, named account-<name>
 account run <name> <operation> [arg=value]...              an operation of the platform, in the session of the account
 account close <name>                                       the session and its browser; the login stays
-platform list                                              linkedin, reddit and the platforms of your own
+platform list                                              linkedin, reddit, x, facebook and the platforms of your own
 platform show <platform>                                   its pages with the url each matches, its operations with mode and args
 index [url] [--account <name>] [--page <name>]             read the open page with the reader its platform has for it
 ```
@@ -22,9 +22,9 @@ An account is a sign in on a platform that nimon keeps and runs without a window
 
 `mode` is the most an account may do, `read` by default, and `operations` narrows it to the ones listed. `pause` is the least time between two pages the account opens, so a platform is read at the pace of a person.
 
-A platform says where to sign in, how to tell a signed in page and a page stopped by a check, the pages it can read and the operations it runs. `linkedin` and `reddit` are built in. A read operation opens its url, scrolls when the page loads more, reads the page and prints `{account, platform, operation, page, url, signed_in, count, file, data}`; the same data is written to `<store>/<host>/data/<route>/<platform>-<page>.md`, where `data list` finds it. An operation that posts, comments, reacts, votes or messages has `mode: post`, is refused with exit 3 unless the account's mode allows it, and hands its goal to `auto --post`. A platform that answers with a check for a person is reported with exit 3 and is not worked around.
+A platform says where to sign in, how to tell a signed in page and a page stopped by a check, the pages it can read and the operations it runs. `linkedin`, `reddit`, `x` and `facebook` are built in. A read operation opens its url, scrolls when the page loads more, reads the page and prints `{account, platform, operation, page, url, signed_in, count, file, data}`; the same data is written to `<store>/<host>/data/<route>/<platform>-<page>.md`, where `data list` finds it. An operation that posts, comments, reacts, votes or messages has `mode: post`, is refused with exit 3 unless the account's mode allows it, and hands its goal to `auto --post`. A platform that answers with a check for a person is reported with exit 3 and is not worked around.
 
-`index` reads whatever page a session is on with the reader its url matches, a linkedin company or a reddit thread, so a page reached by clicking is read the same way as one an operation opened.
+`index` reads whatever page a session is on with the reader its url matches, a linkedin company, a reddit thread, an x profile or a facebook page, so a page reached by clicking is read the same way as one an operation opened.
 
 A platform of your own is a folder `<name>/` under `.nimon/platforms/` of the working folder, or `~/.nimon/platforms/`, holding `platform.yaml` and one `.js` file per page reader. A folder named as a built in platform replaces it.
 

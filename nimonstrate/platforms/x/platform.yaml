@@ -1,0 +1,128 @@
+name: x
+about: X, read from the pages a signed in account sees
+hosts: [x.com, www.x.com, twitter.com, www.twitter.com, mobile.x.com]
+home: https://x.com/home
+login:
+  url: https://x.com/i/flow/login
+signed_in: "!!document.querySelector('[data-testid=\"SideNav_AccountSwitcher_Button\"], a[data-testid=\"AppTabBar_Profile_Link\"], a[href=\"/compose/post\"]')"
+blocked: "/^\\/account\\/access/.test(location.pathname) || /verify you are human|unusual activity|your account has been locked|something went wrong, but don.t fret/i.test(document.title + ' ' + document.body.innerText.slice(0, 600))"
+pages:
+  - name: post
+    about: one post with the replies under it
+    match: "^/[^/]+/status/\\d+"
+    read: posts.js
+  - name: search
+    about: the posts or the accounts a search finds
+    match: "^/search"
+    read: posts.js
+  - name: follows
+    about: the accounts that follow an account, or that it follows
+    match: "^/[^/]+/(followers|following|verified_followers|followers_you_follow)"
+    read: accounts.js
+  - name: home
+    about: the timeline of the signed in account
+    match: "^/home"
+    read: posts.js
+  - name: profile
+    about: an account, its bio, location, link, counts and newest posts
+    match: "^/[A-Za-z0-9_]{1,15}(/(with_replies|media|highlights|articles))?/?($|\\?)"
+    read: profile.js
+operations:
+  - name: profile
+    about: an account and its newest posts
+    args:
+      - {name: name, about: the handle without @, required: true}
+    url: https://x.com/${name}
+    scroll: 2
+    page: profile
+  - name: replies
+    about: an account's posts with its replies
+    args:
+      - {name: name, about: the handle without @, required: true}
+    url: https://x.com/${name}/with_replies
+    scroll: 2
+    page: profile
+  - name: post
+    about: one post and the replies under it
+    args:
+      - {name: url, about: the full url of the post, required: true}
+    url: ${url}
+    scroll: 2
+    page: post
+  - name: search
+    about: posts matching a query, newest first
+    args:
+      - {name: query, about: "the words, or the operators of x search such as from:name", required: true}
+      - {name: order, about: live for newest or top, default: live}
+    url: https://x.com/search?q=${query}&src=typed_query&f=${order}
+    scroll: 2
+    page: search
+  - name: search-accounts
+    about: accounts matching a query
+    args:
+      - {name: query, about: a name or a field, required: true}
+    url: https://x.com/search?q=${query}&src=typed_query&f=user
+    page: search
+  - name: followers
+    about: the accounts that follow an account
+    args:
+      - {name: name, about: the handle without @, required: true}
+    url: https://x.com/${name}/followers
+    scroll: 3
+    page: follows
+  - name: following
+    about: the accounts an account follows
+    args:
+      - {name: name, about: the handle without @, required: true}
+    url: https://x.com/${name}/following
+    scroll: 3
+    page: follows
+  - name: home
+    about: the timeline of the signed in account
+    url: https://x.com/home
+    scroll: 3
+    page: home
+  - name: write
+    about: publish a post from the account
+    mode: post
+    args:
+      - {name: text, about: the post, required: true}
+    url: https://x.com/compose/post
+    goal: "Write this text in the post box and publish it: ${text}"
+  - name: reply
+    about: reply to a post
+    mode: post
+    args:
+      - {name: url, about: the full url of the post, required: true}
+      - {name: text, about: the reply, required: true}
+    url: ${url}
+    goal: "Reply to the post that is open with this text and send it: ${text}"
+  - name: like
+    about: like a post
+    mode: post
+    args:
+      - {name: url, about: the full url of the post, required: true}
+    url: ${url}
+    goal: "Like the post that is open, unless this account already liked it."
+  - name: repost
+    about: repost a post
+    mode: post
+    args:
+      - {name: url, about: the full url of the post, required: true}
+    url: ${url}
+    goal: "Repost the post that is open, unless this account already reposted it."
+  - name: follow
+    about: follow an account
+    mode: post
+    args:
+      - {name: name, about: the handle without @, required: true}
+    url: https://x.com/${name}
+    goal: "Follow this account, unless it is already followed."
+  - name: message
+    about: send a direct message to an account that takes them
+    mode: post
+    args:
+      - {name: name, about: the handle without @, required: true}
+      - {name: text, about: the message, required: true}
+    url: https://x.com/${name}
+    goal: "Open a direct message to this account from its message button, write this text and send it: ${text}. If there is no message button, stop and say so."

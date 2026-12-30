@@ -510,6 +510,9 @@ func (a account) wait() {
 
 func (a account) visit(d steered, target string) error {
 	a.wait()
+	if _, err := d.run("run", "go "+target, "still"); err == nil {
+		return nil
+	}
 	_, err := d.run("run", "go "+target, "still")
 	return err
 }
@@ -710,7 +713,7 @@ func (a account) withSecret(cmd *cobra.Command) (account, error) {
 
 var accountCmd = &cobra.Command{
 	Use:     "account",
-	Short:   "Accounts on platforms such as linkedin and reddit: where each signs in, the browser it runs headless in, what it may do, and its credentials in the keychain",
+	Short:   "Accounts on platforms such as linkedin, reddit, x and facebook: where each signs in, the browser it runs headless in, what it may do, and its credentials in the keychain",
 	GroupID: groupProject,
 }
 

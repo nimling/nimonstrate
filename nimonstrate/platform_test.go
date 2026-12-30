@@ -17,7 +17,7 @@ func TestTheBuiltInPlatformsHoldAndEveryReaderIsBesideItsPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if platformNames(platforms) != "linkedin, reddit" {
+	if platformNames(platforms) != "facebook, linkedin, reddit, x" {
 		t.Fatalf("got %s", platformNames(platforms))
 	}
 	for _, held := range platforms {
@@ -56,6 +56,18 @@ func TestAPageIsFoundByTheUrlItMatches(t *testing.T) {
 		"https://www.linkedin.com/search/results/people/?keywords=a": "linkedin search",
 		"https://www.linkedin.com/jobs/view/123/":                    "linkedin job",
 		"https://www.linkedin.com/feed/":                             "linkedin feed",
+		"https://x.com/someone":                                      "x profile",
+		"https://x.com/someone/with_replies":                         "x profile",
+		"https://x.com/someone/status/1234567890":                    "x post",
+		"https://x.com/search?q=go&src=typed_query&f=live":           "x search",
+		"https://x.com/someone/followers":                            "x follows",
+		"https://x.com/home":                                         "x home",
+		"https://www.facebook.com/acme/":                             "facebook page",
+		"https://www.facebook.com/acme/about":                        "facebook about",
+		"https://www.facebook.com/groups/123456/":                    "facebook group",
+		"https://www.facebook.com/acme/posts/pfbid0abc":              "facebook post",
+		"https://www.facebook.com/search/pages/?q=acme":              "facebook search",
+		"https://www.facebook.com/":                                  "facebook feed",
 	} {
 		held, err := platformOf(pageURL)
 		if err != nil {

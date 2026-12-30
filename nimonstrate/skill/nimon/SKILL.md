@@ -141,7 +141,7 @@ Every command, under the reference that holds its flags.
 52. `config`, `doctor`, `tools`, `skill`, `plugin`, `mcp`, `completion`, `version`, `help`: the tooling, in `references/settings.md`.
 53. `pr`: `pr prepare <n|sha|from..to>` writes what a change claims and the surface it touches; the `nimon-pr` skill holds the flow.
 54. `android`: an Android device or emulator over adb, in `references/android.md`: screenshot, screen recording to mp4 or gif past three minutes, tap, swipe, TV remote and gamepad keys, text, the UI tree, launch and stop, the foreground activity, logcat and apk install.
-55. `account`, `platform`, `index`: a sign in on a platform such as linkedin or reddit, kept in the keychain and run without a window, the operations it may run there and the pages read as data, in `references/accounts.md`.
+55. `account`, `platform`, `index`: a sign in on linkedin, reddit, x, facebook or a platform of your own, kept in the keychain and run without a window, the operations it may run there and the pages read as data, in `references/accounts.md`.
 
 ## References
 
@@ -162,6 +162,6 @@ Every command, under the reference that holds its flags.
 | [design.md](references/design.md) | the design tokens of a host or one element are to be written down |
 | [desktop.md](references/desktop.md) | a native macOS app is driven, asserted on or its design checked |
 | [android.md](references/android.md) | an Android device or emulator is driven, screenshotted or recorded |
-| [accounts.md](references/accounts.md) | a page behind a sign in is read, an account on linkedin, reddit or a platform of your own is added, signed in or run, or a platform is defined |
+| [accounts.md](references/accounts.md) | a page behind a sign in is read, an account on linkedin, reddit, x, facebook or a platform of your own is added, signed in or run, or a platform is defined |
 | [images.md](references/images.md) | a png is measured, compared or read for its text |
 | [settings.md](references/settings.md) | a setting, a named config, the output flags, an exit code or a missing tool is in question |
