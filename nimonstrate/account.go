@@ -458,7 +458,7 @@ func (a account) driver() (steered, string, error) {
 
 func (a account) open(d steered, headed bool, start string) error {
 	if status, open := d.status(); open {
-		if status.Headless != headed {
+		if !headed || !status.Headless {
 			return nil
 		}
 		if _, err := d.run("close", "--browser"); err != nil {
