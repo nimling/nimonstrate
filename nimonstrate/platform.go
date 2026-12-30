@@ -441,7 +441,28 @@ func (p platform) index(d steered, wanted string) (indexed, error) {
 	return result, err
 }
 
+// operate runs the operation, and when the account turns out signed out it
+// puts the kept session back and runs it once more. A run that ends signed in
+// keeps the session as the platform left it.
 func (a account) operate(name string, given []string) (indexed, error) {
+	result, err := a.attempt(name, given)
+	held, platformErr := findPlatform(a.Platform)
+	d, _, driverErr := a.driver()
+	if platformErr != nil || driverErr != nil {
+		return result, err
+	}
+	var failed *cli.Error
+	signedOut := err == nil && !result.SignedIn || errors.As(err, &failed) && failed.Code == cli.ExitUnauthenticated
+	if signedOut && a.restore(d) {
+		result, err = a.attempt(name, given)
+	}
+	if err == nil && result.SignedIn {
+		a.keep(d, held)
+	}
+	return result, err
+}
+
+func (a account) attempt(name string, given []string) (indexed, error) {
 	held, err := findPlatform(a.Platform)
 	if err != nil {
 		return indexed{}, err
@@ -654,7 +675,7 @@ var indexCmd = &cobra.Command{
 
 var accountRunCmd = &cobra.Command{
 	Use:     "run <name> <operation> [arg=value]...",
-	Short:   "Run an operation of the account's platform in its headless session: a read operation opens the page, reads it and writes it under <store>/<host>/data; an operation that posts hands its goal to nimon auto, and runs only when the account's mode allows it",
+	Short:   "Run an operation of the account's platform in its headless session: a read operation opens the page, reads it and writes it under <store>/<host>/data; an operation that posts hands its goal to nimon auto, and runs only when the account's mode allows it; an account found signed out gets its kept session back and the operation runs once more",
 	Example: "  nimon account run research subreddit name=golang sort=new",
 	Args:    cobra.MinimumNArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {

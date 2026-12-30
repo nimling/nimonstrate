@@ -3,6 +3,9 @@ package nimonstrate
 import (
 	"bufio"
 	"bytes"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -25,6 +28,8 @@ const (
 	accountsFileName    = "accounts.yaml"
 	accountSecretsDir   = "accounts"
 	accountSecretSuffix = ".secret"
+	accountKeptSuffix   = ".session"
+	accountKeptKey      = "-session"
 	accountKeyPrefix    = "account-"
 	accountProfileStart = "account-"
 	accountSessionStart = "account-"
@@ -70,10 +75,16 @@ type accountSecret struct {
 	Pass string `json:"pass,omitempty"`
 }
 
+type accountKept struct {
+	At      time.Time      `json:"at"`
+	Cookies []storedCookie `json:"cookies"`
+}
+
 type accountView struct {
 	account
 	User     string `json:"user"`
 	Password bool   `json:"password"`
+	Kept     string `json:"kept"`
 	Runs     string `json:"runs"`
 	Session  string `json:"session"`
 	File     string `json:"file"`
@@ -295,6 +306,131 @@ func (a account) dropSecret() {
 	}
 }
 
+func keptPath(name string) (string, error) {
+	home, err := settings.Home()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, accountSecretsDir, name+accountKeptSuffix), nil
+}
+
+func (a account) keptSeal(create bool) (cipher.AEAD, error) {
+	if cli.Keychain == nil {
+		return nil, errors.New("this machine has no keychain")
+	}
+	name := secretKey(a.Name) + accountKeptKey
+	encoded, err := cli.Keychain.Get(settings.Name, name)
+	key, decodeErr := base64.RawURLEncoding.DecodeString(strings.TrimSpace(encoded))
+	if err != nil || decodeErr != nil || len(key) != 32 {
+		if !create {
+			return nil, errors.New("the keychain holds no key for the session of " + a.Name)
+		}
+		key = make([]byte, 32)
+		if _, err := rand.Read(key); err != nil {
+			return nil, err
+		}
+		if err := cli.Keychain.Put(settings.Name, name, base64.RawURLEncoding.EncodeToString(key)); err != nil {
+			return nil, err
+		}
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	return cipher.NewGCM(block)
+}
+
+// keep saves the cookies the platform holds for the signed in account beside
+// the profile, sealed with a key that lives only in the keychain, so the sign
+// in outlives a profile that lost it. A machine with no keychain keeps none.
+func (a account) keep(d steered, held platform) {
+	args := []string{"cookies", "get"}
+	for _, host := range held.Hosts {
+		args = append(args, "https://"+host+"/")
+	}
+	var cookies []storedCookie
+	if d.json(&cookies, args...) == nil && len(cookies) > 0 {
+		_ = a.putKept(accountKept{At: time.Now().UTC(), Cookies: cookies})
+	}
+}
+
+func (a account) putKept(kept accountKept) error {
+	seal, err := a.keptSeal(true)
+	if err != nil {
+		return err
+	}
+	body, err := json.Marshal(kept)
+	if err != nil {
+		return err
+	}
+	nonce := make([]byte, seal.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return err
+	}
+	path, err := keptPath(a.Name)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(path, seal.Seal(nonce, nonce, body, []byte(a.Name)), 0o600)
+}
+
+func (a account) kept() (accountKept, bool) {
+	path, err := keptPath(a.Name)
+	if err != nil {
+		return accountKept{}, false
+	}
+	sealed, err := os.ReadFile(path)
+	if err != nil {
+		return accountKept{}, false
+	}
+	seal, err := a.keptSeal(false)
+	if err != nil || len(sealed) < seal.NonceSize() {
+		return accountKept{}, false
+	}
+	body, err := seal.Open(nil, sealed[:seal.NonceSize()], sealed[seal.NonceSize():], []byte(a.Name))
+	var kept accountKept
+	if err != nil || json.Unmarshal(body, &kept) != nil || len(kept.Cookies) == 0 {
+		return accountKept{}, false
+	}
+	return kept, true
+}
+
+// restore puts the kept cookies back into the session of the account. The
+// platform decides whether they still sign it in: a session it ended on its
+// side stays ended.
+func (a account) restore(d steered) bool {
+	kept, found := a.kept()
+	if !found {
+		return false
+	}
+	dir, err := runDir()
+	if err != nil || os.MkdirAll(dir, 0o700) != nil {
+		return false
+	}
+	body, err := json.Marshal(kept.Cookies)
+	if err != nil {
+		return false
+	}
+	file := filepath.Join(dir, a.session()+accountKeptSuffix)
+	if os.WriteFile(file, body, 0o600) != nil {
+		return false
+	}
+	defer func() { _ = os.Remove(file) }()
+	_, err = d.run("cookies", "set", file)
+	return err == nil
+}
+
+func (a account) dropKept() {
+	if cli.Keychain != nil {
+		_ = cli.Keychain.Delete(settings.Name, secretKey(a.Name)+accountKeptKey)
+	}
+	if path, err := keptPath(a.Name); err == nil {
+		_ = os.Remove(path)
+	}
+}
 func (a account) browser() (string, string, error) {
 	if a.Browser == "" || a.Browser == browserAuto {
 		path, name, _ := chosenBrowser()
@@ -579,6 +715,8 @@ func (a account) state(d steered, held platform, browser string, how string) (ac
 	state.Blocked, err = d.truth(held.Blocked)
 	if !state.SignedIn {
 		state.How = ""
+	} else {
+		a.keep(d, held)
 	}
 	return state, err
 }
@@ -604,6 +742,14 @@ func (a account) signIn(headed bool, wait time.Duration) (accountState, error) {
 	state, err := a.state(d, held, browser, "the login kept in the profile")
 	if err != nil || state.SignedIn {
 		return state, err
+	}
+	if a.restore(d) {
+		if err := a.visit(d, held.Home); err != nil {
+			return accountState{}, err
+		}
+		if state, err = a.state(d, held, browser, "the session kept beside the profile"); err != nil || state.SignedIn {
+			return state, err
+		}
 	}
 	secret, _ := a.secret()
 	if secret.Pass != "" && held.Login.Pass != "" {
@@ -744,6 +890,9 @@ func (a account) view() accountView {
 	if secret, err := a.secret(); err == nil {
 		view.User = cli.Mask(secret.User)
 		view.Password = secret.Pass != ""
+	}
+	if kept, found := a.kept(); found {
+		view.Kept = kept.At.Format(time.RFC3339)
 	}
 	if name, _, err := a.browser(); err == nil {
 		view.Runs = name
@@ -959,7 +1108,7 @@ var accountSetCmd = &cobra.Command{
 
 var accountRemoveCmd = &cobra.Command{
 	Use:         "remove <name>",
-	Short:       "Remove an account and its credentials from the keychain; its browser profile and its sign in are kept unless --profile is given",
+	Short:       "Remove an account, its credentials and its kept session; its browser profile and its sign in are kept unless --profile is given",
 	Example:     "  nimon account remove research",
 	Annotations: map[string]string{"mcp": "destructive"},
 	Args:        cobra.ExactArgs(1),
@@ -974,6 +1123,7 @@ var accountRemoveCmd = &cobra.Command{
 			}
 		}
 		found.dropSecret()
+		found.dropKept()
 		document, _, err := readAccountsFile(found.Scope)
 		if err != nil {
 			return err
@@ -998,7 +1148,7 @@ var accountRemoveCmd = &cobra.Command{
 
 var accountLoginCmd = &cobra.Command{
 	Use:     "login <name>...",
-	Short:   "Sign accounts in and keep the logins in the profile they share: reuses the login already there, else fills the username and password from the keychain headless; when that cannot finish, or with --headed, the login pages open as tabs of one browser that nothing drives, for a person to sign in and quit",
+	Short:   "Sign accounts in and keep the logins in the profile they share: reuses the login already there, else puts back the session kept beside the profile, else fills the username and password from the keychain headless; when that cannot finish, or with --headed, the login pages open as tabs of one browser that nothing drives, for a person to sign in and quit",
 	Example: "  nimon account login research\n  nimon account login linkedin reddit x facebook --headed",
 	Args:    cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {

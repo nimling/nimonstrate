@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nimling/nimbody/v2/cli"
 )
@@ -162,5 +163,59 @@ func TestTheAccountCommandsAreToolsAndRemoveIsDestructive(t *testing.T) {
 		if sub.Example == "" {
 			t.Fatalf("%s has no example", sub.Name())
 		}
+	}
+}
+
+func TestTheKeptSessionIsSealedOnDiskWithItsKeyInTheKeychainAndGoesWithTheAccount(t *testing.T) {
+	home := pinHome(t)
+	ring := memoryKeychain{}
+	pinKeychain(t, ring)
+
+	okCLI(t, "account", "add", "research", "--platform", "x")
+	found, err := findAccount("research")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, kept := found.kept(); kept {
+		t.Fatal("an account that never signed in has a kept session")
+	}
+	at := time.Date(2026, 12, 30, 17, 0, 0, 0, time.UTC)
+	if err := found.putKept(accountKept{At: at, Cookies: []storedCookie{{Name: "auth_token", Value: "a session token", Domain: ".x.com", Path: "/"}}}); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(home, ".nimon", accountSecretsDir, "research"+accountKeptSuffix)
+	sealed, err := os.ReadFile(path)
+	info, _ := os.Stat(path)
+	if err != nil || info.Mode().Perm() != 0o600 || strings.Contains(string(sealed), "a session token") || strings.Contains(string(sealed), "auth_token") {
+		t.Fatalf("got %v, %v, %q", info, err, sealed)
+	}
+	if ring["nimon/account-research-session"] == "" || strings.Contains(ring["nimon/account-research-session"], "a session token") {
+		t.Fatalf("the keychain holds %v", ring)
+	}
+	kept, ok := found.kept()
+	if !ok || !kept.At.Equal(at) || len(kept.Cookies) != 1 || kept.Cookies[0].Value != "a session token" {
+		t.Fatalf("got %+v, %v", kept, ok)
+	}
+	var shown accountView
+	jsonCLI(t, &shown, "account", "show", "research")
+	if shown.Kept != "2026-12-30T17:00:00Z" {
+		t.Fatalf("got %+v", shown)
+	}
+
+	delete(ring, "nimon/account-research-session")
+	if _, ok := found.kept(); ok {
+		t.Fatal("a kept session opened without its key")
+	}
+	if err := found.putKept(kept); err != nil {
+		t.Fatal(err)
+	}
+	okCLI(t, "account", "remove", "research")
+	if _, err := os.Stat(path); !os.IsNotExist(err) || len(ring) != 0 {
+		t.Fatalf("the kept session outlived the account: %v, keychain %v", err, ring)
+	}
+
+	pinKeychain(t, nil)
+	if err := found.putKept(kept); err == nil {
+		t.Fatal("a session was kept on a machine with no keychain")
 	}
 }
