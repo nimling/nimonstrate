@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/nimling/nimbody/v2/cli"
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 	"gopkg.in/yaml.v3"
 )
 
@@ -633,17 +635,34 @@ func readSecretLine(cmd *cobra.Command, fromEnv string, fromStdin bool) (string,
 		}
 		return value, nil
 	}
-	if !fromStdin {
-		return "", nil
-	}
-	line, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
-	if line = strings.TrimRight(line, "\r\n"); line == "" {
-		if err == nil {
-			err = errors.New("empty")
+	if fromStdin {
+		line, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
+		if line = strings.TrimRight(line, "\r\n"); line == "" {
+			if err == nil {
+				err = errors.New("empty")
+			}
+			return "", cli.Rejected("no password on stdin: "+err.Error(), "")
 		}
-		return "", cli.Rejected("no password on stdin: "+err.Error(), "")
+		return line, nil
 	}
-	return line, nil
+	if tty, ok := terminalIn(cmd); ok {
+		fmt.Fprint(cmd.ErrOrStderr(), "password (blank to sign in by hand in a window): ")
+		raw, err := term.ReadPassword(int(tty.Fd()))
+		fmt.Fprintln(cmd.ErrOrStderr())
+		if err != nil {
+			return "", cli.Rejected("could not read the password: "+err.Error(), "")
+		}
+		return string(raw), nil
+	}
+	return "", nil
+}
+
+func terminalIn(cmd *cobra.Command) (*os.File, bool) {
+	file, ok := cmd.InOrStdin().(*os.File)
+	if ok && term.IsTerminal(int(file.Fd())) {
+		return file, true
+	}
+	return nil, false
 }
 
 var (
@@ -686,6 +705,13 @@ func (a account) withSecret(cmd *cobra.Command) (account, error) {
 	user := accountUser
 	if accountUserFrom != "" {
 		user = os.Getenv(accountUserFrom)
+	}
+	if user == "" && accountUserFrom == "" {
+		if tty, ok := terminalIn(cmd); ok {
+			fmt.Fprint(cmd.ErrOrStderr(), "username or email for "+a.Name+": ")
+			line, _ := bufio.NewReader(tty).ReadString('\n')
+			user = strings.TrimSpace(line)
+		}
 	}
 	pass, err := readSecretLine(cmd, accountPassFrom, accountPassStdin)
 	if err != nil {
@@ -750,7 +776,7 @@ var accountShowCmd = &cobra.Command{
 
 var accountAddCmd = &cobra.Command{
 	Use:     "add <name> --platform <name>",
-	Short:   "Add an account on a platform to ~/.nimon/accounts.yaml, or to the local .nimon with --local; a username and password given go to the keychain, never to the file",
+	Short:   "Add an account on a platform to ~/.nimon/accounts.yaml, or to the local .nimon with --local; on a terminal it asks for the username and the password, which go to the keychain, never to the file",
 	Example: "  nimon account add research --platform linkedin --user-env LI_USER --pass-env LI_PASS",
 	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
