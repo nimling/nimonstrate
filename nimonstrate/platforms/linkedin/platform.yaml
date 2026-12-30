@@ -1,0 +1,164 @@
+name: linkedin
+about: LinkedIn, read from the pages a signed in member sees
+hosts: [www.linkedin.com, linkedin.com]
+home: https://www.linkedin.com/feed/
+login:
+  url: https://www.linkedin.com/login
+  user: "css=input[type=email], input#username, input[name=session_key]"
+  pass: "css=input[type=password]"
+signed_in: "!/^\\/(login|uas|checkpoint|authwall|signup)/.test(location.pathname) && !!document.querySelector('.global-nav, #global-nav, nav[aria-label*=\"rimary\"], header a[href*=\"/feed/\"], a[href*=\"/mynetwork/\"]')"
+blocked: "/^\\/checkpoint\\//.test(location.pathname) || /security verification|quick security check|let.s do a quick security check|unusual activity/i.test(document.title + ' ' + document.body.innerText.slice(0, 600))"
+pages:
+  - name: company-people
+    about: the members who work at a company, with name, headline and profile
+    match: "^/(company|school)/[^/]+/people"
+    read: people.js
+  - name: company-posts
+    about: the newest posts of a company, with text, age and reaction counts
+    match: "^/(company|school)/[^/]+/posts"
+    read: posts.js
+  - name: company-jobs
+    about: the open positions a company lists
+    match: "^/(company|school)/[^/]+/jobs"
+    read: jobs.js
+  - name: company
+    about: a company, its tagline, description, followers, size, industry, website and offices
+    match: "^/(company|school|showcase)/[^/]+"
+    read: company.js
+  - name: profile-activity
+    about: what a member has posted lately
+    match: "^/in/[^/]+/recent-activity"
+    read: posts.js
+  - name: profile
+    about: a member, their headline, location, about text, experience, education and skills
+    match: "^/in/[^/]+"
+    read: profile.js
+  - name: search
+    about: the people, companies, posts or jobs a search finds
+    match: "^/search/results/"
+    read: search.js
+  - name: job
+    about: one job posting, its company, location and description
+    match: "^/jobs/view/"
+    read: job.js
+  - name: feed
+    about: the posts in the feed of the signed in member
+    match: "^/feed/?(\\?|$)"
+    read: posts.js
+operations:
+  - name: company
+    about: a company page with its about section
+    args:
+      - {name: name, about: the company handle from its url, required: true}
+    url: https://www.linkedin.com/company/${name}/about/
+    page: company
+  - name: company-people
+    about: the members who work at a company, narrowed by keywords
+    args:
+      - {name: name, about: the company handle from its url, required: true}
+      - {name: keywords, about: "a title, a skill or a name to narrow by"}
+    url: https://www.linkedin.com/company/${name}/people/?keywords=${keywords}
+    scroll: 3
+    page: company-people
+  - name: company-posts
+    about: the newest posts of a company
+    args:
+      - {name: name, about: the company handle from its url, required: true}
+    url: https://www.linkedin.com/company/${name}/posts/?feedView=all
+    scroll: 2
+    page: company-posts
+  - name: company-jobs
+    about: the open positions of a company
+    args:
+      - {name: name, about: the company handle from its url, required: true}
+    url: https://www.linkedin.com/company/${name}/jobs/
+    page: company-jobs
+  - name: profile
+    about: a member's profile
+    args:
+      - {name: name, about: the member handle from the /in/ url, required: true}
+    url: https://www.linkedin.com/in/${name}/
+    scroll: 2
+    page: profile
+  - name: profile-activity
+    about: what a member has posted lately
+    args:
+      - {name: name, about: the member handle from the /in/ url, required: true}
+    url: https://www.linkedin.com/in/${name}/recent-activity/all/
+    scroll: 2
+    page: profile-activity
+  - name: search-people
+    about: members matching keywords
+    args:
+      - {name: query, about: "a name, a title or a company", required: true}
+    url: https://www.linkedin.com/search/results/people/?keywords=${query}
+    page: search
+  - name: search-companies
+    about: companies matching keywords
+    args:
+      - {name: query, about: the company name or a field, required: true}
+    url: https://www.linkedin.com/search/results/companies/?keywords=${query}
+    page: search
+  - name: search-posts
+    about: posts matching keywords, newest first
+    args:
+      - {name: query, about: the words to search for, required: true}
+    url: https://www.linkedin.com/search/results/content/?keywords=${query}&sortBy=%22date_posted%22
+    scroll: 2
+    page: search
+  - name: search-jobs
+    about: job postings matching keywords
+    args:
+      - {name: query, about: "a title, a skill or a company", required: true}
+    url: https://www.linkedin.com/search/results/jobs/?keywords=${query}
+    page: search
+  - name: job
+    about: one job posting
+    args:
+      - {name: id, about: the number in the /jobs/view/ url, required: true}
+    url: https://www.linkedin.com/jobs/view/${id}/
+    page: job
+  - name: feed
+    about: the feed of the signed in member
+    url: https://www.linkedin.com/feed/
+    scroll: 3
+    page: feed
+  - name: post
+    about: publish a text post from the account
+    mode: post
+    args:
+      - {name: text, about: the post, required: true}
+    url: https://www.linkedin.com/feed/
+    goal: "Start a post, write this text in it and publish it: ${text}"
+  - name: comment
+    about: comment on a post
+    mode: post
+    args:
+      - {name: url, about: the full url of the post, required: true}
+      - {name: text, about: the comment, required: true}
+    url: ${url}
+    goal: "Write this comment on the post that is open and submit it: ${text}"
+  - name: react
+    about: react to a post
+    mode: post
+    args:
+      - {name: url, about: the full url of the post, required: true}
+      - {name: reaction, about: "like, celebrate, support, love, insightful or funny", default: like}
+    url: ${url}
+    goal: "Give the post that is open the reaction ${reaction}, unless this account already reacted to it."
+  - name: message
+    about: send a message to a member the account can message
+    mode: post
+    args:
+      - {name: name, about: the member handle from the /in/ url, required: true}
+      - {name: text, about: the message, required: true}
+    url: https://www.linkedin.com/in/${name}/
+    goal: "Open the message box for this member from the Message button, write this message and send it: ${text}. If there is no Message button, stop and say so."
+  - name: connect
+    about: invite a member to connect
+    mode: post
+    args:
+      - {name: name, about: the member handle from the /in/ url, required: true}
+      - {name: note, about: a note sent with the invitation}
+    url: https://www.linkedin.com/in/${name}/
+    goal: "Invite this member to connect. When a note is given here, add it to the invitation: ${note}"

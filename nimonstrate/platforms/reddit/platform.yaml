@@ -1,0 +1,122 @@
+name: reddit
+about: Reddit, read through the json it serves a signed in session
+hosts: [www.reddit.com, reddit.com, old.reddit.com, new.reddit.com]
+home: https://www.reddit.com/
+login:
+  url: https://www.reddit.com/login/
+signed_in: "document.cookie.includes('token_v2') || !!document.querySelector('#expand-user-drawer-button, faceplate-tracker[noun=\"user_drawer\"], #USER_DROPDOWN_ID, .user a[href*=\"/user/\"]')"
+blocked: "/prove your humanity|verify you are human|blocked by network security|whoa there, pardner/i.test(document.title + ' ' + document.body.innerText.slice(0, 600))"
+pages:
+  - name: thread
+    about: one post with its comment tree, each comment with its depth, author and score
+    match: "^/r/[^/]+/comments/[^/]+"
+    read: thread.js
+  - name: search
+    about: the posts a search finds, over all of reddit or one subreddit
+    match: "^/(r/[^/]+/)?search/?(\\?|$)"
+    read: listing.js
+  - name: about
+    about: what a subreddit is, its members, rules line and age
+    match: "^/r/[^/]+/about/?(\\?|$)"
+    read: about.js
+  - name: user
+    about: a user, their karma and age, and their newest posts and comments
+    match: "^/(user|u)/[^/]+"
+    read: user.js
+  - name: inbox
+    about: the messages and replies the signed in account has received
+    match: "^/message/"
+    read: inbox.js
+  - name: listing
+    about: the posts of a subreddit or of the front page, in the order of the url
+    match: "^/($|\\?|r/[^/]+/?($|\\?|hot|new|top|rising|controversial)|hot|new|top|rising|best)"
+    read: listing.js
+operations:
+  - name: subreddit
+    about: the posts of a subreddit
+    args:
+      - {name: name, about: the subreddit without r/, required: true}
+      - {name: sort, about: "hot, new, top, rising or controversial", default: hot}
+    url: https://www.reddit.com/r/${name}/${sort}/
+    page: listing
+  - name: about
+    about: what a subreddit is and how many it holds
+    args:
+      - {name: name, about: the subreddit without r/, required: true}
+    url: https://www.reddit.com/r/${name}/about/
+    page: about
+  - name: thread
+    about: one post and its comments
+    args:
+      - {name: url, about: the full url of the post, required: true}
+    url: ${url}
+    page: thread
+  - name: search
+    about: posts matching a query over all of reddit
+    args:
+      - {name: query, about: the words to search for, required: true}
+      - {name: sort, about: "relevance, new, top or comments", default: relevance}
+      - {name: time, about: "hour, day, week, month, year or all", default: all}
+    url: https://www.reddit.com/search/?q=${query}&sort=${sort}&t=${time}
+    page: search
+  - name: search-subreddit
+    about: posts matching a query inside one subreddit
+    args:
+      - {name: name, about: the subreddit without r/, required: true}
+      - {name: query, about: the words to search for, required: true}
+      - {name: sort, about: "relevance, new, top or comments", default: relevance}
+      - {name: time, about: "hour, day, week, month, year or all", default: all}
+    url: https://www.reddit.com/r/${name}/search/?q=${query}&restrict_sr=1&sort=${sort}&t=${time}
+    page: search
+  - name: user
+    about: a user and what they posted and commented last
+    args:
+      - {name: name, about: the username without u/, required: true}
+    url: https://www.reddit.com/user/${name}/
+    page: user
+  - name: inbox
+    about: the messages and replies the account has received
+    url: https://www.reddit.com/message/inbox/
+    page: inbox
+  - name: comment
+    about: write a comment on a post
+    mode: post
+    args:
+      - {name: url, about: the full url of the post, required: true}
+      - {name: text, about: the comment, required: true}
+    url: ${url}
+    goal: "Write this comment on the post that is open, as a top level comment, and submit it: ${text}"
+  - name: reply
+    about: reply to one comment of a post
+    mode: post
+    args:
+      - {name: url, about: the permalink of the comment, required: true}
+      - {name: text, about: the reply, required: true}
+    url: ${url}
+    goal: "Reply to the comment this permalink highlights with this text, and submit it: ${text}"
+  - name: post
+    about: submit a text post to a subreddit
+    mode: post
+    args:
+      - {name: name, about: the subreddit without r/, required: true}
+      - {name: title, about: the title of the post, required: true}
+      - {name: text, about: the body of the post, required: true}
+    url: https://www.reddit.com/r/${name}/submit/?type=TEXT
+    goal: "Fill the title with: ${title}. Fill the body with: ${text}. Then submit the post."
+  - name: vote
+    about: vote on a post
+    mode: post
+    args:
+      - {name: url, about: the full url of the post, required: true}
+      - {name: direction, about: up or down, default: up}
+    url: ${url}
+    goal: "Give the post that is open one ${direction}vote, unless it already has that vote from this account."
+  - name: message
+    about: send a private message to a user
+    mode: post
+    args:
+      - {name: to, about: the username without u/, required: true}
+      - {name: subject, about: the subject line, required: true}
+      - {name: text, about: the message, required: true}
+    url: https://www.reddit.com/message/compose/?to=${to}
+    goal: "Send a private message with the subject: ${subject}. And the text: ${text}. Then send it."

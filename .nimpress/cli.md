@@ -78,6 +78,11 @@ nimon
   comment create [@x,y|x,y,w,h|target] <text> [--image <file> | --app <app> --window <title>] [--type fix|task --runner <url>] | get <id> | list [route|url] | delete <id>   Comments below
   collect page|site [route|url] [--out; site: --depth 0 --max 200]   tables, definition lists and repeated components as markdown with where each came from
   data list|show|export [route|url]                              the collections on record
+  account list | show <name> | add <name> --platform <name> [--user-env --pass-env|--pass-stdin --browser auto --mode read --pause 3s --operations a,b --local] | set <name> | remove <name> [--profile]   accounts on platforms: settings in ~/.nimon/accounts.yaml or the local .nimon/accounts.yaml, username and password in the OS keychain
+  account login <name> [--headed --wait 5m] | status <name> | open <name> [url] | close <name>   sign in without a window from the kept login or the keychain; the session is account-<name>; --headed is the one window, for a person
+  account run <name> <operation> [arg=value]...                  an operation of the platform in the account's headless session: a read writes <store>/<host>/data, a post runs through auto and needs the account's mode to allow it
+  platform list | show <platform>                                linkedin and reddit built in, your own under .nimon/platforms/<name>/platform.yaml: login, pages and operations
+  index [url] [--account <name>] [--page <name>]                 read the open page with the reader its platform has for it, as json and into <store>/<host>/data
   security page|site [route|url] [--out; site: --depth 0 --max 200]   audit your own frontend: readable secrets, access-control risks, missing headers
   security apis | list|show|export [route|url] | noauth [--authorized]   the same-origin API calls the session has seen; the findings on record, severity first; refetch the seen API calls with no credentials and flag any that still return data
   design system|element [url|target]                              DESIGN.md from live styles, or one element as image plus tokens

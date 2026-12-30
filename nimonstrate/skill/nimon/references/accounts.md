@@ -1,0 +1,60 @@
+# Accounts and platforms
+
+```
+account list                                               every account, its platform, mode and the browser it runs in
+account show <name>                                        one account, and whether a username and a password are stored
+account add <name> --platform <name> [--user-env <VAR> --pass-env <VAR> | --pass-stdin] [--browser auto --mode read --pause 3s --operations a,b --local]
+account set <name> [the flags of add]                      change the settings, or store the credentials again
+account remove <name> [--profile]                          the account and its credentials; --profile also removes the sign in
+account login <name> [--headed --wait 5m]                  sign in without a window and keep the login in the profile
+account status <name>                                      signed in, or stopped by a check that needs a person
+account open <name> [url]                                  the session of the account, named account-<name>
+account run <name> <operation> [arg=value]...              an operation of the platform, in the session of the account
+account close <name>                                       the session and its browser; the login stays
+platform list                                              linkedin, reddit and the platforms of your own
+platform show <platform>                                   its pages with the url each matches, its operations with mode and args
+index [url] [--account <name>] [--page <name>]             read the open page with the reader its platform has for it
+```
+
+An account is a sign in on a platform that nimon keeps and runs without a window. It has a browser profile of its own, `account-<name>`, stored in the store of the home folder, or of the working folder for a `--local` account, and a session named `account-<name>` that every other command reaches with `--session account-<name>`. The settings live in `~/.nimon/accounts.yaml`, and in `.nimon/accounts.yaml` of the working folder for `--local`, where an account of the same name takes over. The file never holds the username or the password: both go to the OS keychain under the service `nimon`, and to a `0600` file under `~/.nimon/accounts/` only on a machine with no keychain. A password is read from `--pass-env` or `--pass-stdin`, never from a flag value.
+
+`browser: auto` picks the first browser installed on the machine that runs headless, Chrome, Chromium, Brave and Edge before the Firefox family, and `account show` prints the one it found as `runs`. An account never opens a window. `account login` reuses the login kept in the profile, then fills the stored credentials into the login page of the platform. When the platform asks for more, a code or a check, the command exits 4 and leaves the headless session open: read it with `look --session account-<name>` and finish the sign in with the ordinary commands. `--headed` is the one way a window opens, for a person to sign in by hand, and it closes when they are in.
+
+`mode` is the most an account may do, `read` by default, and `operations` narrows it to the ones listed. `pause` is the least time between two pages the account opens, so a platform is read at the pace of a person.
+
+A platform says where to sign in, how to tell a signed in page and a page stopped by a check, the pages it can read and the operations it runs. `linkedin` and `reddit` are built in. A read operation opens its url, scrolls when the page loads more, reads the page and prints `{account, platform, operation, page, url, signed_in, count, file, data}`; the same data is written to `<store>/<host>/data/<route>/<platform>-<page>.md`, where `data list` finds it. An operation that posts, comments, reacts, votes or messages has `mode: post`, is refused with exit 3 unless the account's mode allows it, and hands its goal to `auto --post`. A platform that answers with a check for a person is reported with exit 3 and is not worked around.
+
+`index` reads whatever page a session is on with the reader its url matches, a linkedin company or a reddit thread, so a page reached by clicking is read the same way as one an operation opened.
+
+A platform of your own is a folder `<name>/` under `.nimon/platforms/` of the working folder, or `~/.nimon/platforms/`, holding `platform.yaml` and one `.js` file per page reader. A folder named as a built in platform replaces it.
+
+```yaml
+name: intranet
+about: the staff pages
+hosts: [intra.example.com]
+home: https://intra.example.com/
+login:
+  url: https://intra.example.com/login
+  user: "css=#user"
+  pass: "css=#pass"
+  submit: "css=button[type=submit]"
+signed_in: "!!document.querySelector('#me')"
+blocked: "document.title === 'Verify'"
+pages:
+  - {name: people, about: who works here, match: "^/people", read: people.js}
+operations:
+  - name: people
+    about: the staff of one team
+    args: [{name: team, about: the team, required: true}]
+    url: https://intra.example.com/people?team=${team}
+    scroll: 2
+    page: people
+  - name: announce
+    about: post an announcement
+    mode: post
+    args: [{name: text, about: the announcement, required: true}]
+    url: https://intra.example.com/news/new
+    goal: "Write this announcement and publish it: ${text}"
+```
+
+`match` is a regular expression on the path and query of the url, and the first page that matches reads it. A reader is one javascript expression that gives an object or a promise of one, with the rows under `items` so they are counted; an object with `error` fails the read with that text. `${arg}` is escaped for the place it stands in, and a url that is one `${arg}` alone is opened as given.
