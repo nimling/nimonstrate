@@ -30,6 +30,7 @@ const (
 	accountPause        = 3 * time.Second
 	accountLoginWait    = 5 * time.Minute
 	accountLoginPoll    = 3 * time.Second
+	accountLoginSilent  = 4
 	accountUserEnv      = "NIMON_ACCOUNT_USER"
 	accountPassEnv      = "NIMON_ACCOUNT_PASS"
 	browserAuto         = "auto"
@@ -597,12 +598,18 @@ func (a account) signInByHand(d steered, held platform, browser string, wait tim
 	}
 	defer func() { _, _ = d.run("close", "--browser") }()
 	deadline := time.Now().Add(wait)
+	silent := 0
 	for {
 		state, err := a.state(d, held, browser, "by hand in the window that opened")
 		if err == nil && state.SignedIn {
 			return state, nil
 		}
-		if _, open := d.status(); !open {
+		if _, open := d.status(); open {
+			silent = 0
+		} else {
+			silent++
+		}
+		if silent >= accountLoginSilent {
 			return state, cli.Unauthenticated("the window of "+a.Name+" was closed before it was signed in to "+held.Name, "nimon account login "+a.Name+" --headed opens it again.")
 		}
 		if time.Now().After(deadline) {
