@@ -554,23 +554,13 @@ func (a account) signIn(headed bool, wait time.Duration) (accountState, error) {
 	if err != nil || state.SignedIn {
 		return state, err
 	}
-	secret, err := a.secret()
-	if err != nil {
-		return state, err
-	}
+	secret, _ := a.secret()
 	if secret.Pass != "" && held.Login.Pass != "" {
 		if state, err = a.fillLogin(d, held, browser, secret); err != nil || state.SignedIn {
 			return state, err
 		}
 	}
-	why := "the page is at " + state.URL + ", titled " + state.Title
-	if state.Blocked {
-		why += ", stopped by a check that needs a person"
-	}
-	if secret.Pass == "" {
-		why += ", and no password is stored for the account"
-	}
-	return state, cli.Unauthenticated(a.Name+" is not signed in to "+held.Name+": "+why, "The session "+a.session()+" stays open without a window: nimon look --session "+a.session()+" reads the page and the nimon commands finish the sign in there. nimon account login "+a.Name+" --headed opens a window for a person instead.")
+	return a.signInByHand(d, held, browser, wait)
 }
 
 func (a account) fillLogin(d steered, held platform, browser string, secret accountSecret) (accountState, error) {
@@ -854,7 +844,7 @@ var accountRemoveCmd = &cobra.Command{
 
 var accountLoginCmd = &cobra.Command{
 	Use:     "login <name>",
-	Short:   "Sign an account in without a window and keep the login in its profile: reuses the login already there, else fills the credentials from the keychain; when the platform asks for more, the headless session stays open to finish in, and only --headed opens a window for a person",
+	Short:   "Sign an account in and keep the login in its profile: reuses the login already there, else fills the username and password from the keychain headless, and only when that cannot finish or a check needs a person does a window open for the wait; --headed goes straight to a window",
 	Example: "  nimon account login research",
 	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
