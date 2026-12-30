@@ -100,7 +100,7 @@ func TestAnOperationFillsItsUrlFromItsArguments(t *testing.T) {
 	}
 	subreddit, _ := reddit.operation("subreddit")
 	values, _ = subreddit.values([]string{"name=a b"})
-	if got := fillURL(subreddit.URL, values); got != "https://www.reddit.com/r/a%20b/hot/" {
+	if got := fillURL(subreddit.URL, values); got != "https://www.reddit.com/r/a%20b/hot/?t=day" {
 		t.Fatalf("got %s", got)
 	}
 	thread, _ := reddit.operation("thread")
