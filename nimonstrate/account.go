@@ -465,6 +465,9 @@ func (a account) driver() (steered, string, error) {
 // window each. A tab-of session owns only its tab, so closing it never ends
 // the instance.
 func (a account) open(d steered, headed bool, start string) error {
+	if held, err := findPlatform(a.Platform); err == nil && held.Window {
+		headed = true
+	}
 	if err := a.openHolder(d, headed); err != nil {
 		return err
 	}
@@ -501,10 +504,10 @@ func (a account) leave(d steered) error {
 	return nil
 }
 
-// openHolder makes sure the one shared instance is up. It opens a window for a
-// headed sign in and runs headless otherwise; a headless holder is replaced
-// when a window is asked for, but a window holding sign in tabs is left alone
-// when a headless read comes in, so a read never shuts a sign in window.
+// openHolder makes sure the one shared instance is up. It runs headless unless
+// a window is asked for, which a platform that refuses a headless browser
+// does with window: true. A headless holder is replaced when a window is
+// asked for, and a holder with a window is kept when a headless read comes in.
 func (a account) openHolder(d steered, headed bool) error {
 	holder := d
 	holder.session = accountsHolder
@@ -527,7 +530,7 @@ func (a account) openHolder(d steered, headed bool) error {
 		opened.env = append(append([]string{}, holder.env...), "NIMON_STORE="+store)
 	}
 	if headed {
-		args = append(args, "--focus", "--idle", "0")
+		args = append(args, "--idle", accountIdle)
 	} else {
 		args = append(args, "--headless", "--idle", accountIdle)
 	}

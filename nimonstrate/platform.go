@@ -72,6 +72,7 @@ type platform struct {
 	Hosts      []string            `yaml:"hosts" json:"hosts"`
 	Home       string              `yaml:"home" json:"home"`
 	Login      platformLogin       `yaml:"login" json:"login"`
+	Window     bool                `yaml:"window,omitempty" json:"window,omitempty"`
 	SignedIn   string              `yaml:"signed_in" json:"signed_in"`
 	Blocked    string              `yaml:"blocked,omitempty" json:"blocked,omitempty"`
 	Pages      []platformPage      `yaml:"pages" json:"pages"`
