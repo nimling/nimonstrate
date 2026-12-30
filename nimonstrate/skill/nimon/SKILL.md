@@ -33,7 +33,9 @@ nimon run 'caption "Apply the coupon"' 'type label="Coupon" SUMMER25' 'click rol
 
 9. A headless session opens at device scale 1 unless `--scale` or `NIMON_BROWSER_SCALE` is set, and a recording raises it to 2 while it runs.
 
-10. Close what you open. `nimon close` ends the session and its tab and leaves the browser running; `nimon close --browser` quits the browser when the work is done, and with it every other session that has a tab there, which `nimon sessions` lists.
+10. One session and one profile for a task, reused for every look and closed at the end. `open` once, then `go <route|url>` for the next page and `go --reload` after a rebuild. `--new-browser` with a new `--profile` is for a task that has to be isolated from the running browser, and the reason is said when it is used. Keep track of the sessions, browsers and profiles you opened, and when the work is done end each of your sessions with `nimon close --session <name>`, which leaves the browser running. Close only what you opened: `nimon close --browser` quits a browser with every session that has a tab there, so it is for a browser you launched in which `nimon sessions` lists no one else's, and `close --all` ends every session on the machine.
+
+10.1. A subagent that looks at pages gets rule 10 in its brief, with a `--session <name>` of its own to reuse.
 
 11. Never post, publish or push anything. A plain recording stays in the temp folder of the session, and a kept one and the reports under `.nimonstrate/`, until a person moves them.
 
@@ -135,7 +137,7 @@ Every command, under the reference that holds its flags.
 48. `prep`, `security`: how ready a page is for the outside world, and an audit of the frontend, in `references/checks.md`.
 49. `design`: the visual system of a host or one element as tokens, in `references/design.md`.
 50. `desktop`: a native macOS app, in `references/desktop.md`: windows and displays captured whole, by region, scaled or as a burst with a contact sheet, text read from the pixels, the accessibility tree, and clicks, held keys, drags and scrolls at points for an app with no tree.
-51. `image`: any png, a browser `shot` included, measured without a model: `image stats <png> [--region x,y,w,h --fail-blank]` gives size, mean luminance, near black and near white percent, the most common colour and its percent, dominant colours, edge density and `blank`; `image diff <before> <after> [more...] [--fail-still]` the percent changed, the boxes of the changed regions and each step of a series; `image text <png> [--find <s> --region]` the text with its boxes, in pixels. In `references/images.md`.
+51. `image`: any png, a browser `shot` included, `stats`, `diff` and `text` without a model: `image stats <png> [--region x,y,w,h --fail-blank]` gives size, mean luminance, near black and near white percent, the most common colour and its percent, dominant colours, edge density and `blank`; `image diff <before> <after> [more...] [--fail-still]` the percent changed, the boxes of the changed regions and each step of a series; `image text <png> [--find <s> --region]` the text with its boxes, in pixels; `image scan <png> --for <what> [--subject --grid CxR --mark <png> --fail-found]` has a local ollama model judge each tile found, clear, absent or unclear and boxes the found ones. In `references/images.md`.
 52. `config`, `doctor`, `tools`, `skill`, `plugin`, `mcp`, `completion`, `version`, `help`: the tooling, in `references/settings.md`.
 53. `pr`: `pr prepare <n|sha|from..to>` writes what a change claims and the surface it touches; the `nimon-pr` skill holds the flow.
 54. `android`: an Android device or emulator over adb, in `references/android.md`: screenshot, screen recording to mp4 or gif past three minutes, tap, swipe, TV remote and gamepad keys, text, the UI tree, launch and stop, the foreground activity, logcat and apk install.

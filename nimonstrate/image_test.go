@@ -1,10 +1,17 @@
 package nimonstrate
 
 import (
+	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"image"
 	"image/color"
+	"image/png"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/nimling/nimbody/v2/cli"
@@ -191,4 +198,97 @@ func TestImageCommandsMeasureAndCompareFiles(t *testing.T) {
 			t.Fatalf("no tool %s", want)
 		}
 	}
+}
+
+func scanServer(t *testing.T, answers []string, asked *[]map[string]any) *httptest.Server {
+	t.Helper()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil || r.URL.Path != "/api/generate" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if request["model"] == "missing" {
+			w.WriteHeader(http.StatusNotFound)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "model 'missing' not found"})
+			return
+		}
+		*asked = append(*asked, request)
+		_ = json.NewEncoder(w).Encode(map[string]string{"response": answers[(len(*asked)-1)%len(answers)]})
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
+func TestImageScanAsksTheModelPerTileAndMarksWhatIsFound(t *testing.T) {
+	home := pinHome(t)
+	picture, mark := filepath.Join(home, "drawn.png"), filepath.Join(home, "mark.png")
+	if err := pictureWrite(picture, pictureFixture(pictureWhite, nil)); err != nil {
+		t.Fatal(err)
+	}
+	asked := []map[string]any{}
+	server := scanServer(t, []string{"Found: a band, left", "CLEAR.", "**absent** no water here", "maybe a band"}, &asked)
+	t.Setenv("OLLAMA_HOST", strings.TrimPrefix(server.URL, "http://"))
+
+	code, out, errOut := runCLI(t, "image", "scan", picture, "--for", "a band", "--subject", "water", "--grid", "2x2", "--mark", mark, "--fail-found")
+	var report scanReport
+	if err := json.Unmarshal([]byte(out), &report); err != nil || code != cli.ExitFailure {
+		t.Fatalf("a found tile with --fail-found exits 1: %d %s %s", code, out, errOut)
+	}
+	if report.Model != "qwen3.5:9b" || report.For != "a band" || report.Subject != "water" || report.Found != 1 || len(report.Pictures) != 1 {
+		t.Fatalf("the report names what was asked: %+v", report)
+	}
+	scanned := report.Pictures[0]
+	wanted := []scanTile{
+		{N: 1, Box: box{W: 100, H: 50}, Verdict: scanFound, Note: "a band, left"},
+		{N: 2, Box: box{X: 100, W: 100, H: 50}, Verdict: scanClear},
+		{N: 3, Box: box{Y: 50, W: 100, H: 50}, Verdict: scanAbsent, Note: "no water here"},
+		{N: 4, Box: box{X: 100, Y: 50, W: 100, H: 50}, Verdict: scanUnclear, Note: "maybe a band"},
+	}
+	if scanned.File != picture || scanned.Width != 200 || scanned.Height != 100 || scanned.Found != 1 || scanned.Marked != mark || !slices.Equal(scanned.Tiles, wanted) {
+		t.Fatalf("tiles are numbered row by row: %+v", scanned)
+	}
+	marked, err := pictureRead(mark)
+	if err != nil || marked.RGBAAt(99, 25) != (color.RGBA{R: 255, B: 255, A: 255}) || marked.RGBAAt(150, 25) != (color.RGBA{R: 255, G: 255, B: 255, A: 255}) {
+		t.Fatalf("only the found tile is boxed: %v", err)
+	}
+	raw, err := base64.StdEncoding.DecodeString(asked[0]["images"].([]any)[0].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent, err := png.DecodeConfig(bytes.NewReader(raw))
+	if err != nil || sent.Width != 200 || sent.Height != 100 || len(asked) != 4 || asked[0]["think"] != false || asked[0]["stream"] != false {
+		t.Fatalf("each tile is sent once, enlarged twice: %+v %v", sent, err)
+	}
+
+	clean := []map[string]any{}
+	quiet := scanServer(t, []string{"clear"}, &clean)
+	unmarked := filepath.Join(home, "none.png")
+	code, out, errOut = runCLI(t, "image", "scan", picture, picture, "--for", "a band", "--region", "100,50,100,50", "--host", quiet.URL, "--model", "tiny", "--mark", unmarked, "--fail-found")
+	if err := json.Unmarshal([]byte(out), &report); err != nil || code != cli.ExitOK || report.Found != 0 || report.Model != "tiny" || len(report.Pictures) != 2 {
+		t.Fatalf("nothing found exits 0: %d %s %s", code, out, errOut)
+	}
+	if got := report.Pictures[1]; got.Marked != "" || got.Width != 200 || got.Tiles[0].Box != (box{X: 100, Y: 50, W: 100, H: 50}) || fileExists(unmarked) || fileExists(filepath.Join(home, "none-1.png")) {
+		t.Fatalf("a region keeps the picture's pixels and nothing is marked: %+v", got)
+	}
+
+	if code, _, errOut := runCLI(t, "image", "scan", picture, "--for", "a band", "--model", "missing"); code != cli.ExitRefused || !strings.Contains(errOut, "ollama pull missing") {
+		t.Fatalf("a model ollama does not have exits %d: %s", code, errOut)
+	}
+	server.Close()
+	if code, _, errOut := runCLI(t, "image", "scan", picture, "--for", "a band"); code != cli.ExitRefused || !strings.Contains(errOut, server.URL) || !strings.Contains(errOut, "ollama must be running") {
+		t.Fatalf("an unreachable ollama exits %d: %s", code, errOut)
+	}
+	for _, args := range [][]string{{}, {"--for", "x", "--grid", "3"}, {"--for", "x", "--grid", "300x1"}, {"--for", "x", "--zoom", "0"}} {
+		if code, _, errOut := runCLI(t, append([]string{"image", "scan", picture}, args...)...); code != cli.ExitRejected {
+			t.Errorf("%v exits %d, not 2: %s", args, code, errOut)
+		}
+	}
+	for _, tool := range cli.Tools(rootCmd, pluginName) {
+		if tool.Name == "image_scan" && tool.Image == "pictures.marked" {
+			return
+		}
+	}
+	t.Fatal("no image_scan tool handing back its marked pictures")
 }

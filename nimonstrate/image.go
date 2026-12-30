@@ -2,19 +2,31 @@ package nimonstrate
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
 	"image"
 	"image/color"
 	"image/draw"
 	"image/png"
+	"io"
 	"math"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
+	"time"
+	"unicode"
 
 	"github.com/nimling/nimbody/v2/cli"
+	"github.com/nimling/nimbody/v2/respond"
+	"github.com/nimling/nimbody/v2/stream"
 	"github.com/spf13/cobra"
+	xdraw "golang.org/x/image/draw"
 )
 
 const (
@@ -30,6 +42,14 @@ const (
 	pictureSheetGap      = 6
 	pictureDigitScale    = 4
 	pictureLabel         = 7 * pictureDigitScale
+	pictureZoomCeiling   = 8.0
+	pictureMarkWidth     = 4
+	scanTimeout          = 120 * time.Second
+	scanPredict          = 80
+	scanFound            = "found"
+	scanClear            = "clear"
+	scanAbsent           = "absent"
+	scanUnclear          = "unclear"
 )
 
 type pictureColour struct {
@@ -463,18 +483,209 @@ func pictureSum(file string) string {
 	return string(sum[:])
 }
 
+type scanTile struct {
+	N       int    `json:"n"`
+	Box     box    `json:"box"`
+	Verdict string `json:"verdict"`
+	Note    string `json:"note"`
+}
+
+type scanPicture struct {
+	File   string     `json:"file"`
+	Width  int        `json:"width"`
+	Height int        `json:"height"`
+	Found  int        `json:"found"`
+	Marked string     `json:"marked"`
+	Tiles  []scanTile `json:"tiles"`
+}
+
+type scanReport struct {
+	Model    string        `json:"model"`
+	For      string        `json:"for"`
+	Subject  string        `json:"subject"`
+	Found    int           `json:"found"`
+	Pictures []scanPicture `json:"pictures"`
+}
+
+type scanModel struct {
+	Host    string
+	Model   string
+	Prompt  string
+	Subject bool
+}
+
+func scanPrompt(wanted string, subject string) string {
+	lines := []string{"You inspect one tile cut out of a larger picture.", "Look for: " + wanted}
+	if subject != "" {
+		lines = append(lines, "The tile is only judged when it shows: "+subject)
+	}
+	lines = append(lines, "Answer with ONE line that starts with exactly one of these words:", "FOUND when you see what to look for.", "CLEAR when you do not.")
+	if subject != "" {
+		lines = append(lines, "ABSENT when the tile does not show "+subject+".")
+	}
+	return strings.Join(append(lines, "After that word, under 15 words saying what and where."), "\n")
+}
+
+func scanVerdict(answer string, subject bool) (string, string) {
+	line, _, _ := strings.Cut(strings.TrimSpace(answer), "\n")
+	line = strings.TrimSpace(line)
+	rest := strings.TrimLeftFunc(line, func(r rune) bool { return !unicode.IsLetter(r) })
+	end := strings.IndexFunc(rest, func(r rune) bool { return !unicode.IsLetter(r) })
+	if end < 0 {
+		end = len(rest)
+	}
+	word := strings.ToLower(rest[:end])
+	if word != scanFound && word != scanClear && (word != scanAbsent || !subject) {
+		return scanUnclear, line
+	}
+	return word, strings.TrimSpace(strings.TrimLeftFunc(rest[end:], func(r rune) bool { return unicode.IsSpace(r) || unicode.IsPunct(r) }))
+}
+
+func (m scanModel) judge(ctx context.Context, tile *image.RGBA) (string, string, error) {
+	var picture bytes.Buffer
+	if err := png.Encode(&picture, tile); err != nil {
+		return "", "", err
+	}
+	body, err := json.Marshal(map[string]any{
+		"model":   m.Model,
+		"prompt":  m.Prompt,
+		"images":  []string{base64.StdEncoding.EncodeToString(picture.Bytes())},
+		"stream":  false,
+		"think":   false,
+		"options": map[string]any{"temperature": 0, "num_predict": scanPredict},
+	})
+	if err != nil {
+		return "", "", err
+	}
+	ctx, cancel := context.WithTimeout(ctx, scanTimeout)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, m.Host+"/api/generate", bytes.NewReader(body))
+	if err != nil {
+		return "", "", cli.Rejected("--host is not a url: "+m.Host, "")
+	}
+	request.Header.Set("Content-Type", "application/json")
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		return "", "", m.unanswered(err)
+	}
+	defer response.Body.Close()
+	raw, err := io.ReadAll(response.Body)
+	if err != nil {
+		return "", "", m.unanswered(err)
+	}
+	var reply struct {
+		Response string `json:"response"`
+		Error    string `json:"error"`
+	}
+	decoded := json.Unmarshal(raw, &reply)
+	if response.StatusCode == http.StatusNotFound && strings.Contains(reply.Error, "model") {
+		return "", "", cli.Refused("ollama at "+m.Host+" has no model "+m.Model, "ollama pull "+m.Model)
+	}
+	if response.StatusCode != http.StatusOK {
+		return "", "", cli.Refused("ollama at "+m.Host+" answered "+response.Status+" for model "+m.Model+": "+clip(string(raw)), "")
+	}
+	if decoded != nil {
+		return "", "", cli.Refused("ollama at "+m.Host+" did not answer with json: "+clip(string(raw)), "")
+	}
+	verdict, note := scanVerdict(reply.Response, m.Subject)
+	return verdict, note, nil
+}
+
+func (m scanModel) unanswered(err error) error {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return cli.Refused("ollama at "+m.Host+" gave no answer for a tile within "+scanTimeout.String(), "a smaller model or a lower --zoom answers sooner")
+	}
+	return cli.Refused("ollama is not reachable at "+m.Host+": "+err.Error(), "ollama must be running, start it with ollama serve or name it with --host")
+}
+
+func scanHost(host string) string {
+	if !strings.Contains(host, "://") {
+		host = "http://" + host
+	}
+	return strings.TrimRight(host, "/")
+}
+
+func scanCells(grid string) (int, int, error) {
+	across, down, _ := strings.Cut(strings.ToLower(grid), "x")
+	columns, first := strconv.Atoi(across)
+	rows, second := strconv.Atoi(down)
+	if first != nil || second != nil || columns < 1 || rows < 1 {
+		return 0, 0, cli.Rejected("--grid is columns by rows such as 3x3, got "+grid, "")
+	}
+	return columns, rows, nil
+}
+
+func scanTiles(width int, height int, columns int, rows int) ([]image.Rectangle, error) {
+	if columns > width || rows > height {
+		return nil, cli.Rejected("--grid "+strconv.Itoa(columns)+"x"+strconv.Itoa(rows)+" cuts finer than the "+strconv.Itoa(width)+"x"+strconv.Itoa(height)+" pixels scanned", "")
+	}
+	tiles := []image.Rectangle{}
+	for row := range rows {
+		for column := range columns {
+			tiles = append(tiles, image.Rect(column*width/columns, row*height/rows, (column+1)*width/columns, (row+1)*height/rows))
+		}
+	}
+	return tiles, nil
+}
+
+func pictureEnlarge(img image.Image, factor float64) *image.RGBA {
+	bounds := img.Bounds()
+	out := image.NewRGBA(image.Rect(0, 0, int(math.Round(float64(bounds.Dx())*factor)), int(math.Round(float64(bounds.Dy())*factor))))
+	xdraw.CatmullRom.Scale(out, out.Bounds(), img, bounds, xdraw.Src, nil)
+	return out
+}
+
+func pictureMark(img *image.RGBA, tiles []scanTile) *image.RGBA {
+	out := image.NewRGBA(img.Bounds())
+	draw.Draw(out, out.Bounds(), img, img.Bounds().Min, draw.Src)
+	ink := image.NewUniform(color.RGBA{R: 255, B: 255, A: 255})
+	for _, tile := range tiles {
+		if tile.Verdict != scanFound {
+			continue
+		}
+		area := image.Rect(int(tile.Box.X), int(tile.Box.Y), int(tile.Box.X+tile.Box.W), int(tile.Box.Y+tile.Box.H))
+		for _, edge := range []image.Rectangle{
+			image.Rect(area.Min.X, area.Min.Y, area.Max.X, area.Min.Y+pictureMarkWidth),
+			image.Rect(area.Min.X, area.Max.Y-pictureMarkWidth, area.Max.X, area.Max.Y),
+			image.Rect(area.Min.X, area.Min.Y, area.Min.X+pictureMarkWidth, area.Max.Y),
+			image.Rect(area.Max.X-pictureMarkWidth, area.Min.Y, area.Max.X, area.Max.Y),
+		} {
+			draw.Draw(out, edge.Intersect(area), ink, image.Point{}, draw.Src)
+		}
+		pictureNumber(out, tile.N, area.Min)
+	}
+	return out
+}
+
+func scanMarkPath(mark string, index int, count int) string {
+	if count > 1 {
+		extension := filepath.Ext(mark)
+		mark = strings.TrimSuffix(mark, extension) + "-" + strconv.Itoa(index+1) + extension
+	}
+	return picturePath(mark)
+}
+
 var (
 	pictureRegion    string
 	pictureFind      string
 	pictureOut       string
 	pictureFailBlank bool
 	pictureFailStill bool
+	pictureFailFound bool
 	pictureLimit     = pictureDefaults()
+
+	scanFor       string
+	scanSubject   string
+	scanGrid      string
+	scanZoom      float64
+	scanModelName string
+	scanHostName  string
+	scanMark      string
 )
 
 var imageCmd = &cobra.Command{
 	Use:     "image",
-	Short:   "Measure a png without a model, of a desktop shot, a browser shot or any path: statistics, the difference between pictures and the text in it",
+	Short:   "Look at a png, a desktop shot, a browser shot or any path: statistics, the difference between pictures and the text in it without a model, and scan by a local one",
 	GroupID: groupProject,
 }
 
@@ -587,6 +798,101 @@ var imageTextCmd = &cobra.Command{
 	},
 }
 
+var imageScanCmd = &cobra.Command{
+	Use:         "scan <png> [more...] --for <what to look for> [--subject s] [--grid CxR] [--region x,y,w,h] [--mark png]",
+	Short:       "Have a small local vision model in ollama look through a picture, tile by tile, for what --for names: found, clear, absent or unclear per tile with its box, and --mark draws the found tiles; not a scored check",
+	Example:     "  nimon image scan shot.png --for \"white bands along a wall\" --subject \"water\" --grid 3x3 --mark found.png",
+	Annotations: map[string]string{"mcp": "read", cli.AnnotationMCPImage: "pictures.marked"},
+	Args:        cobra.MinimumNArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		if strings.TrimSpace(scanFor) == "" {
+			return cli.Rejected("--for names what to look for, in plain words", "")
+		}
+		if scanZoom < 1 || scanZoom > pictureZoomCeiling {
+			return cli.Rejected("--zoom is 1 to "+ftoa(pictureZoomCeiling)+", got "+ftoa(scanZoom), "")
+		}
+		columns, rows, err := scanCells(scanGrid)
+		if err != nil {
+			return err
+		}
+		model := scanModel{Model: scanModelName, Host: scanHostName, Prompt: scanPrompt(scanFor, scanSubject), Subject: scanSubject != ""}
+		if model.Model == "" {
+			model.Model = Setting("NIMON_SCAN_MODEL")
+		}
+		if model.Host == "" {
+			model.Host = Setting("OLLAMA_HOST")
+		}
+		model.Host = scanHost(model.Host)
+
+		type scanned struct {
+			whole, area *image.RGBA
+			origin      image.Point
+			tiles       []image.Rectangle
+		}
+		pictures := []scanned{}
+		for _, file := range args {
+			picture := scanned{}
+			if picture.whole, err = pictureRead(picturePath(file)); err != nil {
+				return err
+			}
+			if picture.area, err = pictureLoad(file); err != nil {
+				return err
+			}
+			if pictureRegion != "" {
+				region, err := parseRect(pictureRegion)
+				if err != nil {
+					return err
+				}
+				picture.origin = image.Pt(max(0, int(math.Round(region.X))), max(0, int(math.Round(region.Y))))
+			}
+			if picture.tiles, err = scanTiles(picture.area.Bounds().Dx(), picture.area.Bounds().Dy(), columns, rows); err != nil {
+				return err
+			}
+			pictures = append(pictures, picture)
+		}
+
+		report := scanReport{Model: model.Model, For: scanFor, Subject: scanSubject, Pictures: []scanPicture{}}
+		progress := stream.Report(cmd.ErrOrStderr())
+		for index, picture := range pictures {
+			result := scanPicture{File: picturePath(args[index]), Width: picture.whole.Bounds().Dx(), Height: picture.whole.Bounds().Dy(), Tiles: []scanTile{}}
+			for number, rect := range picture.tiles {
+				step := respond.Step{ID: "tile-" + strconv.Itoa(index+1) + "-" + strconv.Itoa(number+1), Label: filepath.Base(result.File) + " tile " + strconv.Itoa(number+1) + " of " + strconv.Itoa(len(picture.tiles)), Status: "running", StartedAt: time.Now()}
+				progress(step)
+				verdict, note, err := model.judge(cmd.Root().Context(), pictureEnlarge(picture.area.SubImage(rect), scanZoom))
+				ended := time.Now()
+				step.EndedAt = &ended
+				if err != nil {
+					step.Status, step.Error = "failed", err.Error()
+					progress(step)
+					return err
+				}
+				step.Status = "done"
+				progress(step)
+				placed := rect.Add(picture.origin)
+				result.Tiles = append(result.Tiles, scanTile{N: number + 1, Box: box{X: float64(placed.Min.X), Y: float64(placed.Min.Y), W: float64(placed.Dx()), H: float64(placed.Dy())}, Verdict: verdict, Note: note})
+				if verdict == scanFound {
+					result.Found++
+				}
+			}
+			if scanMark != "" && result.Found > 0 {
+				result.Marked = scanMarkPath(scanMark, index, len(pictures))
+				if err := pictureWrite(result.Marked, pictureMark(picture.whole, result.Tiles)); err != nil {
+					return err
+				}
+			}
+			report.Found += result.Found
+			report.Pictures = append(report.Pictures, result)
+		}
+		if err := printValue(cmd.OutOrStdout(), report); err != nil {
+			return err
+		}
+		if pictureFailFound && report.Found > 0 {
+			return &cli.Error{Code: cli.ExitFailure, Message: strconv.Itoa(report.Found) + " tiles of " + strings.Join(args, " ") + " hold " + scanFor}
+		}
+		return nil
+	},
+}
+
 func pictureLimitFlags(cmd *cobra.Command, blank bool, still bool) {
 	if blank {
 		cmd.Flags().Float64Var(&pictureLimit.BlankShare, "blank-share", pictureBlankShare, "the percent of pixels within --tolerance of the most common colour from which a picture is blank")
@@ -606,6 +912,16 @@ func init() {
 	pictureLimitFlags(imageDiffCmd, false, true)
 	imageTextCmd.Flags().StringVar(&pictureRegion, "region", "", "read only x,y,w,h of the picture, in pixels")
 	imageTextCmd.Flags().StringVar(&pictureFind, "find", "", "only the text holding this, ignoring case, with the box of the match, or lines matching /pattern/; exit 1 when nothing does")
-	imageCmd.AddCommand(imageStatsCmd, imageDiffCmd, imageTextCmd)
+	imageScanCmd.Flags().StringVar(&scanFor, "for", "", "what to look for, in plain words (required)")
+	imageScanCmd.Flags().StringVar(&scanSubject, "subject", "", "what a tile must show to be judged at all; a tile without it is absent")
+	imageScanCmd.Flags().StringVar(&scanGrid, "grid", "1x1", "cut the picture, or its --region, into columns by rows of tiles, numbered row by row from 1")
+	imageScanCmd.Flags().Float64Var(&scanZoom, "zoom", 2, "how much each tile is enlarged before the model sees it, 1 to 8")
+	imageScanCmd.Flags().StringVar(&pictureRegion, "region", "", "scan only x,y,w,h of the pictures, in pixels")
+	imageScanCmd.Flags().StringVar(&scanModelName, "model", "", "the ollama vision model, NIMON_SCAN_MODEL or qwen3.5:9b")
+	imageScanCmd.Flags().StringVar(&scanHostName, "host", "", "the ollama server, OLLAMA_HOST or http://localhost:11434")
+	imageScanCmd.Flags().StringVar(&scanMark, "mark", "", "write a copy of the picture with each found tile boxed and numbered; several pictures add their index to the name")
+	imageScanCmd.Flags().BoolVar(&pictureFailFound, "fail-found", false, "exit 1 when any tile is found")
+	_ = imageScanCmd.MarkFlagRequired("for")
+	imageCmd.AddCommand(imageStatsCmd, imageDiffCmd, imageTextCmd, imageScanCmd)
 	rootCmd.AddCommand(imageCmd)
 }

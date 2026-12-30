@@ -109,6 +109,7 @@ nimon
   image stats <png> [--region --fail-blank --blank-share --tolerance]   size, luminance, black, white and top colour percent, dominant colours, edge density and blank, of any png, no model
   image diff <before> <after> [more...] [--region --fail-still --min-share --tolerance]   percent changed, boxes of the changed regions and each step; exit 1 on no change with --fail-still
   image text <png> [--find <s|/re/> --region]                     the text in a picture with boxes in pixels, macOS only
+  image scan <png> [more...] --for <what> [--subject --grid CxR --region --zoom --model --host --mark <png> --fail-found]   a local ollama vision model judges each tile found, clear, absent or unclear; --mark boxes the found ones, --fail-found exits 1; not a scored check
   report [url]                                                    one document of features, data, prep, security and bugs, recurring findings rolled up, changes since last run
   resize <WxH|mobile|tablet|desktop|wide>                         set the viewport so the page relayouts
   download <target>   downloads                                  save a triggered download in the temp folder of the session, and list them
@@ -238,6 +239,8 @@ An action waits for its target to be attached, visible, still, enabled and the e
 | `NIMON_GIF_FPS` | `12` |
 | `NIMON_GIF_WIDTH` | `960` |
 | `NIMON_TAG_PREFIX` | `data-nim` |
+| `NIMON_SCAN_MODEL` | `qwen3.5:9b`; the ollama vision model of `image scan`, `--model` |
+| `OLLAMA_HOST` | `http://localhost:11434`; the ollama server of `image scan`, `--host`; `http://` is added when it has no scheme |
 | `NIMON_OUTPUT` | `table` or `json`; with `NIMON_NO_COLOR`, `NIMON_NO_BANNER`, `NIMON_VERBOSE` |
 
 ## Plugin and mcp
