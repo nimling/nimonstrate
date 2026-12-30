@@ -19,7 +19,7 @@
       likes: count(card, 'like'),
       url: link
     }
-  }).filter(item => item.id)
+  }).filter(item => item.id).sort((a, b) => (b.created || '').localeCompare(a.created || ''))
   return {
     url: 'https://x.com/' + handle,
     handle,

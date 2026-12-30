@@ -15,6 +15,7 @@
     about: data.subreddit?.public_description || '',
     moderator: data.is_mod,
     employee: data.is_employee,
+    hidden: feed.ok && !children.length && /keep their posts hidden|holder innleggene sine skjult/i.test(document.body.innerText),
     items: children.map(({ kind, data: entry }) => ({
       kind: kind === 't3' ? 'post' : 'comment',
       id: entry.name,
