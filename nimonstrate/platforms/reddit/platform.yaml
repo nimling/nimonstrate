@@ -15,7 +15,7 @@ pages:
   - name: search
     about: the posts a search finds, over all of reddit or one subreddit
     match: "^/(r/[^/]+/)?search/?(\\?|$)"
-    read: listing.js
+    read: search.js
   - name: about
     about: what a subreddit is, its members, rules line and age
     match: "^/r/[^/]+/about/?(\\?|$)"
